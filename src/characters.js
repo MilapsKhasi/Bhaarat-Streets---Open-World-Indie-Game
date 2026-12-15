@@ -1,0 +1,2006 @@
+import * as THREE from 'three';
+import { getWhiteHoodieTexture, getBlueJeansTexture } from './textures.js';
+
+// Shared geometry cache for NPCs (~20-25% simpler geometry than main player, fully human-shaped)
+const npcGeo = {
+  head: new THREE.SphereGeometry(0.115, 12, 10),
+  neck: new THREE.CylinderGeometry(0.045, 0.052, 0.09, 8),
+  hairCap: new THREE.SphereGeometry(0.121, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+  hairBun: new THREE.SphereGeometry(0.058, 10, 8),
+  turban: new THREE.SphereGeometry(0.138, 12, 10),
+  torsoUpper: new THREE.CylinderGeometry(0.18, 0.145, 0.42, 10),
+  shoulderCap: new THREE.SphereGeometry(0.072, 8, 8),
+  pelvis: new THREE.CylinderGeometry(0.142, 0.135, 0.16, 10),
+  kurtaSkirt: new THREE.CylinderGeometry(0.145, 0.19, 0.28, 10),
+  sareeLower: new THREE.CylinderGeometry(0.14, 0.21, 0.78, 12),
+  upperArm: new THREE.CapsuleGeometry(0.046, 0.21, 5, 8),
+  forearm: new THREE.CapsuleGeometry(0.038, 0.20, 5, 8),
+  hand: new THREE.SphereGeometry(0.036, 7, 6),
+  thigh: new THREE.CapsuleGeometry(0.068, 0.27, 5, 8),
+  shin: new THREE.CapsuleGeometry(0.052, 0.28, 5, 8),
+  foot: new THREE.CapsuleGeometry(0.042, 0.11, 4, 7),
+  dupatta: new THREE.CylinderGeometry(0.045, 0.055, 0.48, 6)
+};
+
+const SKIN_TONES = [0xd8a072, 0xc98b5b, 0xb57748, 0x9c6238, 0x86502d, 0xe0ae82];
+const MEN_TOPS = [0x1d4ed8, 0xdc2626, 0x15803d, 0xf59e0b, 0xf8fafc, 0x7c3aed, 0x0f766e, 0xea580c, 0x334155, 0x0284c7];
+const MEN_BOTTOMS = [0x1e293b, 0x1e3a5f, 0x3f3f46, 0x451a03, 0x475569, 0xf1f5f9];
+const WOMEN_SAREES = [0xe11d48, 0xd97706, 0x9333ea, 0x059669, 0x2563eb, 0xdb2777, 0xdc2626, 0x0891b2, 0xea580c];
+const HAIR_COLORS = [0x141210, 0x1e1815, 0x29211c];
+
+function mat(color, roughness = 0.78, metalness = 0.02) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+}
+
+/**
+ * HIGHLY DETAILED PLAYER AVATAR
+ * Wearing: White Hoodie (with draped hood, drawstrings, kangaroo pocket, ribbed cuffs/hem),
+ *          Sleek Black Sunglasses (reflective dark lenses, frame, bridge, temples),
+ *          Blue Jeans (denim texture, leather belt + metallic buckle, tapered legs),
+ *          Stylish Sneakers & sculpted human anatomy.
+ */
+export function createPlayerAvatar() {
+  const root = new THREE.Group();
+  root.name = 'PlayerAvatar';
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98d5c, roughness: 0.62, metalness: 0.02 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161311, roughness: 0.82, metalness: 0.05 });
+  const hoodieMat = new THREE.MeshStandardMaterial({
+    map: getWhiteHoodieTexture(),
+    color: 0xffffff,
+    roughness: 0.85,
+    metalness: 0.0
+  });
+  const hoodieTrimMat = new THREE.MeshStandardMaterial({ color: 0xe6ebf2, roughness: 0.9 });
+  const hoodInnerMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.95 });
+  const jeansMat = new THREE.MeshStandardMaterial({
+    map: getBlueJeansTexture(),
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.02
+  });
+  const beltMat = new THREE.MeshStandardMaterial({ color: 0x271911, roughness: 0.5, metalness: 0.1 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0xd4d8de, roughness: 0.2, metalness: 0.9 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.22, metalness: 0.45 });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0x090f1a,
+    roughness: 0.06,
+    metalness: 0.92
+  });
+  const shoeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.48 });
+  const shoeAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.55 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 });
+
+  // Master body pivot (hips height ~0.92m)
+  const body = new THREE.Group();
+  body.position.y = 0.92;
+  root.add(body);
+
+  // --- PELVIS / HIPS (Blue Jeans) ---
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.148, 0.18, 18), jeansMat);
+  pelvis.position.y = 0.0;
+  pelvis.scale.set(1.12, 1, 0.78);
+  pelvis.castShadow = true;
+  body.add(pelvis);
+
+  // Leather belt & silver buckle
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.166, 0.166, 0.042, 20), beltMat);
+  belt.position.y = 0.075;
+  belt.scale.set(1.13, 1, 0.8);
+  body.add(belt);
+
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.046, 0.025), metalMat);
+  buckle.position.set(0, 0.075, 0.13);
+  body.add(buckle);
+
+  // --- TORSO (White Hoodie) ---
+  const torsoGroup = new THREE.Group();
+  torsoGroup.position.y = 0.1;
+  body.add(torsoGroup);
+
+  // Ribbed hoodie hem
+  const hoodieHem = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.164, 0.065, 20), hoodieTrimMat);
+  hoodieHem.position.y = 0.03;
+  hoodieHem.scale.set(1.14, 1, 0.82);
+  hoodieHem.castShadow = true;
+  torsoGroup.add(hoodieHem);
+
+  // Sculpted upper hoodie torso (broad chest, natural taper)
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.165, 0.44, 20), hoodieMat);
+  chest.position.y = 0.275;
+  chest.scale.set(1.15, 1, 0.76);
+  chest.castShadow = true;
+  chest.receiveShadow = true;
+  torsoGroup.add(chest);
+
+  // Rounded upper shoulders / trapezius slope
+  const shoulderBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.27, 8, 14), hoodieMat);
+  shoulderBridge.rotation.z = Math.PI / 2;
+  shoulderBridge.position.set(0, 0.47, 0);
+  shoulderBridge.scale.set(1, 1, 0.88);
+  shoulderBridge.castShadow = true;
+  torsoGroup.add(shoulderBridge);
+
+  // Front Kangaroo Pocket on White Hoodie
+  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.045), hoodieTrimMat);
+  pocket.position.set(0, 0.145, 0.125);
+  pocket.castShadow = true;
+  torsoGroup.add(pocket);
+  // Pocket top hem seam
+  const pocketRim = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.018, 0.05), hoodieMat);
+  pocketRim.position.set(0, 0.22, 0.126);
+  torsoGroup.add(pocketRim);
+
+  // Draped White Hood behind neck & collar
+  const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.036, 10, 20), hoodieMat);
+  collarRing.rotation.x = Math.PI / 2 + 0.15;
+  collarRing.position.set(0, 0.535, -0.01);
+  collarRing.castShadow = true;
+  torsoGroup.add(collarRing);
+
+  const drapedHood = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), hoodieMat);
+  drapedHood.position.set(0, 0.495, -0.095);
+  drapedHood.rotation.x = -0.9;
+  drapedHood.scale.set(1.15, 0.9, 1.05);
+  drapedHood.castShadow = true;
+  torsoGroup.add(drapedHood);
+
+  const hoodFold = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.028, 8, 16, Math.PI * 1.25), hoodInnerMat);
+  hoodFold.position.set(0, 0.50, -0.11);
+  hoodFold.rotation.set(0.45, 0, Math.PI * 0.88);
+  torsoGroup.add(hoodFold);
+
+  // Hanging White Drawstrings with metal aglets
+  [-0.042, 0.042].forEach((xPos) => {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.17, 6), hoodieTrimMat);
+    cord.position.set(xPos, 0.425, 0.145);
+    cord.rotation.z = xPos > 0 ? -0.05 : 0.05;
+    torsoGroup.add(cord);
+    const aglet = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.006, 0.022, 6), metalMat);
+    aglet.position.set(xPos * 1.08, 0.335, 0.147);
+    torsoGroup.add(aglet);
+  });
+
+  // --- NECK & SCULPTED HEAD + SUNGLASSES ---
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.11, 14), skinMat);
+  neck.position.set(0, 0.57, 0.005);
+  neck.castShadow = true;
+  torsoGroup.add(neck);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.695, 0.01);
+  torsoGroup.add(headGroup);
+
+  // Cranium + tapered jawline
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 16), skinMat);
+  cranium.scale.set(0.94, 1.08, 1.02);
+  cranium.castShadow = true;
+  headGroup.add(cranium);
+
+  const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.052, 0.09, 14), skinMat);
+  jaw.position.set(0, -0.082, 0.015);
+  jaw.scale.set(1.0, 1, 0.95);
+  headGroup.add(jaw);
+
+  // Nose
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.048, 8), skinMat);
+  nose.position.set(0, -0.012, 0.122);
+  nose.rotation.x = Math.PI * 0.42;
+  headGroup.add(nose);
+
+  // Ears
+  [-0.108, 0.108].forEach((ex) => {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skinMat);
+    ear.position.set(ex, -0.01, -0.005);
+    ear.scale.set(0.45, 1.15, 0.78);
+    headGroup.add(ear);
+  });
+
+  // Subtle mouth & eyebrows
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.008, 0.01), mat(0x7c4632, 0.8));
+  mouth.position.set(0, -0.064, 0.102);
+  headGroup.add(mouth);
+
+  // Styled modern dark Indian hair (layered volume + quiff + back taper)
+  const hairBase = new THREE.Mesh(
+    new THREE.SphereGeometry(0.124, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat
+  );
+  hairBase.position.set(0, 0.014, -0.008);
+  hairBase.scale.set(0.96, 1.06, 1.05);
+  hairBase.castShadow = true;
+  headGroup.add(hairBase);
+
+  const hairQuiff = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.095, 6, 10), hairMat);
+  hairQuiff.rotation.z = Math.PI / 2 - 0.14;
+  hairQuiff.position.set(0.005, 0.108, 0.055);
+  hairQuiff.scale.set(1, 1, 0.85);
+  headGroup.add(hairQuiff);
+
+  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.112, 14, 10), hairMat);
+  hairBack.position.set(0, -0.012, -0.032);
+  hairBack.scale.set(0.95, 0.92, 0.86);
+  headGroup.add(hairBack);
+
+  // --- SLEEK BLACK SUNGLASSES ---
+  const sunglasses = new THREE.Group();
+  sunglasses.position.set(0, 0.012, 0.106);
+  headGroup.add(sunglasses);
+
+  // Left & Right Framed Lenses
+  [-0.046, 0.046].forEach((lx) => {
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.014), frameMat);
+    rim.position.set(lx, 0, 0);
+    rim.rotation.y = lx > 0 ? -0.14 : 0.14;
+    sunglasses.add(rim);
+
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.032, 0.016), lensMat);
+    lens.position.set(lx, 0, 0.002);
+    lens.rotation.y = lx > 0 ? -0.14 : 0.14;
+    sunglasses.add(lens);
+  });
+
+  // Top brow bar & nose bridge
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.01, 0.014), frameMat);
+  topBar.position.set(0, 0.018, 0.002);
+  sunglasses.add(topBar);
+
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.01, 0.012), frameMat);
+  bridge.position.set(0, 0.006, 0.004);
+  sunglasses.add(bridge);
+
+  // Side temple arms going back to ears
+  [-0.088, 0.088].forEach((tx) => {
+    const temple = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.012, 0.125), frameMat);
+    temple.position.set(tx, 0.008, -0.062);
+    temple.rotation.y = tx > 0 ? 0.14 : -0.14;
+    sunglasses.add(temple);
+  });
+
+  // --- ARTICULATED ARMS (White Hoodie Sleeves + Ribbed Cuffs + Sculpted Hands) ---
+  function buildArm(side) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.245, 0.455, 0);
+    torsoGroup.add(shoulder);
+
+    const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.078, 14, 12), hoodieMat);
+    deltoid.castShadow = true;
+    shoulder.add(deltoid);
+
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.22, 8, 12), hoodieMat);
+    upperArm.position.y = -0.145;
+    upperArm.castShadow = true;
+    shoulder.add(upperArm);
+
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.285;
+    shoulder.add(elbow);
+
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.21, 8, 12), hoodieMat);
+    forearm.position.y = -0.125;
+    forearm.castShadow = true;
+    elbow.add(forearm);
+
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.042, 0.048, 12), hoodieTrimMat);
+    cuff.position.y = -0.245;
+    elbow.add(cuff);
+
+    // Sculpted Hand (palm + articulated 4-finger clutch/brake lever pivot + thumb!)
+    const handGroup = new THREE.Group();
+    handGroup.position.y = -0.295;
+    elbow.add(handGroup);
+
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.068, 0.044), skinMat);
+    palm.position.set(0, -0.012, 0);
+    handGroup.add(palm);
+
+    const fingerPivot = new THREE.Group();
+    fingerPivot.position.set(0, -0.042, 0.004);
+    handGroup.add(fingerPivot);
+    [-0.021, -0.007, 0.007, 0.021].forEach((fx, fi) => {
+      const fLen = fi === 1 || fi === 2 ? 0.042 : 0.036;
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, fLen, 4, 6), skinMat);
+      finger.position.set(fx, -fLen * 0.52, 0);
+      fingerPivot.add(finger);
+    });
+    fingerPivot.rotation.x = 0.25;
+
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.030, 4, 6), skinMat);
+    thumb.position.set(-side * 0.032, -0.014, -0.012);
+    thumb.rotation.set(0.35, 0, side * 0.45);
+    handGroup.add(thumb);
+
+    return { shoulder, elbow, hand: handGroup, fingers: fingerPivot };
+  }
+
+  const leftArm = buildArm(-1);
+  const rightArm = buildArm(1);
+  leftArm.shoulder.rotation.order = 'YXZ';
+  rightArm.shoulder.rotation.order = 'YXZ';
+
+  // Reusable math scratch objects (zero per-frame allocations)
+  const _ikGripL = new THREE.Vector3();
+  const _ikGripR = new THREE.Vector3();
+  const _ikEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+  const _ikInvQ = new THREE.Quaternion();
+
+  // Exact analytical 2-bone Arm IK in torsoGroup local space:
+  // Keeps hands locked precisely onto bike handlebar grips & circular car steering-wheel rim!
+  function solveArmIK(arm, side, tx, ty, tz, smooth) {
+    const sx = side * 0.245;
+    const sy = 0.455;
+    const sz = 0;
+    const L1 = 0.285;
+    const L2 = 0.295;
+    const dx = tx - sx;
+    const dy = ty - sy;
+    const dz = tz - sz;
+    const rawD = Math.hypot(dx, dy, dz);
+    const d = THREE.MathUtils.clamp(rawD, 0.14, L1 + L2 - 0.006);
+    const horiz = Math.hypot(dx, dz);
+
+    const cosElbow = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1);
+    const gamma = Math.acos(cosElbow);
+    const cosAlpha = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+    const alpha = Math.acos(cosAlpha);
+
+    const pitchToTarget = Math.atan2(horiz, -dy);
+    const targetShY = Math.atan2(dx, Math.abs(dz) < 0.001 && Math.abs(dx) < 0.001 ? 0.01 : dz);
+    const targetShX = -(pitchToTarget - alpha);
+    const targetElX = -(Math.PI - gamma);
+
+    if (smooth >= 0.999) {
+      arm.shoulder.rotation.set(targetShX, targetShY, 0);
+      arm.elbow.rotation.x = targetElX;
+    } else {
+      arm.shoulder.rotation.x = THREE.MathUtils.lerp(arm.shoulder.rotation.x, targetShX, smooth);
+      arm.shoulder.rotation.y = THREE.MathUtils.lerp(arm.shoulder.rotation.y, targetShY, smooth);
+      arm.shoulder.rotation.z = THREE.MathUtils.lerp(arm.shoulder.rotation.z, 0, smooth);
+      arm.elbow.rotation.x = THREE.MathUtils.lerp(arm.elbow.rotation.x, targetElX, smooth);
+    }
+    return rawD;
+  }
+
+  // Helper: computes exact max shoulder-to-grip distance for candidate torso rotation (tx, ty, tz)
+  function evalBikeReach(tX, tY, tZ, gLx, gLy, gLz, gRx, gRy, gRz) {
+    _ikEuler.set(tX, tY, tZ, 'XYZ');
+    _ikInvQ.setFromEuler(_ikEuler).invert();
+    _ikGripL.set(gLx, gLy, gLz).applyQuaternion(_ikInvQ);
+    _ikGripR.set(gRx, gRy, gRz).applyQuaternion(_ikInvQ);
+    const dL = Math.hypot(_ikGripL.x - 0.245, _ikGripL.y - 0.455, _ikGripL.z);
+    const dR = Math.hypot(_ikGripR.x + 0.245, _ikGripR.y - 0.455, _ikGripR.z);
+    return { dL, dR, maxD: Math.max(dL, dR) };
+  }
+
+  // Helper: animates articulated hand & fingers reaching forward to touch a handlebar lever & pulling it backward!
+  function animateLeverFingers(arm, pullAmt, smooth) {
+    let targetFingerX = 1.02; // Natural wrap around rubber handlebar grip
+    let targetWristX = 0.14;
+    if (pullAmt > 0.01) {
+      if (pullAmt < 0.30) {
+        // Phase 1: Fingers extend forward off grip to touch the chrome lever blade!
+        const t = pullAmt / 0.30;
+        targetFingerX = THREE.MathUtils.lerp(1.02, 0.10, t);
+        targetWristX = THREE.MathUtils.lerp(0.14, -0.16, t);
+      } else {
+        // Phase 2: Fingers hook & pull the lever blade smoothly backwards toward the grip!
+        const t = (pullAmt - 0.30) / 0.70;
+        targetFingerX = THREE.MathUtils.lerp(0.10, 1.48, t);
+        targetWristX = THREE.MathUtils.lerp(-0.16, 0.12, t);
+      }
+    }
+    arm.fingers.rotation.x = THREE.MathUtils.lerp(arm.fingers.rotation.x, targetFingerX, smooth);
+    arm.hand.rotation.x = THREE.MathUtils.lerp(arm.hand.rotation.x, targetWristX, smooth);
+  }
+
+  // --- ARTICULATED LEGS (Blue Jeans + Tapered Denim + Detailed Sneakers) ---
+  function buildLeg(side) {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.102, -0.05, 0);
+    body.add(hip);
+
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.31, 8, 14), jeansMat);
+    thigh.position.y = -0.20;
+    thigh.scale.set(0.96, 1, 1.02);
+    thigh.castShadow = true;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.y = -0.415;
+    hip.add(knee);
+
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.064, 0.31, 8, 14), jeansMat);
+    shin.position.y = -0.195;
+    shin.castShadow = true;
+    knee.add(shin);
+
+    // Subtle folded denim cuff above sneaker
+    const jeanCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.065, 0.04, 14), mat(0x3a6494, 0.9));
+    jeanCuff.position.y = -0.365;
+    knee.add(jeanCuff);
+
+    // Detailed Sneaker
+    const shoeGroup = new THREE.Group();
+    shoeGroup.position.set(0, -0.425, 0.04);
+    knee.add(shoeGroup);
+
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.032, 0.255), soleMat);
+    sole.position.set(0, -0.02, 0.01);
+    shoeGroup.add(sole);
+
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.104, 0.068, 0.21), shoeWhiteMat);
+    upper.position.set(0, 0.022, -0.005);
+    upper.castShadow = true;
+    shoeGroup.add(upper);
+
+    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), shoeWhiteMat);
+    toeCap.scale.set(1.0, 0.65, 1.15);
+    toeCap.position.set(0, 0.016, 0.095);
+    shoeGroup.add(toeCap);
+
+    const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.025, 0.085), shoeAccentMat);
+    sideStripe.position.set(0, 0.025, -0.01);
+    shoeGroup.add(sideStripe);
+
+    return { hip, knee, shoe: shoeGroup };
+  }
+
+  const leftLeg = buildLeg(-1);  // Character's anatomical RIGHT leg (-X when facing +Z)
+  const rightLeg = buildLeg(1);  // Character's anatomical LEFT leg (+X when facing +Z)
+
+  let animPhase = 0;
+
+  function animate(dt, {
+    speed = 0,
+    sprinting = false,
+    airborne = false,
+    driving = false,
+    vehicleType = 'car',
+    // Bike realistic leg/kick/gear/lever animation parameters
+    bikeMoving = false,
+    clutchHeld = false,
+    clutchPull = 0, // 0..1 smooth left-hand clutch lever squeeze
+    frontBrakePull = 0, // 0..1 smooth right-hand front brake lever squeeze
+    rearBrakePull = 0, // 0..1 progressive right-foot rear brake pedal press (scales with Spacebar hold duration!)
+    chokeProgress = 0, // 0 = idle, 0..1 = bend forward-left & turn choke/reserve nozzle upward!
+    refuelCloseCapProgress = 0, // 0 = idle, 0..1 = player lifts right hand ABOVE fuel tank & pushes cap closed from upside!
+    refuelWaiting = false, // true during petrol filling cutscene so rider watches meter calmly
+    kickProgress = 0, // 0 = idle, 0..1 = kick-start animation progress
+    gearShiftDir = 0, // +1 = forward click (1st gear), -1 = backward click (2-5 gears), 0 = neutral
+    gearShiftProgress = 0, // 0..1 animation pulse
+    dismountProgress = 0, // 0 = idle, 0..1 = realistic bike exit animation
+    dismountOffsetX = 0, // local X shift of player during bike dismount for exact handlebar grip tracking
+    dismountOffsetZ = 0, // local Z shift of player during bike dismount
+    carEnterProgress = 0, // 0 = idle, 0..1 = realistic 6-phase car door entry animation
+    shootProgress = 0, // 0 = idle, 0..1 = aiming & shooting recoil animation
+    stairClimb = null, // { stepFloat, goingUp, moving } = alternating 1-foot-per-step stair climbing loop!
+    doorOpen = null, // { mode: 'push'|'pull', progress, handleLocal: Vector3, walking } = 1-hand finger-gripped door open!
+    steerAngle = 0, // + left turn, - right turn (works even when stopped!)
+    brakeDive = 0 // real-time suspension brake dive pitch (radians)
+  } = {}) {
+    if (carEnterProgress > 0) {
+      // --- REALISTIC 6-PHASE CAR DRIVER-SIDE ENTRY ANIMATION ---
+      // Facing +Z: rightLeg (+X) = player's LEFT leg, leftLeg (-X) = player's RIGHT leg,
+      //            rightArm (+X) = player's LEFT arm, leftArm (-X) = player's RIGHT arm!
+      const pLeftLeg = rightLeg;
+      const pRightLeg = leftLeg;
+      const pLeftArm = rightArm;
+      const pRightArm = leftArm;
+      const smooth = Math.min(1, dt * 18);
+
+      let targetBodyY = 0.92;
+      let tTorsoX = 0, tTorsoY = 0, tTorsoZ = 0;
+      let tHeadX = 0, tHeadY = 0;
+      let lHipX = 0, lHipZ = 0, lKneeX = 0.05;
+      let rHipX = 0, rHipZ = 0, rKneeX = 0.05;
+      let lShX = 0, lShY = 0, lShZ = 0.08, lElX = -0.15;
+      let rShX = 0, rShY = 0, rShZ = -0.08, rElX = -0.15;
+
+      if (carEnterProgress < 0.22) {
+        // PHASE 1 (0.00 -> 0.22): Stand by driver door, reach with RIGHT hand & pull gate OPEN!
+        const p = carEnterProgress / 0.22;
+        const reach = Math.sin(p * Math.PI);
+        const openPull = p * p * (3 - 2 * p);
+        targetBodyY = 0.92;
+        tTorsoX = 0.08 * reach;
+        tTorsoY = -0.14 * openPull;
+        // Right hand reaches forward to grab exterior chrome handle and swings back opening door!
+        rShX = THREE.MathUtils.lerp(-0.15, -1.28, Math.min(1, p * 2.2)) + 0.35 * Math.max(0, p - 0.45);
+        rShY = THREE.MathUtils.lerp(0, -0.35, openPull);
+        rShZ = -0.08;
+        rElX = THREE.MathUtils.lerp(-0.18, -0.62, openPull);
+        lShX = -0.08;
+        lElX = -0.18;
+      } else if (carEnterProgress < 0.44) {
+        // PHASE 2 (0.22 -> 0.44): Step LEFT leg FIRST into car footwell + bend torso slightly forward under roof!
+        const p = (carEnterProgress - 0.22) / 0.22;
+        const ease = p * p * (3 - 2 * p);
+        const lift = Math.sin(p * Math.PI);
+        targetBodyY = THREE.MathUtils.lerp(0.92, 0.78, ease);
+        tTorsoX = THREE.MathUtils.lerp(0.06, 0.36, ease); // Bend slightly forward to clear car roof!
+        tHeadX = 0.16 * ease;
+        // LEFT leg lifts over door sill and plants inside cabin FIRST!
+        lHipX = THREE.MathUtils.lerp(0, -1.22, ease) - 0.25 * lift;
+        lHipZ = 0.16 * lift;
+        lKneeX = THREE.MathUtils.lerp(0.05, 1.12, ease) + 0.22 * lift;
+        // RIGHT leg remains planted outside on ground!
+        rHipX = THREE.MathUtils.lerp(0, -0.22, ease);
+        rKneeX = THREE.MathUtils.lerp(0.05, 0.32, ease);
+        // Right hand holds open door edge, left hand guides toward wheel/roof frame
+        rShX = THREE.MathUtils.lerp(-0.95, -0.78, ease);
+        rShY = -0.38;
+        rElX = -0.45;
+        lShX = THREE.MathUtils.lerp(-0.1, -0.82, ease);
+        lElX = -0.42;
+      } else if (carEnterProgress < 0.64) {
+        // PHASE 3 (0.44 -> 0.64): Sit down cleanly onto seat while staying bent forward inside cabin!
+        const p = (carEnterProgress - 0.44) / 0.20;
+        const ease = p * p * (3 - 2 * p);
+        targetBodyY = THREE.MathUtils.lerp(0.78, 0.54, ease);
+        tTorsoX = THREE.MathUtils.lerp(0.36, 0.24, ease);
+        tHeadX = THREE.MathUtils.lerp(0.16, 0.08, ease);
+        // Left leg settles seated inside footwell
+        lHipX = THREE.MathUtils.lerp(-1.22, -1.42, ease);
+        lHipZ = THREE.MathUtils.lerp(0.12, 0.06, ease);
+        lKneeX = THREE.MathUtils.lerp(1.12, 1.32, ease);
+        // Right leg starts lifting off the ground ready to cross inside last
+        rHipX = THREE.MathUtils.lerp(-0.22, -0.58, ease);
+        rHipZ = THREE.MathUtils.lerp(0, -0.42, ease);
+        rKneeX = THREE.MathUtils.lerp(0.32, 0.72, ease);
+        // Arms tuck comfortably inside cabin
+        lShX = THREE.MathUtils.lerp(-0.82, -1.02, ease);
+        lElX = -0.52;
+        rShX = THREE.MathUtils.lerp(-0.78, -0.86, ease);
+        rShY = -0.35;
+        rElX = -0.48;
+      } else if (carEnterProgress < 0.78) {
+        // PHASE 4 (0.64 -> 0.78): RIGHT leg crosses cleanly inside the car LAST!
+        const p = (carEnterProgress - 0.64) / 0.14;
+        const ease = p * p * (3 - 2 * p);
+        const arc = Math.sin(p * Math.PI);
+        targetBodyY = 0.54;
+        tTorsoX = THREE.MathUtils.lerp(0.24, 0.14, ease);
+        lHipX = -1.42;
+        lHipZ = 0.06;
+        lKneeX = 1.32;
+        // Right leg swings over the door sill & settles into the footwell!
+        rHipX = THREE.MathUtils.lerp(-0.58, -1.42, ease) - 0.18 * arc;
+        rHipZ = THREE.MathUtils.lerp(-0.42, -0.06, ease);
+        rKneeX = THREE.MathUtils.lerp(0.72, 1.32, ease) + 0.22 * arc;
+        lShX = -1.04;
+        lElX = -0.55;
+        rShX = -0.92;
+        rShY = THREE.MathUtils.lerp(-0.35, -0.55, ease);
+        rElX = -0.42;
+      } else if (carEnterProgress < 0.94) {
+        // PHASE 5 (0.78 -> 0.94): Move/lean slightly forward toward gate, catch door handle with RIGHT hand & close door!
+        const p = (carEnterProgress - 0.78) / 0.16;
+        const reachOut = Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5);
+        const pullShut = Math.max(0, (p - 0.25) / 0.75);
+        const shutEase = pullShut * pullShut * (3 - 2 * pullShut);
+        targetBodyY = 0.54;
+        // Lean slightly forward & right toward open gate, then return as door pulls shut!
+        tTorsoX = THREE.MathUtils.lerp(0.14, 0.26, reachOut * (1 - shutEase * 0.7));
+        tTorsoY = THREE.MathUtils.lerp(0, -0.36, reachOut * (1 - shutEase * 0.75));
+        tTorsoZ = THREE.MathUtils.lerp(0, 0.12, reachOut * (1 - shutEase * 0.8));
+        tHeadY = tTorsoY * 0.5;
+        lHipX = -1.42; lHipZ = 0.06; lKneeX = 1.32;
+        rHipX = -1.42; rHipZ = -0.06; rKneeX = 1.32;
+        // RIGHT hand reaches out to grab interior door handle and pulls it inward shutting the door!
+        rShX = THREE.MathUtils.lerp(-1.26, -0.82, shutEase);
+        rShY = THREE.MathUtils.lerp(-0.78, -0.22, shutEase);
+        rShZ = 0;
+        rElX = THREE.MathUtils.lerp(-0.24, -0.95, shutEase);
+        // Left hand already resting on steering wheel
+        lShX = -1.04; lShY = -0.14; lElX = -0.62;
+      } else {
+        // PHASE 6 (0.94 -> 1.00): Settle comfortably inside seat & hold steering wheel with both hands!
+        const p = (carEnterProgress - 0.94) / 0.06;
+        const ease = p * p * (3 - 2 * p);
+        targetBodyY = 0.54;
+        tTorsoX = THREE.MathUtils.lerp(0.12, 0.04, ease);
+        tTorsoY = THREE.MathUtils.lerp(-0.08, 0, ease);
+        tTorsoZ = 0;
+        lHipX = -1.42; lHipZ = 0.06; lKneeX = 1.32;
+        rHipX = -1.42; rHipZ = -0.06; rKneeX = 1.32;
+        lShX = -1.02; lShY = -0.16; lElX = -0.68;
+        rShX = -1.02; rShY = 0.16; rElX = -0.68;
+      }
+
+      body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, tTorsoX, smooth);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, tTorsoY, smooth);
+      torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, tTorsoZ, smooth);
+      headGroup.rotation.set(
+        THREE.MathUtils.lerp(headGroup.rotation.x, tHeadX, smooth),
+        THREE.MathUtils.lerp(headGroup.rotation.y, tHeadY, smooth),
+        0
+      );
+
+      pLeftLeg.hip.rotation.set(
+        THREE.MathUtils.lerp(pLeftLeg.hip.rotation.x, lHipX, smooth),
+        0,
+        THREE.MathUtils.lerp(pLeftLeg.hip.rotation.z, lHipZ, smooth)
+      );
+      pLeftLeg.knee.rotation.x = THREE.MathUtils.lerp(pLeftLeg.knee.rotation.x, lKneeX, smooth);
+      pLeftLeg.shoe.rotation.x = 0;
+
+      pRightLeg.hip.rotation.set(
+        THREE.MathUtils.lerp(pRightLeg.hip.rotation.x, rHipX, smooth),
+        0,
+        THREE.MathUtils.lerp(pRightLeg.hip.rotation.z, rHipZ, smooth)
+      );
+      pRightLeg.knee.rotation.x = THREE.MathUtils.lerp(pRightLeg.knee.rotation.x, rKneeX, smooth);
+      pRightLeg.shoe.rotation.x = 0;
+
+      pLeftArm.shoulder.rotation.set(
+        THREE.MathUtils.lerp(pLeftArm.shoulder.rotation.x, lShX, smooth),
+        THREE.MathUtils.lerp(pLeftArm.shoulder.rotation.y, lShY, smooth),
+        THREE.MathUtils.lerp(pLeftArm.shoulder.rotation.z, lShZ, smooth)
+      );
+      pLeftArm.elbow.rotation.x = THREE.MathUtils.lerp(pLeftArm.elbow.rotation.x, lElX, smooth);
+
+      pRightArm.shoulder.rotation.set(
+        THREE.MathUtils.lerp(pRightArm.shoulder.rotation.x, rShX, smooth),
+        THREE.MathUtils.lerp(pRightArm.shoulder.rotation.y, rShY, smooth),
+        THREE.MathUtils.lerp(pRightArm.shoulder.rotation.z, rShZ, smooth)
+      );
+      pRightArm.elbow.rotation.x = THREE.MathUtils.lerp(pRightArm.elbow.rotation.x, rElX, smooth);
+      return;
+    }
+    if (dismountProgress > 0) {
+      // --- REALISTIC BIKE DISMOUNT ANIMATION ---
+      // Facing +Z: riderLeft (+X) handles side stand & supports on ground;
+      //            riderRight (-X) lifts UPWARDS & swings BACK over the rear seat!
+      const riderLeft = rightLeg;
+      const riderRight = leftLeg;
+      const riderLeftArm = rightArm;
+      const riderRightArm = leftArm;
+      const smooth = Math.min(1, dt * 16);
+
+      let targetBodyY = 0.86;
+      let targetTorsoX = 0.24;
+      let targetTorsoY = 0;
+      let targetTorsoZ = 0;
+      let lHipX = -0.22, lHipY = 0, lHipZ = 0.36, lKneeX = 0.22, lShoeX = 0.05;
+      let rHipX = -0.22, rHipY = 0, rHipZ = -0.36, rKneeX = 0.22, rShoeX = 0.05;
+      let lShX = -1.05, lShZ = 0.18, lElX = -0.35;
+      let rShX = -1.05, rShZ = -0.18, rElX = -0.35;
+
+      if (dismountProgress < 0.28) {
+        // PHASE 1 (0 -> 0.28): Turn LEFT leg outward & back/down to flip the Side Stand!
+        const p = dismountProgress / 0.28;
+        const ease = Math.sin(p * Math.PI); // Out & kick stand down
+        const down = p * p * (3 - 2 * p);
+        lHipX = THREE.MathUtils.lerp(-0.22, 0.24, ease);
+        lHipY = 0.42 * ease; // Turn left leg/foot outward to catch side stand!
+        lHipZ = THREE.MathUtils.lerp(0.36, 0.52, ease);
+        lKneeX = THREE.MathUtils.lerp(0.22, 0.48, ease);
+        lShoeX = 0.32 * ease;
+        // Right leg stays resting lightly on right side while flipping side stand
+        rHipX = -0.26;
+        rHipZ = -0.34;
+        rKneeX = 0.28;
+        targetTorsoZ = -0.06 * down;
+      } else if (dismountProgress < 0.48) {
+        // PHASE 2 (0.28 -> 0.48): Rest LEFT leg firmly to the ground as bike leans onto Side Stand!
+        const p = (dismountProgress - 0.28) / 0.20;
+        const ease = p * p * (3 - 2 * p);
+        targetBodyY = THREE.MathUtils.lerp(0.86, 0.90, ease);
+        lHipX = THREE.MathUtils.lerp(0.05, -0.08, ease);
+        lHipY = THREE.MathUtils.lerp(0.18, 0.05, ease);
+        lHipZ = THREE.MathUtils.lerp(0.42, 0.24, ease);
+        lKneeX = THREE.MathUtils.lerp(0.32, 0.10, ease);
+        lShoeX = 0.04;
+        // Right leg begins lifting off right side
+        rHipX = THREE.MathUtils.lerp(-0.26, 0.15, ease);
+        rHipZ = THREE.MathUtils.lerp(-0.34, -0.45, ease);
+        rKneeX = THREE.MathUtils.lerp(0.28, 0.65, ease);
+        // Right hand starts releasing handlebar
+        rShX = THREE.MathUtils.lerp(-1.05, -0.55, ease);
+        rShZ = THREE.MathUtils.lerp(-0.18, -0.32, ease);
+        targetTorsoX = THREE.MathUtils.lerp(0.24, 0.18, ease);
+        targetTorsoY = -0.22 * ease;
+      } else if (dismountProgress < 0.82) {
+        // PHASE 3 (0.48 -> 0.82): RIGHT leg lifts UPWARDS & swings BACK over the rear seat!
+        const p = (dismountProgress - 0.48) / 0.34;
+        const arc = Math.sin(p * Math.PI); // Peaks right over the rear saddle!
+        const ease = p * p * (3 - 2 * p);
+        targetBodyY = THREE.MathUtils.lerp(0.90, 0.92, ease);
+
+        // Left leg remains solidly planted on ground supporting full body weight!
+        lHipX = -0.04;
+        lHipY = 0;
+        lHipZ = THREE.MathUtils.lerp(0.24, 0.04, ease);
+        lKneeX = 0.06;
+        lShoeX = 0;
+
+        // Right leg sweeps UPWARDS & BACK behind the seat! (+X hip rotation swings thigh BACK & UP!)
+        rHipX = THREE.MathUtils.lerp(0.15, 0.04, ease) + 1.32 * arc;
+        rHipY = -0.28 * arc;
+        rHipZ = THREE.MathUtils.lerp(-0.45, -0.04, ease) - 0.58 * arc;
+        rKneeX = THREE.MathUtils.lerp(0.65, 0.08, ease) + 0.52 * arc;
+        rShoeX = -0.25 * arc;
+
+        // Slight forward torso counter-lean as right leg swings high back over the seat
+        targetTorsoX = 0.18 + 0.18 * arc;
+        targetTorsoY = -0.22 - 0.18 * arc;
+        targetTorsoZ = 0.12 * arc;
+
+        // Arms smoothly release handlebars for balance
+        lShX = THREE.MathUtils.lerp(-1.05, -0.22, ease);
+        lShZ = THREE.MathUtils.lerp(0.18, 0.22, ease);
+        lElX = THREE.MathUtils.lerp(-0.35, -0.22, ease);
+        rShX = THREE.MathUtils.lerp(-0.55, -0.12, ease);
+        rShZ = THREE.MathUtils.lerp(-0.32, -0.28, ease) - 0.2 * arc;
+        rElX = THREE.MathUtils.lerp(-0.35, -0.2, ease);
+      } else {
+        // PHASE 4 (0.82 -> 1.00): Right leg settles cleanly onto ground beside left leg!
+        const p = (dismountProgress - 0.82) / 0.18;
+        const ease = p * p * (3 - 2 * p);
+        targetBodyY = 0.92;
+        lHipX = THREE.MathUtils.lerp(-0.04, 0, ease);
+        lHipZ = THREE.MathUtils.lerp(0.04, 0, ease);
+        lKneeX = THREE.MathUtils.lerp(0.06, 0, ease);
+        rHipX = THREE.MathUtils.lerp(0.04, 0, ease);
+        rHipZ = THREE.MathUtils.lerp(-0.04, 0, ease);
+        rKneeX = THREE.MathUtils.lerp(0.08, 0, ease);
+        targetTorsoX = THREE.MathUtils.lerp(0.18, 0, ease);
+        targetTorsoY = THREE.MathUtils.lerp(-0.22, 0, ease);
+        targetTorsoZ = 0;
+        lShX = THREE.MathUtils.lerp(-0.22, 0, ease);
+        lShZ = THREE.MathUtils.lerp(0.22, 0.08, ease);
+        lElX = THREE.MathUtils.lerp(-0.22, -0.14, ease);
+        rShX = THREE.MathUtils.lerp(-0.12, 0, ease);
+        rShZ = THREE.MathUtils.lerp(-0.28, -0.08, ease);
+        rElX = THREE.MathUtils.lerp(-0.2, -0.14, ease);
+      }
+
+      body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, targetTorsoX, smooth);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, targetTorsoY, smooth);
+      torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, targetTorsoZ, smooth);
+      headGroup.rotation.set(0, 0, 0);
+
+      riderLeft.hip.rotation.x = THREE.MathUtils.lerp(riderLeft.hip.rotation.x, lHipX, smooth);
+      riderLeft.hip.rotation.y = THREE.MathUtils.lerp(riderLeft.hip.rotation.y, lHipY, smooth);
+      riderLeft.hip.rotation.z = THREE.MathUtils.lerp(riderLeft.hip.rotation.z, lHipZ, smooth);
+      riderLeft.knee.rotation.x = THREE.MathUtils.lerp(riderLeft.knee.rotation.x, lKneeX, smooth);
+      riderLeft.shoe.rotation.x = THREE.MathUtils.lerp(riderLeft.shoe.rotation.x, lShoeX, smooth);
+
+      riderRight.hip.rotation.x = THREE.MathUtils.lerp(riderRight.hip.rotation.x, rHipX, smooth);
+      riderRight.hip.rotation.y = THREE.MathUtils.lerp(riderRight.hip.rotation.y, rHipY, smooth);
+      riderRight.hip.rotation.z = THREE.MathUtils.lerp(riderRight.hip.rotation.z, rHipZ, smooth);
+      riderRight.knee.rotation.x = THREE.MathUtils.lerp(riderRight.knee.rotation.x, rKneeX, smooth);
+      riderRight.shoe.rotation.x = THREE.MathUtils.lerp(riderRight.shoe.rotation.x, rShoeX, smooth);
+
+      // Keep rider's hands locked onto the exact held handlebar angle while flipping side stand (0..0.28)
+      // and left hand steadying the held left grip while leaning bike onto side stand (0.28..0.48)!
+      if (dismountProgress < 0.48) {
+        const cosS = Math.cos(steerAngle);
+        const sinS = Math.sin(steerAngle);
+        const torsoPivotY = 0.16 + body.position.y + 0.10;
+        const gLx = 0.32 * cosS - dismountOffsetX;
+        const gLy = 1.08 - torsoPivotY;
+        const gLz = (0.62 - 0.32 * sinS) - dismountOffsetZ;
+        const gRx = -0.32 * cosS - dismountOffsetX;
+        const gRy = 1.08 - torsoPivotY;
+        const gRz = (0.62 + 0.32 * sinS) - dismountOffsetZ;
+
+        // Bend torso slightly forward if needed during Phase 1 so BOTH hands stay locked onto held grips!
+        if (dismountProgress < 0.28) {
+          for (let iter = 0; iter < 5; iter++) {
+            const curR = evalBikeReach(torsoGroup.rotation.x, torsoGroup.rotation.y, torsoGroup.rotation.z, gLx, gLy, gLz, gRx, gRy, gRz);
+            if (curR.maxD <= 0.562) break;
+            torsoGroup.rotation.x = THREE.MathUtils.clamp(torsoGroup.rotation.x + (curR.maxD - 0.562) * 2.5, 0.24, 1.05);
+            torsoGroup.rotation.y = THREE.MathUtils.clamp(torsoGroup.rotation.y + (curR.dR - curR.dL) * 0.9, -0.65, 0.65);
+          }
+        }
+        evalBikeReach(torsoGroup.rotation.x, torsoGroup.rotation.y, torsoGroup.rotation.z, gLx, gLy, gLz, gRx, gRy, gRz);
+        // Left hand stays on held left grip through Phase 1 & 2!
+        solveArmIK(riderLeftArm, 1, _ikGripL.x, _ikGripL.y, _ikGripL.z, 1);
+        riderLeftArm.hand.rotation.x = 0.14;
+        riderLeftArm.fingers.rotation.x = 1.02;
+
+        if (dismountProgress < 0.28) {
+          // Right hand stays on held right grip while kicking side stand down!
+          solveArmIK(riderRightArm, -1, _ikGripR.x, _ikGripR.y, _ikGripR.z, 1);
+          riderRightArm.hand.rotation.x = 0.14;
+          riderRightArm.fingers.rotation.x = 1.02;
+        } else {
+          // Right hand releases smoothly during Phase 2 as bike leans onto side stand!
+          riderRightArm.shoulder.rotation.x = THREE.MathUtils.lerp(riderRightArm.shoulder.rotation.x, rShX, smooth);
+          riderRightArm.shoulder.rotation.y = THREE.MathUtils.lerp(riderRightArm.shoulder.rotation.y, 0, smooth);
+          riderRightArm.shoulder.rotation.z = THREE.MathUtils.lerp(riderRightArm.shoulder.rotation.z, rShZ, smooth);
+          riderRightArm.elbow.rotation.x = THREE.MathUtils.lerp(riderRightArm.elbow.rotation.x, rElX, smooth);
+          riderRightArm.hand.rotation.x = THREE.MathUtils.lerp(riderRightArm.hand.rotation.x, 0, smooth);
+          riderRightArm.fingers.rotation.x = THREE.MathUtils.lerp(riderRightArm.fingers.rotation.x, 0.25, smooth);
+        }
+      } else {
+        riderLeftArm.shoulder.rotation.x = THREE.MathUtils.lerp(riderLeftArm.shoulder.rotation.x, lShX, smooth);
+        riderLeftArm.shoulder.rotation.y = THREE.MathUtils.lerp(riderLeftArm.shoulder.rotation.y, 0, smooth);
+        riderLeftArm.shoulder.rotation.z = THREE.MathUtils.lerp(riderLeftArm.shoulder.rotation.z, lShZ, smooth);
+        riderLeftArm.elbow.rotation.x = THREE.MathUtils.lerp(riderLeftArm.elbow.rotation.x, lElX, smooth);
+        riderLeftArm.hand.rotation.x = THREE.MathUtils.lerp(riderLeftArm.hand.rotation.x, 0, smooth);
+        riderLeftArm.fingers.rotation.x = THREE.MathUtils.lerp(riderLeftArm.fingers.rotation.x, 0.25, smooth);
+
+        riderRightArm.shoulder.rotation.x = THREE.MathUtils.lerp(riderRightArm.shoulder.rotation.x, rShX, smooth);
+        riderRightArm.shoulder.rotation.y = THREE.MathUtils.lerp(riderRightArm.shoulder.rotation.y, 0, smooth);
+        riderRightArm.shoulder.rotation.z = THREE.MathUtils.lerp(riderRightArm.shoulder.rotation.z, rShZ, smooth);
+        riderRightArm.elbow.rotation.x = THREE.MathUtils.lerp(riderRightArm.elbow.rotation.x, rElX, smooth);
+        riderRightArm.hand.rotation.x = THREE.MathUtils.lerp(riderRightArm.hand.rotation.x, 0, smooth);
+        riderRightArm.fingers.rotation.x = THREE.MathUtils.lerp(riderRightArm.fingers.rotation.x, 0.25, smooth);
+      }
+      return;
+    }
+
+    // Reset hip Y yaw when not dismounting
+    leftLeg.hip.rotation.y = 0;
+    rightLeg.hip.rotation.y = 0;
+
+    if (driving) {
+      const smooth = Math.min(1, dt * 13);
+      // Note: Facing +Z, +X is the rider's LEFT side (gear pedal) and -X is the rider's RIGHT side (kick-start lever)!
+      const riderLeft = rightLeg;
+      const riderRight = leftLeg;
+
+      if (vehicleType === 'bike') {
+        // Compute Choke ("Chalk") Start blend envelope (0 -> 1 -> 0):
+        // Phase 1 (0..0.32): bend forward-left & reach left hand to under-tank choke nozzle
+        // Phase 2 (0.32..0.72): grip & turn nozzle smoothly UPWARD
+        // Phase 3 (0.72..1.00): release nozzle & return left hand cleanly to handlebar grip!
+        let chokeBlend = 0;
+        let chokeTurnEase = 0;
+        if (chokeProgress > 0) {
+          if (chokeProgress < 0.32) {
+            const t = chokeProgress / 0.32;
+            chokeBlend = t * t * (3 - 2 * t);
+          } else if (chokeProgress < 0.72) {
+            chokeBlend = 1;
+            const t = (chokeProgress - 0.32) / 0.40;
+            chokeTurnEase = t * t * (3 - 2 * t);
+          } else {
+            const t = 1 - (chokeProgress - 0.72) / 0.28;
+            chokeBlend = t * t * (3 - 2 * t);
+            chokeTurnEase = 1;
+          }
+        }
+
+        // Compute Tank Cap Close-From-Upside blend envelope (0 -> 1 -> 0):
+        // Phase 1 (0..0.34): lift RIGHT hand up ABOVE open fuel tank cap (from upside!)
+        // Phase 2 (0.34..0.72): press palm firmly DOWNWARD from upside closing cap flush onto tank!
+        // Phase 3 (0.72..1.00): lift slightly & return RIGHT hand back to right handlebar grip!
+        let closeCapBlend = 0;
+        let closeCapPush = 0;
+        if (refuelCloseCapProgress > 0) {
+          if (refuelCloseCapProgress < 0.34) {
+            const t = refuelCloseCapProgress / 0.34;
+            closeCapBlend = t * t * (3 - 2 * t);
+          } else if (refuelCloseCapProgress < 0.72) {
+            closeCapBlend = 1;
+            const t = (refuelCloseCapProgress - 0.34) / 0.38;
+            closeCapPush = t * t * (3 - 2 * t);
+          } else {
+            const t = 1 - (refuelCloseCapProgress - 0.72) / 0.28;
+            closeCapBlend = t * t * (3 - 2 * t);
+            closeCapPush = 1;
+          }
+        }
+
+        const targetBodyY = 0.86 - 0.055 * chokeBlend;
+        body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
+        let targetTorsoX = 0.44;
+        let targetTorsoZ = 0;
+
+        // Default riding posture (both feet up on footrests when moving)
+        let lHipX = -0.92, lHipZ = 0.28, lKneeX = 1.15, lShoeX = 0;
+        let rHipX = -0.92, rHipZ = -0.28, rKneeX = 1.15, rShoeX = 0;
+
+        if (kickProgress > 0) {
+          // --- KICK-START ANIMATION (Shift + Hold K) ---
+          // Left leg planted firmly on the ground for balance!
+          lHipX = -0.22;
+          lHipZ = 0.36;
+          lKneeX = 0.22;
+          lShoeX = 0.06;
+
+          if (kickProgress < 0.42) {
+            // Phase 1: Lift right (second) leg up onto the kick lever!
+            const p = kickProgress / 0.42;
+            const ease = p * p * (3 - 2 * p);
+            rHipX = THREE.MathUtils.lerp(-0.22, -1.35, ease);
+            rHipZ = THREE.MathUtils.lerp(-0.36, -0.44, ease);
+            rKneeX = THREE.MathUtils.lerp(0.22, 1.55, ease);
+            rShoeX = 0.25 * ease;
+            targetTorsoX = 0.44 + 0.1 * ease;
+            targetTorsoZ = 0.08 * ease; // Slight lean toward left balancing leg
+          } else if (kickProgress < 0.72) {
+            // Phase 2: Jerk right leg forcefully BACK & DOWN applying the kick!
+            const p = (kickProgress - 0.42) / 0.30;
+            const snap = Math.sin(p * Math.PI * 0.5);
+            rHipX = THREE.MathUtils.lerp(-1.35, 0.38, snap);
+            rHipZ = THREE.MathUtils.lerp(-0.44, -0.34, snap);
+            rKneeX = THREE.MathUtils.lerp(1.55, 0.28, snap);
+            rShoeX = -0.32 * snap;
+            targetTorsoX = 0.54 - 0.12 * snap;
+            targetTorsoZ = 0.08 - 0.12 * snap;
+          } else {
+            // Phase 3: Return right leg smoothly down to the ground!
+            const p = (kickProgress - 0.72) / 0.28;
+            const ease = p * p * (3 - 2 * p);
+            rHipX = THREE.MathUtils.lerp(0.38, -0.22, ease);
+            rHipZ = THREE.MathUtils.lerp(-0.34, -0.36, ease);
+            rKneeX = THREE.MathUtils.lerp(0.28, 0.22, ease);
+            rShoeX = THREE.MathUtils.lerp(-0.32, 0.05, ease);
+            targetTorsoX = THREE.MathUtils.lerp(0.42, 0.44, ease);
+            targetTorsoZ = THREE.MathUtils.lerp(-0.04, 0, ease);
+          }
+        } else if (!bikeMoving) {
+          // Bike is stationary -> feet rest on the ground unless actively using pedals!
+          if (rearBrakePull > 0.02) {
+            // Holding Spacebar rear brake -> lift right foot onto right footrest / rear brake pedal!
+            rHipX = -0.92;
+            rHipZ = -0.28;
+            rKneeX = 1.15;
+            rShoeX = 0;
+          } else {
+            rHipX = -0.22;
+            rHipZ = -0.36;
+            rKneeX = 0.22;
+            rShoeX = 0.05;
+          }
+
+          if (clutchHeld || gearShiftProgress > 0) {
+            // Pressing Shift (clutch) or shifting gear -> place LEFT leg up onto left footrest!
+            lHipX = -0.92;
+            lHipZ = 0.28;
+            lKneeX = 1.15;
+            lShoeX = 0;
+          } else {
+            // Left leg also firmly planted on the ground!
+            lHipX = -0.22;
+            lHipZ = 0.36;
+            lKneeX = 0.22;
+            lShoeX = 0.05;
+          }
+        }
+
+        // --- RIGHT FOOT REAR BRAKE TOE SHIFT & PROGRESSIVE PRESS (Spacebar hold duration!) ---
+        if (kickProgress <= 0 && rearBrakePull > 0.01) {
+          const shiftOn = Math.min(1, rearBrakePull * 3.4); // Toe slides forward/inward onto brake pedal first
+          rHipX -= 0.11 * shiftOn + 0.05 * rearBrakePull;
+          rHipZ += 0.05 * shiftOn; // Tucks foot inward right onto right-side rear brake pedal pad
+          rKneeX -= 0.14 * shiftOn + 0.06 * rearBrakePull;
+          rShoeX += 0.08 * shiftOn + 0.62 * rearBrakePull; // Progressive toe press down proportional to Spacebar hold time!
+        }
+
+        // --- LEFT FOOT GEAR SHIFT CLICK ANIMATION (Frontwards for 1st, Backwards for 2-5, then middle) ---
+        if (gearShiftProgress > 0 && gearShiftDir !== 0) {
+          // Bell curve 0 -> 1 -> 0 so foot clicks out and returns cleanly to middle!
+          const pulse = Math.sin(gearShiftProgress * Math.PI);
+          if (gearShiftDir > 0) {
+            // 1st gear: Left foot clicks FRONTWARDS (toe presses down/forward) & back to middle!
+            lHipX -= 0.14 * pulse;
+            lKneeX -= 0.18 * pulse;
+            lShoeX += 0.58 * pulse;
+          } else {
+            // Gears 2-5: Left foot clicks BACKWARDS (heel presses back/down) & back to middle!
+            lHipX += 0.16 * pulse;
+            lKneeX += 0.24 * pulse;
+            lShoeX -= 0.56 * pulse;
+          }
+        }
+
+        // --- EXACT HANDLEBAR GRIP COORDINATES + CHOKE NOZZLE TARGET + DYNAMIC FORWARD TORSO BEND ---
+        // Bike steeringAssembly pivot = (0, 0.96, 0.44), grips at (±0.32, 0.12, 0) in steeringAssembly,
+        // under-tank left choke nozzle at (+0.19, 0.76, 0.16), seatPos = (0, 0.16, -0.18)!
+        const cosS = Math.cos(steerAngle);
+        const sinS = Math.sin(steerAngle);
+        const torsoPivotY = 0.16 + body.position.y + 0.10;
+        let gLx = 0.32 * cosS;
+        let gLy = 1.08 - torsoPivotY;
+        let gLz = 0.62 - 0.32 * sinS;
+        let gRx = -0.32 * cosS;
+        let gRy = 1.08 - torsoPivotY;
+        let gRz = 0.62 + 0.32 * sinS;
+
+        if (chokeBlend > 0.001) {
+          // Left hand leaves left handlebar grip to grasp & rotate the left-side choke nozzle UPWARD!
+          const nzX = 0.22;
+          const nzY = (0.725 + 0.085 * chokeTurnEase) - torsoPivotY;
+          const nzZ = (0.16 + 0.036 * Math.sin(chokeTurnEase * Math.PI)) + 0.18;
+          gLx = THREE.MathUtils.lerp(gLx, nzX, chokeBlend);
+          gLy = THREE.MathUtils.lerp(gLy, nzY, chokeBlend);
+          gLz = THREE.MathUtils.lerp(gLz, nzZ, chokeBlend);
+        }
+
+        if (closeCapBlend > 0.001) {
+          // Right hand lifts ABOVE the open tank cap (y=1.26) & presses firmly DOWNWARD from upside (y=1.085)!
+          const capX = -0.01;
+          const capY = (1.26 - 0.175 * closeCapPush) - torsoPivotY;
+          const capZ = 0.225 + 0.18;
+          gRx = THREE.MathUtils.lerp(gRx, capX, closeCapBlend);
+          gRy = THREE.MathUtils.lerp(gRy, capY, closeCapBlend);
+          gRz = THREE.MathUtils.lerp(gRz, capZ, closeCapBlend);
+        }
+
+        const steerNorm = THREE.MathUtils.clamp(steerAngle / 0.56, -1, 1);
+        const brakeLean = THREE.MathUtils.clamp(brakeDive * 0.65, -0.06, 0.18);
+
+        // Compute dynamic torso forward bend & turn-in twist automatically so BOTH hands ALWAYS hold their targets!
+        let desiredTorsoX = THREE.MathUtils.lerp(targetTorsoX + brakeLean, 1.06, chokeBlend);
+        if (closeCapBlend > 0.001) {
+          desiredTorsoX = THREE.MathUtils.lerp(desiredTorsoX, 0.72 + 0.08 * closeCapPush, closeCapBlend);
+        }
+        let desiredTorsoY = THREE.MathUtils.lerp(steerAngle * 0.58, 0.22, chokeBlend);
+        const desiredTorsoZ = THREE.MathUtils.lerp(targetTorsoZ, -0.22, chokeBlend); // -Z tilts torso toward LEFT (+X)!
+        const COMFORT_REACH = 0.535;
+        const HARD_MAX_REACH = 0.566; // Strictly below arm length L1+L2 = 0.580m!
+
+        for (let iter = 0; iter < 6; iter++) {
+          const r = evalBikeReach(desiredTorsoX, desiredTorsoY, desiredTorsoZ, gLx, gLy, gLz, gRx, gRy, gRz);
+          if (r.maxD <= COMFORT_REACH) break;
+          const excess = r.maxD - COMFORT_REACH;
+          desiredTorsoX = THREE.MathUtils.clamp(desiredTorsoX + excess * 2.45, 0.36, 1.18);
+          desiredTorsoY = THREE.MathUtils.clamp(desiredTorsoY + (r.dR - r.dL) * 1.10, -0.68, 0.68);
+        }
+
+        const torsoSmooth = Math.min(1, dt * 18);
+        torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, desiredTorsoX, torsoSmooth);
+        torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, desiredTorsoY, torsoSmooth);
+        torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, desiredTorsoZ, torsoSmooth);
+
+        // Safety clamp: if sudden handlebar snap momentarily outruns torso lerp, bend immediately enough to keep hands locked!
+        for (let iter = 0; iter < 4; iter++) {
+          const curR = evalBikeReach(torsoGroup.rotation.x, torsoGroup.rotation.y, torsoGroup.rotation.z, gLx, gLy, gLz, gRx, gRy, gRz);
+          if (curR.maxD <= HARD_MAX_REACH) break;
+          torsoGroup.rotation.x = THREE.MathUtils.clamp(torsoGroup.rotation.x + (curR.maxD - HARD_MAX_REACH) * 2.6, 0.36, 1.22);
+          torsoGroup.rotation.y = THREE.MathUtils.clamp(torsoGroup.rotation.y + (curR.dR - curR.dL) * 0.9, -0.72, 0.72);
+        }
+
+        // Lift head slightly as torso bends forward (or look down-left toward choke / down at tank cap / toward pump meter!)
+        let targetHeadX = THREE.MathUtils.lerp(-torsoGroup.rotation.x * 0.62, -0.22, chokeBlend);
+        let targetHeadY = THREE.MathUtils.lerp(steerNorm * 0.24 - torsoGroup.rotation.y * 0.35, 0.36, chokeBlend);
+        if (closeCapBlend > 0.001) {
+          targetHeadX = THREE.MathUtils.lerp(targetHeadX, 0.16, closeCapBlend);
+          targetHeadY = THREE.MathUtils.lerp(targetHeadY, 0.0, closeCapBlend);
+        } else if (refuelWaiting) {
+          targetHeadX = -0.24;
+          targetHeadY = 0.42; // Watch the petrol pump meter & attendant!
+        }
+        headGroup.rotation.set(
+          THREE.MathUtils.lerp(headGroup.rotation.x, targetHeadX, smooth),
+          THREE.MathUtils.lerp(headGroup.rotation.y, targetHeadY, smooth),
+          0
+        );
+
+        riderLeft.hip.rotation.x = THREE.MathUtils.lerp(riderLeft.hip.rotation.x, lHipX, smooth);
+        riderLeft.hip.rotation.z = THREE.MathUtils.lerp(riderLeft.hip.rotation.z, lHipZ, smooth);
+        riderLeft.knee.rotation.x = THREE.MathUtils.lerp(riderLeft.knee.rotation.x, lKneeX, smooth);
+        riderLeft.shoe.rotation.x = THREE.MathUtils.lerp(riderLeft.shoe.rotation.x, lShoeX, smooth);
+
+        riderRight.hip.rotation.x = THREE.MathUtils.lerp(riderRight.hip.rotation.x, rHipX, smooth);
+        riderRight.hip.rotation.z = THREE.MathUtils.lerp(riderRight.hip.rotation.z, rHipZ, smooth);
+        riderRight.knee.rotation.x = THREE.MathUtils.lerp(riderRight.knee.rotation.x, rKneeX, smooth);
+        riderRight.shoe.rotation.x = THREE.MathUtils.lerp(riderRight.shoe.rotation.x, rShoeX, smooth);
+
+        // --- EXACT 2-BONE ARM IK LOCKING BOTH HANDS (Right Hand on Grip; Left Hand on Grip OR Turning Choke Nozzle!) ---
+        evalBikeReach(torsoGroup.rotation.x, torsoGroup.rotation.y, torsoGroup.rotation.z, gLx, gLy, gLz, gRx, gRy, gRz);
+        solveArmIK(rightArm, 1, _ikGripL.x, _ikGripL.y, _ikGripL.z, 1);
+        solveArmIK(leftArm, -1, _ikGripR.x, _ikGripR.y, _ikGripR.z, 1);
+
+        // Articulated hand fingers: Left hand turns Choke Nozzle UPWARD when choking, else pulls Clutch; Right hand pulls Front Brake!
+        const fingerSmooth = Math.min(1, dt * 24);
+        if (chokeBlend > 0.2) {
+          const pinchFingers = chokeProgress >= 0.30 && chokeProgress <= 0.74 ? 1.32 : 0.42;
+          const wristTurn = THREE.MathUtils.lerp(0.32, -0.48, chokeTurnEase);
+          rightArm.fingers.rotation.x = THREE.MathUtils.lerp(rightArm.fingers.rotation.x, pinchFingers, fingerSmooth);
+          rightArm.hand.rotation.x = THREE.MathUtils.lerp(rightArm.hand.rotation.x, wristTurn, fingerSmooth);
+        } else {
+          animateLeverFingers(rightArm, clutchPull, fingerSmooth);
+        }
+        if (closeCapBlend > 0.2) {
+          // Flat palm pressing cap downward from upside!
+          leftArm.fingers.rotation.x = THREE.MathUtils.lerp(leftArm.fingers.rotation.x, 0.12, fingerSmooth);
+          leftArm.hand.rotation.x = THREE.MathUtils.lerp(leftArm.hand.rotation.x, -0.35, fingerSmooth);
+        } else {
+          animateLeverFingers(leftArm, frontBrakePull, fingerSmooth);
+        }
+        return;
+      }
+
+      // Seated car / truck / auto driving posture — 100% INSIDE cabin with hands locked strictly onto steering wheel rim!
+      const isAuto = vehicleType === 'auto';
+      const isTruck = vehicleType === 'truck';
+      const steerNorm = THREE.MathUtils.clamp(steerAngle / (isAuto ? 0.54 : 0.48), -1, 1);
+      const brakeLean = THREE.MathUtils.clamp(brakeDive * 0.55, -0.04, 0.12);
+
+      // Properly seated low inside car/truck cushion (`0.54`) so head has generous headroom below roof!
+      body.position.y = THREE.MathUtils.lerp(body.position.y, isAuto ? 0.70 : 0.54, smooth);
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, (isAuto ? 0.08 : 0.04) + brakeLean, smooth);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, isAuto ? steerNorm * 0.10 : steerNorm * 0.04, smooth);
+      torsoGroup.rotation.z = 0;
+      headGroup.rotation.set(0, THREE.MathUtils.lerp(headGroup.rotation.y, steerNorm * 0.22, smooth), 0);
+
+      leftLeg.hip.rotation.x = -1.42;
+      rightLeg.hip.rotation.x = -1.42;
+      leftLeg.hip.rotation.z = -0.05;
+      rightLeg.hip.rotation.z = 0.05;
+      leftLeg.knee.rotation.x = 1.32;
+      rightLeg.knee.rotation.x = 1.32;
+      leftLeg.shoe.rotation.x = 0;
+      rightLeg.shoe.rotation.x = 0;
+
+      if (isAuto) {
+        // Auto-rickshaw handlebar grip exact 2-bone IK + dynamic torso bend
+        const cosS = Math.cos(steerAngle);
+        const sinS = Math.sin(steerAngle);
+        const torsoPivotY = 0.18 + body.position.y + 0.10;
+        const gLx = 0.29 * cosS;
+        const gLy = 1.08 - torsoPivotY;
+        const gLz = 0.40 - 0.29 * sinS;
+        const gRx = -0.29 * cosS;
+        const gRy = 1.08 - torsoPivotY;
+        const gRz = 0.40 + 0.29 * sinS;
+
+        let dTX = 0.16 + brakeLean;
+        let dTY = steerAngle * 0.42;
+        for (let iter = 0; iter < 4; iter++) {
+          const r = evalBikeReach(dTX, dTY, 0, gLx, gLy, gLz, gRx, gRy, gRz);
+          if (r.maxD <= 0.53) break;
+          dTX = THREE.MathUtils.clamp(dTX + (r.maxD - 0.53) * 2.2, 0.12, 0.95);
+          dTY = THREE.MathUtils.clamp(dTY + (r.dR - r.dL) * 0.9, -0.55, 0.55);
+        }
+        torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, dTX, smooth);
+        torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, dTY, smooth);
+        evalBikeReach(torsoGroup.rotation.x, torsoGroup.rotation.y, 0, gLx, gLy, gLz, gRx, gRy, gRz);
+        solveArmIK(rightArm, 1, _ikGripL.x, _ikGripL.y, _ikGripL.z, 1);
+        solveArmIK(leftArm, -1, _ikGripR.x, _ikGripR.y, _ikGripR.z, 1);
+        rightArm.hand.rotation.x = 0.14;
+        leftArm.hand.rotation.x = 0.14;
+        rightArm.fingers.rotation.x = 1.02;
+        leftArm.fingers.rotation.x = 1.02;
+      } else {
+        // EXACT 2-BONE ARM IK LOCKED STRICTLY ONTO THE CIRCULAR STEERING WHEEL RIM!
+        // Hands ONLY move along the circular base of the steering wheel while holding it (ZERO clipping outside car!)
+        const wheelR = isTruck ? 0.21 : 0.16;
+        const wheelY = isTruck ? 0.42 : 0.43;
+        const wheelZ = 0.41;
+        const wheelTilt = isTruck ? 0.52 : 0.42;
+        const rimRot = THREE.MathUtils.clamp(-steerAngle * 1.45, -0.72, 0.72);
+        const cosR = Math.cos(rimRot);
+        const sinR = Math.sin(rimRot);
+
+        // Rider LEFT hand (rightArm, +X): grips 9 o'clock (+wheelR) rotating cleanly along steering wheel rim!
+        const lGx = wheelR * cosR;
+        const lGy = wheelY + wheelR * sinR * Math.cos(wheelTilt);
+        const lGz = wheelZ - wheelR * sinR * Math.sin(wheelTilt);
+
+        // Rider RIGHT hand (leftArm, -X): grips 3 o'clock (-wheelR) rotating cleanly along steering wheel rim!
+        const rGx = -wheelR * cosR;
+        const rGy = wheelY - wheelR * sinR * Math.cos(wheelTilt);
+        const rGz = wheelZ + wheelR * sinR * Math.sin(wheelTilt);
+
+        solveArmIK(rightArm, 1, lGx, lGy, lGz, smooth);
+        solveArmIK(leftArm, -1, rGx, rGy, rGz, smooth);
+        rightArm.hand.rotation.x = 0.1;
+        leftArm.hand.rotation.x = 0.1;
+        rightArm.fingers.rotation.x = 0.95;
+        leftArm.fingers.rotation.x = 0.95;
+      }
+      return;
+    }
+
+    // Reset hip splay, torso yaw, arm yaw, wrist/fingers & shoe pitch when on foot
+    torsoGroup.rotation.y = 0;
+    torsoGroup.rotation.z = 0;
+    headGroup.rotation.x = 0;
+    leftArm.shoulder.rotation.y = 0;
+    rightArm.shoulder.rotation.y = 0;
+    leftArm.hand.rotation.set(0, 0, 0);
+    rightArm.hand.rotation.set(0, 0, 0);
+    leftArm.fingers.rotation.x = 0.25;
+    rightArm.fingers.rotation.x = 0.25;
+    leftLeg.hip.rotation.z = 0;
+    rightLeg.hip.rotation.z = 0;
+    leftLeg.shoe.rotation.x = 0;
+    rightLeg.shoe.rotation.x = 0;
+
+    // --- 1-HAND FINGER-GRIPPED DOOR OPENING (PUSH INWARD INTO ROOM / PULL TOWARD SELF GOING OUTSIDE!) ---
+    if (doorOpen) {
+      const smooth = Math.min(1, dt * 18);
+      const p = THREE.MathUtils.clamp(doorOpen.progress || 0, 0, 1);
+      const isPull = doorOpen.mode === 'pull';
+
+      // Blend hand reach to exact 3D door handle: 0..0.24 reach, 0.24..0.82 hold & push/pull, 0.82..1.00 release!
+      let reachAmt = 0;
+      let gripFingers = 0.25;
+      if (p < 0.24) {
+        const t = p / 0.24;
+        reachAmt = t * t * (3 - 2 * t);
+        gripFingers = THREE.MathUtils.lerp(0.25, 0.55, reachAmt);
+      } else if (p < 0.82) {
+        reachAmt = 1;
+        const t = (p - 0.24) / 0.58;
+        gripFingers = THREE.MathUtils.lerp(0.95, 1.38, Math.min(1, t * 2.5));
+      } else {
+        const t = 1 - (p - 0.82) / 0.18;
+        reachAmt = t * t * (3 - 2 * t);
+        gripFingers = THREE.MathUtils.lerp(0.25, 0.85, reachAmt);
+      }
+
+      const targetTorsoX = isPull ? -0.05 * reachAmt : 0.14 * reachAmt;
+      const targetTorsoY = isPull ? -0.22 * reachAmt : 0.15 * reachAmt;
+      body.position.y = THREE.MathUtils.lerp(body.position.y, 0.92, smooth);
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, targetTorsoX, smooth);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, targetTorsoY, smooth);
+      torsoGroup.rotation.z = 0;
+      headGroup.rotation.set(0, THREE.MathUtils.lerp(headGroup.rotation.y, -targetTorsoY * 0.5, smooth), 0);
+
+      // Gentle stepping legs while stepping back (pull) or stepping through (push)
+      if (doorOpen.walking) {
+        animPhase += dt * 7.8;
+        const s = Math.sin(animPhase);
+        const c = Math.cos(animPhase);
+        leftLeg.hip.rotation.x = s * 0.36;
+        rightLeg.hip.rotation.x = -s * 0.36;
+        leftLeg.knee.rotation.x = Math.max(0, -c * 0.45);
+        rightLeg.knee.rotation.x = Math.max(0, c * 0.45);
+      } else {
+        leftLeg.hip.rotation.x = THREE.MathUtils.lerp(leftLeg.hip.rotation.x, 0.06, smooth);
+        rightLeg.hip.rotation.x = THREE.MathUtils.lerp(rightLeg.hip.rotation.x, -0.06, smooth);
+        leftLeg.knee.rotation.x = THREE.MathUtils.lerp(leftLeg.knee.rotation.x, 0.08, smooth);
+        rightLeg.knee.rotation.x = THREE.MathUtils.lerp(rightLeg.knee.rotation.x, 0.08, smooth);
+      }
+
+      // Relaxed LEFT arm (rightArm, +X) for balance
+      rightArm.shoulder.rotation.set(0.05, 0, 0.10);
+      rightArm.elbow.rotation.x = -0.18;
+
+      // Exact 2-Bone Arm IK for RIGHT hand (leftArm, -X) gripping the live swinging door handle!
+      if (doorOpen.handleLocal && reachAmt > 0.02) {
+        const torsoPivotY = body.position.y + 0.10;
+        const relX = doorOpen.handleLocal.x;
+        const relY = doorOpen.handleLocal.y - torsoPivotY;
+        const relZ = doorOpen.handleLocal.z;
+        // Blend between relaxed arm target & live door handle target in torso-local space
+        _ikEuler.set(torsoGroup.rotation.x, torsoGroup.rotation.y, 0, 'XYZ');
+        _ikInvQ.setFromEuler(_ikEuler).invert();
+        _ikGripR.set(relX, relY, relZ).applyQuaternion(_ikInvQ);
+        const bx = THREE.MathUtils.lerp(-0.26, _ikGripR.x, reachAmt);
+        const by = THREE.MathUtils.lerp(-0.08, _ikGripR.y, reachAmt);
+        const bz = THREE.MathUtils.lerp(0.12, _ikGripR.z, reachAmt);
+        solveArmIK(leftArm, -1, bx, by, bz, 1);
+        leftArm.hand.rotation.x = isPull ? 0.28 * reachAmt : -0.22 * reachAmt;
+        leftArm.fingers.rotation.x = THREE.MathUtils.lerp(leftArm.fingers.rotation.x, gripFingers, smooth);
+      } else {
+        leftArm.shoulder.rotation.set(0, 0, -0.08);
+        leftArm.elbow.rotation.x = -0.15;
+      }
+      return;
+    }
+
+    // --- AUTHENTIC STEP-BY-STEP STAIRCASE CLIMBING LOOP (1 foot per step -> body rests on 1st leg -> 2nd leg climbs!) ---
+    if (stairClimb && stairClimb.active) {
+      const smooth = Math.min(1, dt * 16);
+      const goingUp = stairClimb.goingUp !== false;
+      // Continuous 2-step alternating cycle tied directly to the discrete marble stair index `stepFloat` (0..15)!
+      const cycle = ((stairClimb.stepFloat % 2) + 2) % 2;
+
+      // Facing +Z: rightLeg (+X) = player's LEFT leg, leftLeg (-X) = player's RIGHT leg
+      const pLeft = rightLeg;
+      const pRight = leftLeg;
+
+      let lHipX = 0, lKneeX = 0.08, lShoeX = 0;
+      let rHipX = 0, rKneeX = 0.08, rShoeX = 0;
+      let targetBodyY = 0.90;
+      let targetTorsoX = goingUp ? 0.16 : 0.05;
+      let targetTorsoZ = 0;
+      let armSwing = 0;
+
+      if (cycle < 1.0) {
+        // STEP CYCLE A (0 -> 1):
+        //  0.00..0.52: RIGHT foot stays planted supporting body; LEFT foot lifts high & touches cleanly onto NEXT stair!
+        //  0.52..1.00: Body shifts weight & rises smoothly RESTING ON LEFT LEG while RIGHT foot lifts off lower stair!
+        if (cycle < 0.52) {
+          const t = cycle / 0.52;
+          const ease = t * t * (3 - 2 * t);
+          const arc = Math.sin(t * Math.PI);
+          // Supporting RIGHT leg (planted solidly on current stair)
+          rHipX = THREE.MathUtils.lerp(0.06, 0.24, ease);
+          rKneeX = THREE.MathUtils.lerp(0.10, 0.08, ease);
+          rShoeX = 0.06 * ease;
+          // Stepping LEFT leg (high knee lift -> exact foot touch onto next stair!)
+          lHipX = THREE.MathUtils.lerp(0.24, -0.94, ease) - 0.18 * arc;
+          lKneeX = THREE.MathUtils.lerp(0.32, 1.02, ease) + 0.42 * arc;
+          lShoeX = -0.14 * ease;
+          targetBodyY = 0.88 - 0.025 * arc;
+          targetTorsoZ = 0.055 * (1 - ease); // Body resting over supporting right leg
+          armSwing = ease;
+        } else {
+          const t = (cycle - 0.52) / 0.48;
+          const ease = t * t * (3 - 2 * t);
+          // Body rises cleanly RESTING ON planted LEFT leg!
+          lHipX = THREE.MathUtils.lerp(-0.94, 0.06, ease);
+          lKneeX = THREE.MathUtils.lerp(1.02, 0.10, ease);
+          lShoeX = THREE.MathUtils.lerp(-0.14, 0.04, ease);
+          // Trailing RIGHT leg pushes off lower stair ready for next step
+          rHipX = THREE.MathUtils.lerp(0.24, 0.30, ease);
+          rKneeX = THREE.MathUtils.lerp(0.08, 0.38, ease);
+          rShoeX = 0.14 * ease;
+          targetBodyY = THREE.MathUtils.lerp(0.86, 0.92, ease);
+          targetTorsoZ = -0.055 * ease; // Weight shifted smoothly onto planted left leg!
+          armSwing = 1 - ease * 0.35;
+        }
+      } else {
+        // STEP CYCLE B (1 -> 2): Exact mirror!
+        //  1.00..1.52: LEFT foot stays planted supporting body; RIGHT foot lifts high & touches cleanly onto NEXT stair!
+        //  1.52..2.00: Body shifts weight & rises smoothly RESTING ON RIGHT LEG while LEFT foot prepares for next stair!
+        const c2 = cycle - 1.0;
+        if (c2 < 0.52) {
+          const t = c2 / 0.52;
+          const ease = t * t * (3 - 2 * t);
+          const arc = Math.sin(t * Math.PI);
+          // Supporting LEFT leg (planted solidly on current stair)
+          lHipX = THREE.MathUtils.lerp(0.06, 0.24, ease);
+          lKneeX = THREE.MathUtils.lerp(0.10, 0.08, ease);
+          lShoeX = 0.06 * ease;
+          // Stepping RIGHT leg (high knee lift -> exact foot touch onto next stair!)
+          rHipX = THREE.MathUtils.lerp(0.24, -0.94, ease) - 0.18 * arc;
+          rKneeX = THREE.MathUtils.lerp(0.32, 1.02, ease) + 0.42 * arc;
+          rShoeX = -0.14 * ease;
+          targetBodyY = 0.88 - 0.025 * arc;
+          targetTorsoZ = -0.055 * (1 - ease); // Body resting over supporting left leg
+          armSwing = -ease;
+        } else {
+          const t = (c2 - 0.52) / 0.48;
+          const ease = t * t * (3 - 2 * t);
+          // Body rises cleanly RESTING ON planted RIGHT leg!
+          rHipX = THREE.MathUtils.lerp(-0.94, 0.06, ease);
+          rKneeX = THREE.MathUtils.lerp(1.02, 0.10, ease);
+          rShoeX = THREE.MathUtils.lerp(-0.14, 0.04, ease);
+          // Trailing LEFT leg pushes off lower stair
+          lHipX = THREE.MathUtils.lerp(0.24, 0.30, ease);
+          lKneeX = THREE.MathUtils.lerp(0.08, 0.38, ease);
+          lShoeX = 0.14 * ease;
+          targetBodyY = THREE.MathUtils.lerp(0.86, 0.92, ease);
+          targetTorsoZ = 0.055 * ease; // Weight shifted smoothly onto planted right leg!
+          armSwing = -(1 - ease * 0.35);
+        }
+      }
+
+      body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, targetTorsoX, smooth);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, armSwing * 0.08, smooth);
+      torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, targetTorsoZ, smooth);
+      headGroup.rotation.set(goingUp ? -0.10 : 0.14, 0, 0);
+
+      pLeft.hip.rotation.x = THREE.MathUtils.lerp(pLeft.hip.rotation.x, lHipX, smooth);
+      pLeft.knee.rotation.x = THREE.MathUtils.lerp(pLeft.knee.rotation.x, lKneeX, smooth);
+      pLeft.shoe.rotation.x = THREE.MathUtils.lerp(pLeft.shoe.rotation.x, lShoeX, smooth);
+
+      pRight.hip.rotation.x = THREE.MathUtils.lerp(pRight.hip.rotation.x, rHipX, smooth);
+      pRight.knee.rotation.x = THREE.MathUtils.lerp(pRight.knee.rotation.x, rKneeX, smooth);
+      pRight.shoe.rotation.x = THREE.MathUtils.lerp(pRight.shoe.rotation.x, rShoeX, smooth);
+
+      // Opposite arm balance swing while climbing stairs
+      leftArm.shoulder.rotation.set(-armSwing * 0.42, 0, -0.08);
+      rightArm.shoulder.rotation.set(armSwing * 0.42, 0, 0.08);
+      leftArm.elbow.rotation.x = -0.35 - Math.max(0, armSwing) * 0.25;
+      rightArm.elbow.rotation.x = -0.35 - Math.max(0, -armSwing) * 0.25;
+      return;
+    }
+
+    if (airborne) {
+      torsoGroup.rotation.x = 0.12;
+      leftLeg.hip.rotation.x = -0.45;
+      leftLeg.knee.rotation.x = 0.65;
+      rightLeg.hip.rotation.x = 0.3;
+      rightLeg.knee.rotation.x = 0.4;
+      leftArm.shoulder.rotation.set(-0.6, 0, -0.35);
+      rightArm.shoulder.rotation.set(-0.6, 0, 0.35);
+      leftArm.elbow.rotation.x = -0.5;
+      rightArm.elbow.rotation.x = -0.5;
+      return;
+    }
+
+    if (speed > 0.25) {
+      const rate = sprinting ? 13.5 : 8.8;
+      animPhase += dt * rate;
+      const swing = sprinting ? 0.82 : 0.52;
+      const s = Math.sin(animPhase);
+      const c = Math.cos(animPhase);
+
+      body.position.y = 0.92 + Math.abs(c) * (sprinting ? 0.055 : 0.028);
+      torsoGroup.rotation.x = sprinting ? 0.2 : 0.07;
+      torsoGroup.rotation.y = s * 0.08;
+      headGroup.rotation.y = -s * 0.05;
+
+      leftLeg.hip.rotation.x = s * swing;
+      rightLeg.hip.rotation.x = -s * swing;
+      leftLeg.knee.rotation.x = Math.max(0, -c * (sprinting ? 1.05 : 0.68));
+      rightLeg.knee.rotation.x = Math.max(0, c * (sprinting ? 1.05 : 0.68));
+
+      leftArm.shoulder.rotation.set(-s * swing * 0.85, 0, -0.06);
+      rightArm.shoulder.rotation.set(s * swing * 0.85, 0, 0.06);
+      leftArm.elbow.rotation.x = sprinting ? -1.15 : -0.38 - Math.max(0, s * 0.3);
+      rightArm.elbow.rotation.x = sprinting ? -1.15 : -0.38 - Math.max(0, -s * 0.3);
+    } else {
+      // Relaxed breathing idle
+      animPhase += dt * 2.1;
+      const breath = Math.sin(animPhase);
+      body.position.y = 0.92 + breath * 0.008;
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, 0, dt * 8);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, 0, dt * 8);
+      headGroup.rotation.y = Math.sin(animPhase * 0.45) * 0.08;
+
+      leftLeg.hip.rotation.x = THREE.MathUtils.lerp(leftLeg.hip.rotation.x, 0, dt * 8);
+      rightLeg.hip.rotation.x = THREE.MathUtils.lerp(rightLeg.hip.rotation.x, 0, dt * 8);
+      leftLeg.knee.rotation.x = THREE.MathUtils.lerp(leftLeg.knee.rotation.x, 0, dt * 8);
+      rightLeg.knee.rotation.x = THREE.MathUtils.lerp(rightLeg.knee.rotation.x, 0, dt * 8);
+
+      leftArm.shoulder.rotation.set(0, 0, -0.08 - breath * 0.015);
+      rightArm.shoulder.rotation.set(0, 0, 0.08 + breath * 0.015);
+      leftArm.elbow.rotation.x = -0.14;
+      rightArm.elbow.rotation.x = -0.14;
+    }
+
+    // Shoot arm aim + crisp recoil overlay (works standing, walking, or running!)
+    if (shootProgress > 0) {
+      const recoil = Math.sin(shootProgress * Math.PI) * 0.24;
+      // Note: leftArm is anatomical RIGHT arm (-X side when facing +Z)
+      leftArm.shoulder.rotation.set(-1.52 - recoil, 0.08, -0.06);
+      leftArm.elbow.rotation.x = -0.08 - recoil * 0.5;
+    }
+  }
+
+  return { group: root, animate };
+}
+
+/**
+ * DETAILED HUMAN NPC (~20-25% leaner than player avatar, anatomically human-shaped, zero boxes!)
+ * Supports authentic Indian outfits: Saree, Salwar-Kurta, Kurta-Pajama, Shirt-Trouser, Sikh Turban.
+ * Roles: 'walker', 'vendor', 'driver'
+ */
+export function createHumanNPC({
+  seed = Math.random() * 1000,
+  role = 'walker',
+  gender = null,
+  forcedTopColor = null,
+  helmet = false
+} = {}) {
+  const rand = (offset = 0) => {
+    const x = Math.sin(seed * 12.9898 + offset * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+
+  const isFemale = gender ? gender === 'female' : rand(1) < 0.42;
+  const skinColor = SKIN_TONES[Math.floor(rand(2) * SKIN_TONES.length)];
+  const hairColor = HAIR_COLORS[Math.floor(rand(3) * HAIR_COLORS.length)];
+  const topColor = forcedTopColor || (isFemale
+    ? WOMEN_SAREES[Math.floor(rand(4) * WOMEN_SAREES.length)]
+    : MEN_TOPS[Math.floor(rand(4) * MEN_TOPS.length)]);
+  const bottomColor = isFemale
+    ? topColor
+    : MEN_BOTTOMS[Math.floor(rand(5) * MEN_BOTTOMS.length)];
+
+  const hasTurban = !isFemale && !helmet && rand(6) < 0.14;
+  const isKurta = !isFemale && rand(7) < 0.48;
+  const isSaree = isFemale && rand(8) < 0.65;
+
+  const skinMat = mat(skinColor, 0.68);
+  const hairMat = mat(hairColor, 0.85);
+  const topMat = mat(topColor, 0.82);
+  const bottomMat = mat(bottomColor, 0.86);
+  const accentMat = mat(WOMEN_SAREES[Math.floor(rand(9) * WOMEN_SAREES.length)], 0.78);
+  const shoeMat = mat(0x27272a, 0.9);
+
+  const root = new THREE.Group();
+  const scaleH = isFemale ? 0.93 + rand(10) * 0.06 : 0.97 + rand(10) * 0.08;
+  root.scale.setScalar(scaleH);
+
+  const body = new THREE.Group();
+  body.position.y = 0.88;
+  root.add(body);
+
+  // Pelvis
+  const pelvis = new THREE.Mesh(npcGeo.pelvis, isSaree ? topMat : bottomMat);
+  pelvis.scale.set(isFemale ? 1.08 : 1.04, 1, 0.78);
+  body.add(pelvis);
+
+  // Torso
+  const torso = new THREE.Group();
+  torso.position.y = 0.08;
+  body.add(torso);
+
+  const torsoMesh = new THREE.Mesh(npcGeo.torsoUpper, topMat);
+  torsoMesh.position.y = 0.22;
+  torsoMesh.scale.set(isFemale ? 0.96 : 1.08, 1, 0.76);
+  torsoMesh.castShadow = true;
+  torso.add(torsoMesh);
+
+  if (isKurta) {
+    const kurta = new THREE.Mesh(npcGeo.kurtaSkirt, topMat);
+    kurta.position.y = -0.05;
+    kurta.scale.set(1.06, 1, 0.82);
+    torso.add(kurta);
+  }
+
+  if (isFemale) {
+    // Diagonal saree pallu or dupatta drape for authentic Indian silhouette
+    const drape = new THREE.Mesh(npcGeo.dupatta, isSaree ? accentMat : accentMat);
+    drape.position.set(0.02, 0.24, 0.08);
+    drape.rotation.z = -0.52;
+    torso.add(drape);
+  }
+
+  // Neck & Head
+  const neck = new THREE.Mesh(npcGeo.neck, skinMat);
+  neck.position.y = 0.46;
+  torso.add(neck);
+
+  const head = new THREE.Group();
+  head.position.y = 0.58;
+  torso.add(head);
+
+  const cranium = new THREE.Mesh(npcGeo.head, skinMat);
+  cranium.scale.set(0.94, 1.06, 0.98);
+  cranium.castShadow = true;
+  head.add(cranium);
+
+  if (helmet) {
+    const helm = new THREE.Mesh(npcGeo.turban, mat(0x111827, 0.25, 0.35));
+    helm.position.y = 0.015;
+    head.add(helm);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.065, 0.08), mat(0x0f172a, 0.1, 0.85));
+    visor.position.set(0, 0.005, 0.095);
+    head.add(visor);
+  } else if (hasTurban) {
+    const turb = new THREE.Mesh(npcGeo.turban, accentMat);
+    turb.position.set(0, 0.045, -0.005);
+    turb.scale.set(1.02, 0.88, 1.06);
+    head.add(turb);
+  } else {
+    const hair = new THREE.Mesh(npcGeo.hairCap, hairMat);
+    hair.position.set(0, 0.012, -0.006);
+    head.add(hair);
+    if (isFemale) {
+      const bun = new THREE.Mesh(npcGeo.hairBun, hairMat);
+      bun.position.set(0, -0.02, -0.118);
+      head.add(bun);
+    }
+  }
+
+  // Arms (Human capsules + shoulder caps + hands)
+  function makeNpcArm(side) {
+    const sh = new THREE.Group();
+    sh.position.set(side * (isFemale ? 0.195 : 0.22), 0.39, 0);
+    torso.add(sh);
+
+    const cap = new THREE.Mesh(npcGeo.shoulderCap, topMat);
+    sh.add(cap);
+
+    const up = new THREE.Mesh(npcGeo.upperArm, topMat);
+    up.position.y = -0.13;
+    sh.add(up);
+
+    const el = new THREE.Group();
+    el.position.y = -0.25;
+    sh.add(el);
+
+    const fore = new THREE.Mesh(npcGeo.forearm, isFemale ? skinMat : topMat);
+    fore.position.y = -0.11;
+    el.add(fore);
+
+    const hand = new THREE.Mesh(npcGeo.hand, skinMat);
+    hand.position.y = -0.23;
+    el.add(hand);
+
+    return { sh, el };
+  }
+
+  const lArm = makeNpcArm(-1);
+  const rArm = makeNpcArm(1);
+
+  // Legs (Saree draped skirt OR articulated legs)
+  let lLeg = null;
+  let rLeg = null;
+  if (isSaree && role !== 'driver') {
+    const skirt = new THREE.Mesh(npcGeo.sareeLower, topMat);
+    skirt.position.y = -0.43;
+    skirt.castShadow = true;
+    body.add(skirt);
+    // Feet peeking slightly below saree
+    [-0.07, 0.07].forEach((fx) => {
+      const f = new THREE.Mesh(npcGeo.foot, shoeMat);
+      f.rotation.x = Math.PI / 2;
+      f.position.set(fx, -0.84, 0.04);
+      body.add(f);
+    });
+  } else {
+    function makeNpcLeg(side) {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.092, -0.05, 0);
+      body.add(hip);
+
+      const thigh = new THREE.Mesh(npcGeo.thigh, bottomMat);
+      thigh.position.y = -0.19;
+      thigh.castShadow = true;
+      hip.add(thigh);
+
+      const knee = new THREE.Group();
+      knee.position.y = -0.39;
+      hip.add(knee);
+
+      const shin = new THREE.Mesh(npcGeo.shin, bottomMat);
+      shin.position.y = -0.19;
+      knee.add(shin);
+
+      const foot = new THREE.Mesh(npcGeo.foot, shoeMat);
+      foot.rotation.x = Math.PI / 2;
+      foot.position.set(0, -0.39, 0.04);
+      knee.add(foot);
+
+      return { hip, knee };
+    }
+    lLeg = makeNpcLeg(-1);
+    rLeg = makeNpcLeg(1);
+  }
+
+  // Pose immediately if driver
+  if (role === 'driver') {
+    body.position.y = 0.72;
+    if (lLeg && rLeg) {
+      lLeg.hip.rotation.x = -1.35;
+      rLeg.hip.rotation.x = -1.35;
+      lLeg.knee.rotation.x = 1.25;
+      rLeg.knee.rotation.x = 1.25;
+    }
+    lArm.sh.rotation.set(-1.0, 0, -0.15);
+    rArm.sh.rotation.set(-1.0, 0, 0.15);
+    lArm.el.rotation.x = -0.35;
+    rArm.el.rotation.x = -0.35;
+  }
+
+  let phase = rand(11) * Math.PI * 2;
+  const MALE_NAMES = ['Rahul', 'Amit', 'Vikram', 'Bunty', 'Sonu', 'Deepak', 'Rohan', 'Karan', 'Monu', 'Suraj', 'Ajay', 'Nikhil'];
+  const npcName = isFemale ? 'Didi' : MALE_NAMES[Math.floor(rand(23) * MALE_NAMES.length)];
+
+  function animate(dt, mode = role, speed = 1.4, params = null) {
+    if (mode === 'driver') return;
+
+    const smooth = Math.min(1, dt * 15);
+
+    if (mode === 'react_accept' || mode === 'react_decline') {
+      // Friendly wave + nod on accept, or polite head shake on decline!
+      phase += dt * 7.5;
+      body.position.y = THREE.MathUtils.lerp(body.position.y, 0.88, smooth);
+      torso.rotation.set(0, 0, 0);
+      if (lLeg && rLeg) {
+        lLeg.hip.rotation.set(0, 0, 0);
+        rLeg.hip.rotation.set(0, 0, 0);
+        lLeg.knee.rotation.x = 0.05;
+        rLeg.knee.rotation.x = 0.05;
+      }
+      if (mode === 'react_accept') {
+        head.rotation.set(Math.sin(phase * 1.1) * 0.18, 0, 0);
+        // Right hand (lArm, -X) waves cheerfully!
+        lArm.sh.rotation.set(-2.35, 0, -0.35 + Math.sin(phase * 1.4) * 0.25);
+        lArm.el.rotation.x = -0.45 + Math.sin(phase * 1.4) * 0.25;
+        rArm.sh.rotation.set(0, 0, 0.12);
+        rArm.el.rotation.x = -0.15;
+      } else {
+        head.rotation.set(0, Math.sin(phase * 1.3) * 0.34, 0);
+        lArm.sh.rotation.set(-0.75, 0, -0.22 + Math.sin(phase) * 0.12);
+        lArm.el.rotation.x = -0.65;
+        rArm.sh.rotation.set(0, 0, 0.1);
+        rArm.el.rotation.x = -0.15;
+      }
+      return;
+    }
+
+    if (mode === 'idle') {
+      phase += dt * 2.0;
+      body.position.y = THREE.MathUtils.lerp(body.position.y, 0.88 + Math.sin(phase) * 0.006, smooth);
+      torso.rotation.set(0, 0, 0);
+      head.rotation.set(0, Math.sin(phase * 0.5) * 0.12, 0);
+      lArm.sh.rotation.set(0, 0, -0.08);
+      rArm.sh.rotation.set(0, 0, 0.08);
+      lArm.el.rotation.x = -0.15;
+      rArm.el.rotation.x = -0.15;
+      if (lLeg && rLeg) {
+        lLeg.hip.rotation.set(0, 0, 0);
+        rLeg.hip.rotation.set(0, 0, 0);
+        lLeg.knee.rotation.x = 0.04;
+        rLeg.knee.rotation.x = 0.04;
+      }
+      return;
+    }
+
+    if (mode === 'pillion_mount' && params) {
+      // --- REALISTIC 4-PHASE BACK-SEAT BIKE BOARDING ANIMATION ---
+      // Facing +Z: rArm/rLeg (+X) = NPC's LEFT arm/leg; lArm/lLeg (-X) = NPC's RIGHT arm/leg!
+      const p = THREE.MathUtils.clamp(params.progress || 0, 0, 1);
+      const npcLeftArm = rArm;
+      const npcRightArm = lArm;
+      const npcLeftLeg = rLeg;
+      const npcRightLeg = lLeg;
+
+      let targetBodyY = 0.88;
+      let tTorsoX = 0, tTorsoY = 0, tTorsoZ = 0;
+      let lHipX = 0, lHipY = 0, lHipZ = 0.04, lKneeX = 0.08;
+      let rHipX = 0, rHipY = 0, rHipZ = -0.04, rKneeX = 0.08;
+      let lShX = 0, lShZ = 0.08, lElX = -0.18;
+      let rShX = 0, rShZ = -0.08, rElX = -0.18;
+
+      if (p < 0.24) {
+        // PHASE 1 (0.00 -> 0.24): Standing by back seat, resting LEFT HAND firmly onto the seat!
+        const t = p / 0.24;
+        const ease = t * t * (3 - 2 * t);
+        targetBodyY = 0.88;
+        tTorsoX = 0.22 * ease;
+        tTorsoY = 0.14 * ease;
+        // LEFT hand reaches down & inward onto the bike back seat cushion!
+        lShX = THREE.MathUtils.lerp(0, -0.78, ease);
+        lShZ = THREE.MathUtils.lerp(0.08, -0.32, ease);
+        lElX = THREE.MathUtils.lerp(-0.18, -0.34, ease);
+        // Right hand poised for balance
+        rShX = -0.22 * ease;
+        rShZ = -0.18 * ease;
+        rElX = -0.25;
+        // Both feet planted on ground beside bike
+        lHipX = -0.08 * ease; lHipZ = 0.12 * ease; lKneeX = 0.14 * ease;
+        rHipX = 0.06 * ease; rHipZ = -0.12 * ease; rKneeX = 0.12 * ease;
+      } else if (p < 0.58) {
+        // PHASE 2 (0.24 -> 0.58): LEFT hand stays on seat; RIGHT LEG swings UP & OVER the seat onto the right-side footrest!
+        const t = (p - 0.24) / 0.34;
+        const arc = Math.sin(t * Math.PI); // High clearance arc over the seat!
+        const ease = t * t * (3 - 2 * t);
+        targetBodyY = THREE.MathUtils.lerp(0.88, 0.86, ease) + 0.05 * arc;
+        tTorsoX = 0.24 + 0.14 * arc;
+        tTorsoZ = 0.12 * arc;
+        // LEFT hand remains firmly resting on the seat!
+        lShX = THREE.MathUtils.lerp(-0.78, -0.52, ease);
+        lShZ = THREE.MathUtils.lerp(-0.32, 0.16, ease);
+        lElX = -0.42;
+        // Right hand reaches down toward right side of seat as he crosses over
+        rShX = THREE.MathUtils.lerp(-0.22, -0.45, ease);
+        rShZ = THREE.MathUtils.lerp(-0.18, -0.28, ease);
+        rElX = -0.38;
+        // LEFT leg stays planted on ground supporting his weight
+        lHipX = THREE.MathUtils.lerp(-0.08, -0.22, ease);
+        lHipZ = THREE.MathUtils.lerp(0.12, 0.36, ease);
+        lKneeX = THREE.MathUtils.lerp(0.14, 0.24, ease);
+        // RIGHT leg swings UP & OVER the back seat and rests onto the OTHER (-X) footrest!
+        rHipX = THREE.MathUtils.lerp(0.06, -0.82, ease) + 1.32 * arc;
+        rHipY = -0.26 * arc;
+        rHipZ = THREE.MathUtils.lerp(-0.12, -0.26, ease) - 0.62 * arc;
+        rKneeX = THREE.MathUtils.lerp(0.12, 1.42, ease) + 0.35 * arc;
+      } else if (p < 0.80) {
+        // PHASE 3 (0.58 -> 0.80): Adjusts himself onto the middle of the seat with BOTH HANDS resting on the seat!
+        const t = (p - 0.58) / 0.22;
+        const scoot = Math.sin(t * Math.PI); // Natural seat-scoot adjustment lift & settle!
+        const ease = t * t * (3 - 2 * t);
+        targetBodyY = 0.84 + 0.075 * scoot;
+        tTorsoX = THREE.MathUtils.lerp(0.24, 0.14, ease) + 0.08 * scoot;
+        tTorsoZ = 0.05 * Math.sin(t * Math.PI * 2);
+        // BOTH hands firmly pressing down on left & right sides of the seat cushion while scooting to center!
+        lShX = -0.28 - 0.12 * scoot;
+        lShZ = 0.34;
+        lElX = -0.52 + 0.16 * scoot;
+        rShX = -0.28 - 0.12 * scoot;
+        rShZ = -0.34;
+        rElX = -0.52 + 0.16 * scoot;
+        // Right leg is already planted on right (-X) footrest!
+        rHipX = -0.82; rHipZ = -0.26; rKneeX = 1.42;
+        // Left leg still resting on ground on left (+X) side while adjusting hips to center
+        lHipX = -0.24; lHipZ = 0.36; lKneeX = 0.26;
+      } else {
+        // PHASE 4 (0.80 -> 1.00): Lastly, LEFT LEG lifts onto the left footrest while seated squarely on the middle of the seat!
+        const t = (p - 0.80) / 0.20;
+        const ease = t * t * (3 - 2 * t);
+        const lift = Math.sin(t * Math.PI);
+        targetBodyY = 0.84;
+        tTorsoX = THREE.MathUtils.lerp(0.14, 0.16, ease);
+        // Hands transition smoothly from seat edges to relaxed riding grip on seat/grab-rail!
+        lShX = THREE.MathUtils.lerp(-0.28, -0.55, ease);
+        lShZ = THREE.MathUtils.lerp(0.34, 0.22, ease);
+        lElX = THREE.MathUtils.lerp(-0.52, -0.58, ease);
+        rShX = THREE.MathUtils.lerp(-0.28, -0.55, ease);
+        rShZ = THREE.MathUtils.lerp(-0.34, -0.22, ease);
+        rElX = THREE.MathUtils.lerp(-0.52, -0.58, ease);
+        // Right leg stays solidly on right footrest
+        rHipX = -0.82; rHipZ = -0.26; rKneeX = 1.42;
+        // LEFT leg lifts cleanly off ground & settles onto LEFT (+X) footrest!
+        lHipX = THREE.MathUtils.lerp(-0.24, -0.82, ease) - 0.18 * lift;
+        lHipZ = THREE.MathUtils.lerp(0.36, 0.26, ease);
+        lKneeX = THREE.MathUtils.lerp(0.26, 1.42, ease) + 0.22 * lift;
+      }
+
+      body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, tTorsoX, smooth);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, tTorsoY, smooth);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, tTorsoZ, smooth);
+      head.rotation.set(0, 0, 0);
+
+      if (npcLeftLeg && npcRightLeg) {
+        npcLeftLeg.hip.rotation.set(
+          THREE.MathUtils.lerp(npcLeftLeg.hip.rotation.x, lHipX, smooth),
+          THREE.MathUtils.lerp(npcLeftLeg.hip.rotation.y, lHipY, smooth),
+          THREE.MathUtils.lerp(npcLeftLeg.hip.rotation.z, lHipZ, smooth)
+        );
+        npcLeftLeg.knee.rotation.x = THREE.MathUtils.lerp(npcLeftLeg.knee.rotation.x, lKneeX, smooth);
+
+        npcRightLeg.hip.rotation.set(
+          THREE.MathUtils.lerp(npcRightLeg.hip.rotation.x, rHipX, smooth),
+          THREE.MathUtils.lerp(npcRightLeg.hip.rotation.y, rHipY, smooth),
+          THREE.MathUtils.lerp(npcRightLeg.hip.rotation.z, rHipZ, smooth)
+        );
+        npcRightLeg.knee.rotation.x = THREE.MathUtils.lerp(npcRightLeg.knee.rotation.x, rKneeX, smooth);
+      }
+      npcLeftArm.sh.rotation.set(
+        THREE.MathUtils.lerp(npcLeftArm.sh.rotation.x, lShX, smooth),
+        0,
+        THREE.MathUtils.lerp(npcLeftArm.sh.rotation.z, lShZ, smooth)
+      );
+      npcLeftArm.el.rotation.x = THREE.MathUtils.lerp(npcLeftArm.el.rotation.x, lElX, smooth);
+
+      npcRightArm.sh.rotation.set(
+        THREE.MathUtils.lerp(npcRightArm.sh.rotation.x, rShX, smooth),
+        0,
+        THREE.MathUtils.lerp(npcRightArm.sh.rotation.z, rShZ, smooth)
+      );
+      npcRightArm.el.rotation.x = THREE.MathUtils.lerp(npcRightArm.el.rotation.x, rElX, smooth);
+      return;
+    }
+
+    if (mode === 'pillion') {
+      // Comfortably seated in the middle of the back seat with BOTH feet on rear footrests & hands bracing!
+      phase += dt * 2.4;
+      const brakeLean = params ? THREE.MathUtils.clamp((params.brakeDive || 0) * 0.75, -0.08, 0.20) : 0;
+      const turnYaw = params ? THREE.MathUtils.clamp((params.steerAngle || 0) * 0.32, -0.25, 0.25) : 0;
+      body.position.y = THREE.MathUtils.lerp(body.position.y, 0.84, smooth);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.16 + brakeLean, smooth);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, turnYaw * 0.4, smooth);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, smooth);
+      head.rotation.set(0, THREE.MathUtils.lerp(head.rotation.y, turnYaw + Math.sin(phase * 0.6) * 0.12, smooth), 0);
+
+      if (lLeg && rLeg) {
+        lLeg.hip.rotation.set(-0.82, 0, -0.26);
+        rLeg.hip.rotation.set(-0.82, 0, 0.26);
+        lLeg.knee.rotation.x = 1.42;
+        rLeg.knee.rotation.x = 1.42;
+      }
+      // Hands holding seat / bracing behind rider
+      lArm.sh.rotation.set(-0.58 - brakeLean * 0.6, 0, -0.22);
+      rArm.sh.rotation.set(-0.58 - brakeLean * 0.6, 0, 0.22);
+      lArm.el.rotation.x = -0.58;
+      rArm.el.rotation.x = -0.58;
+      return;
+    }
+
+    if (mode === 'petrol_attendant' && params) {
+      // Petrol Pump Attendant Cutscene Poses (Reset Meter / Grab Nozzle / Squeeze Trigger Upward / Return Nozzle / Wave!)
+      const action = params.action || 'idle';
+      const p = THREE.MathUtils.clamp(params.progress || 0, 0, 1);
+      phase += dt * 4.5;
+      body.position.y = THREE.MathUtils.lerp(body.position.y, 0.88, smooth);
+      if (lLeg && rLeg) {
+        const walkAmt = params.walking ? 1 : 0;
+        const s = Math.sin(phase * 1.8) * 0.38 * walkAmt;
+        lLeg.hip.rotation.set(s, 0, 0);
+        rLeg.hip.rotation.set(-s, 0, 0);
+        lLeg.knee.rotation.x = Math.max(0, -s * 0.8);
+        rLeg.knee.rotation.x = Math.max(0, s * 0.8);
+      }
+
+      let tTorsoX = 0, tTorsoY = 0, tHeadX = 0, tHeadY = 0;
+      let rShX = -0.1, rShZ = -0.1, rElX = -0.2; // lArm = anatomical RIGHT arm (-X)
+      let lShX = -0.1, lShZ = 0.1, lElX = -0.2;  // rArm = anatomical LEFT arm (+X)
+
+      if (action === 'press_reset') {
+        const press = Math.sin(p * Math.PI);
+        tTorsoX = 0.12 * press;
+        tHeadX = -0.15;
+        rShX = THREE.MathUtils.lerp(-0.2, -1.42, press);
+        rShZ = -0.05;
+        rElX = THREE.MathUtils.lerp(-0.25, -0.35, press);
+        lShX = -0.18; lElX = -0.3;
+      } else if (action === 'grab_nozzle') {
+        const reach = Math.sin(p * Math.PI);
+        tTorsoX = 0.14 * reach;
+        rShX = THREE.MathUtils.lerp(-0.35, -1.32, Math.min(1, p * 1.4));
+        rShZ = -0.12;
+        rElX = -0.45;
+        lShX = -0.55 * reach;
+        lElX = -0.4;
+      } else if (action === 'insert_nozzle') {
+        const ease = p * p * (3 - 2 * p);
+        tTorsoX = 0.16 + 0.14 * ease;
+        tHeadX = 0.18 * ease;
+        rShX = THREE.MathUtils.lerp(-1.15, -1.02, ease);
+        rShZ = -0.12;
+        rElX = THREE.MathUtils.lerp(-0.45, -0.58, ease);
+        lShX = -0.58; lShZ = 0.14; lElX = -0.52;
+      } else if (action === 'hold_filling') {
+        // Holding nozzle inside tank while squeezing trigger lever UPWARD + glancing at digital count meter!
+        tTorsoX = 0.24;
+        tHeadX = -0.06;
+        tHeadY = -0.42 + Math.sin(phase * 0.45) * 0.14; // Checking the 3D pump meter!
+        rShX = -0.98 + Math.sin(phase * 0.9) * 0.02;
+        rShZ = -0.12;
+        rElX = -0.64; // Firm upward trigger grip!
+        lShX = -0.62; lShZ = 0.18; lElX = -0.58;
+      } else if (action === 'return_nozzle') {
+        const ease = p * p * (3 - 2 * p);
+        tTorsoX = THREE.MathUtils.lerp(0.22, 0.08, ease);
+        rShX = THREE.MathUtils.lerp(-1.02, -1.26, Math.sin(p * Math.PI * 0.85));
+        rShZ = -0.10;
+        rElX = -0.42;
+        lShX = -0.25 * (1 - ease); lElX = -0.25;
+      } else if (action === 'wave_done') {
+        tHeadY = 0;
+        rShX = -2.25;
+        rShZ = -0.35 + Math.sin(phase * 2.2) * 0.24;
+        rElX = -0.45 + Math.sin(phase * 2.2) * 0.22;
+        lShX = -0.1; lElX = -0.2;
+      }
+
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, tTorsoX, smooth);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, tTorsoY, smooth);
+      torso.rotation.z = 0;
+      head.rotation.set(
+        THREE.MathUtils.lerp(head.rotation.x, tHeadX, smooth),
+        THREE.MathUtils.lerp(head.rotation.y, tHeadY, smooth),
+        0
+      );
+      lArm.sh.rotation.set(
+        THREE.MathUtils.lerp(lArm.sh.rotation.x, rShX, smooth),
+        0,
+        THREE.MathUtils.lerp(lArm.sh.rotation.z, rShZ, smooth)
+      );
+      lArm.el.rotation.x = THREE.MathUtils.lerp(lArm.el.rotation.x, rElX, smooth);
+      rArm.sh.rotation.set(
+        THREE.MathUtils.lerp(rArm.sh.rotation.x, lShX, smooth),
+        0,
+        THREE.MathUtils.lerp(rArm.sh.rotation.z, lShZ, smooth)
+      );
+      rArm.el.rotation.x = THREE.MathUtils.lerp(rArm.el.rotation.x, lElX, smooth);
+      return;
+    }
+
+    if (mode === 'vendor') {
+      phase += dt * 1.9;
+      head.rotation.y = Math.sin(phase * 0.7) * 0.25;
+      torso.rotation.y = Math.sin(phase * 0.5) * 0.08;
+      // Friendly vendor gesturing / tending stall
+      rArm.sh.rotation.x = -0.45 + Math.sin(phase * 1.4) * 0.28;
+      rArm.el.rotation.x = -0.65 + Math.cos(phase * 1.4) * 0.2;
+      lArm.sh.rotation.x = -0.25 + Math.cos(phase * 1.1) * 0.14;
+      lArm.el.rotation.x = -0.45;
+      return;
+    }
+
+    // Walking human gait (reset any hip Y/Z splay cleanly)
+    phase += dt * (4.2 + speed * 2.2);
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    body.position.y = 0.88 + Math.abs(c) * 0.022;
+    torso.rotation.set(0, s * 0.06, 0);
+    head.rotation.set(0, 0, 0);
+
+    lArm.sh.rotation.set(-s * 0.46, 0, -0.06);
+    rArm.sh.rotation.set(s * 0.46, 0, 0.06);
+    lArm.el.rotation.x = -0.22;
+    rArm.el.rotation.x = -0.22;
+
+    if (lLeg && rLeg) {
+      lLeg.hip.rotation.set(s * 0.48, 0, 0);
+      rLeg.hip.rotation.set(-s * 0.48, 0, 0);
+      lLeg.knee.rotation.x = Math.max(0, -c * 0.55);
+      rLeg.knee.rotation.x = Math.max(0, c * 0.55);
+    }
+  }
+
+  return { group: root, animate, gender: isFemale ? 'female' : 'male', name: npcName };
+}

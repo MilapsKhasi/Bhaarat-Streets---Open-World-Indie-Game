@@ -1,0 +1,3196 @@
+import * as THREE from 'three';
+import { WORLD_HALF, getDistrictAt, DISTRICTS } from './cityData.js';
+import { getGroundHeight } from './islandTerrain.js';
+import { buildIndianCityWorld } from './worldBuilder.js';
+import { createPlayerAvatar } from './characters.js';
+import { spawnAllVehicles, updateTrafficAI } from './vehicles.js';
+import { spawnPedestrians, updatePedestrians, dismountPillionFriend } from './pedestrians.js';
+import { createMapRenderer } from './minimap.js';
+import { PETROL_PRICE_PER_LTR } from './petrolPump.js';
+import { soundEngine } from './audio.js';
+
+// --- DOM REFERENCES ---
+const container = document.getElementById('game-container');
+const loadingScreen = document.getElementById('loading-screen');
+const loadingProgress = document.getElementById('loading-progress');
+const loadingStatus = document.getElementById('loading-status');
+
+// Minimal Menu & Drawer
+const menuBtn = document.getElementById('menu-btn');
+const menuOverlay = document.getElementById('menu-overlay');
+const menuCloseBtn = document.getElementById('menu-close-btn');
+const menuDistrictEl = document.getElementById('menu-district');
+const menuTimeEl = document.getElementById('menu-time');
+const menuRmEl = document.getElementById('menu-rm');
+const menuFpsEl = document.getElementById('menu-fps');
+const fullmapModal = document.getElementById('fullmap-modal');
+
+// Petrol Pump Litre Selector & Cutscene HUD
+const petrolModal = document.getElementById('petrol-modal');
+const petrolStationSub = document.getElementById('petrol-station-sub');
+const petrolTankFill = document.getElementById('petrol-tank-fill');
+const petrolTankText = document.getElementById('petrol-tank-text');
+const petrolLitreGrid = document.getElementById('petrol-litre-grid');
+const closePetrolBtn = document.getElementById('close-petrol-btn');
+const petrolCutsceneHud = document.getElementById('petrol-cutscene-hud');
+const pcStage = document.getElementById('pc-stage');
+const pcLitres = document.getElementById('pc-litres');
+const pcRupees = document.getElementById('pc-rupees');
+
+// Subtle vendor speech & context tap button
+const vendorSpeech = document.getElementById('vendor-speech');
+const vendorNameEl = document.getElementById('vendor-name');
+const vendorQuoteEl = document.getElementById('vendor-quote');
+const ctxActionBtn = document.getElementById('ctx-action-btn');
+
+// On-Foot Mobile Controls
+const onfootControls = document.getElementById('onfoot-controls');
+const joystickZone = document.getElementById('joystick-zone');
+const joystickKnob = document.getElementById('joystick-knob');
+const btnRun = document.getElementById('btn-run');
+const btnJump = document.getElementById('btn-jump');
+const btnShoot = document.getElementById('btn-shoot');
+
+// Vehicle Mobile Controls
+const vehicleControls = document.getElementById('vehicle-controls');
+const btnIndLeft = document.getElementById('btn-ind-left');
+const btnIndHazard = document.getElementById('btn-ind-hazard');
+const btnIndRight = document.getElementById('btn-ind-right');
+const btnLights = document.getElementById('btn-lights');
+const btnHorn = document.getElementById('btn-horn');
+const btnChoke = document.getElementById('btn-choke');
+const btnKick = document.getElementById('btn-kick');
+const btnExitVeh = document.getElementById('btn-exit-veh');
+const vehSpeedMini = document.getElementById('veh-speed-mini');
+const vehGearMini = document.getElementById('veh-gear-mini');
+const vehEngDot = document.getElementById('veh-eng-dot');
+
+const btnSteerLeft = document.getElementById('btn-steer-left');
+const btnSteerRight = document.getElementById('btn-steer-right');
+const btnClutch = document.getElementById('btn-clutch');
+const btnBrake = document.getElementById('btn-brake');
+const btnAccel = document.getElementById('btn-accel');
+
+// Car H-Format Gearbox & Bike +/- Gear Stick Lever
+const carHShifter = document.getElementById('car-h-shifter');
+const hKnob = document.getElementById('h-knob');
+const hSlots = Array.from(document.querySelectorAll('.h-slot'));
+
+const bikeGearLever = document.getElementById('bike-gear-lever');
+const btnBikeDown = document.getElementById('btn-bike-down');
+const btnBikeUp = document.getElementById('btn-bike-up');
+const bikeStick = document.getElementById('bike-stick');
+const bikeGearReadout = document.getElementById('bike-gear-readout');
+
+function setProgress(pct, msg) {
+  loadingProgress.style.width = `${pct}%`;
+  loadingStatus.textContent = msg;
+}
+
+// --- SCENE, RENDERER & CAMERA ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x88c5f0);
+scene.fog = new THREE.FogExp2(0xc7dff0, 0.0021);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 520);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+container.appendChild(renderer.domElement);
+
+// --- LIGHTING & TIME-OF-DAY PRESETS ---
+const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0x8b7355, 0.85);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.9);
+sunLight.position.set(70, 115, 65);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.camera.near = 10;
+sunLight.shadow.camera.far = 280;
+const shadowBounds = 75;
+sunLight.shadow.camera.left = -shadowBounds;
+sunLight.shadow.camera.right = shadowBounds;
+sunLight.shadow.camera.top = shadowBounds;
+sunLight.shadow.camera.bottom = -shadowBounds;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
+const sunDisc = new THREE.Mesh(
+  new THREE.SphereGeometry(18, 16, 16),
+  new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
+);
+scene.add(sunDisc);
+
+// Dynamic Real-Time Headlight SpotLight & Rear Red Brake/Tail PointLight on active vehicle
+// Physically accurate inverse-square falloff (decay = 2.0) & soft penumbra prevent harsh polygon edges or white blowout!
+const playerHeadSpot = new THREE.SpotLight(0xfff4d6, 0, 32, Math.PI / 5.2, 0.72, 2.0);
+playerHeadSpot.castShadow = false;
+scene.add(playerHeadSpot);
+scene.add(playerHeadSpot.target);
+
+const playerBrakeLight = new THREE.PointLight(0xff1a1a, 0, 6.8, 2.0);
+scene.add(playerBrakeLight);
+
+// Bullet tracers for the Shoot button!
+const activeTracers = [];
+const tracerGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.25, 6);
+tracerGeo.rotateX(Math.PI / 2);
+const tracerMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+const muzzleGeo = new THREE.SphereGeometry(0.16, 8, 8);
+const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.9 });
+
+const TIME_PRESETS = [
+  {
+    name: 'Afternoon', icon: '☀️',
+    sky: 0x7ec2f2, fog: 0xc2ddf0, fogDensity: 0.0019,
+    sunColor: 0xfff5dc, sunInt: 1.95, hemiSky: 0xdff2ff, hemiGnd: 0x8c7758, hemiInt: 0.88,
+    sunDir: [80, 120, 60], lampGlow: 0.15, exposure: 1.12
+  },
+  {
+    name: 'Indian Sunset', icon: '🌇',
+    sky: 0xe8834a, fog: 0xe08f5c, fogDensity: 0.0024,
+    sunColor: 0xff8c42, sunInt: 1.75, hemiSky: 0xffb380, hemiGnd: 0x5c3e30, hemiInt: 0.72,
+    sunDir: [-140, 38, -80], lampGlow: 1.6, exposure: 1.05
+  },
+  {
+    name: 'Bazaar Night', icon: '🌙',
+    sky: 0x091024, fog: 0x0e1730, fogDensity: 0.0026,
+    sunColor: 0x8ea8d8, sunInt: 0.48, hemiSky: 0x354b7a, hemiGnd: 0x1c2436, hemiInt: 0.48,
+    sunDir: [-70, 105, -90], lampGlow: 2.25, exposure: 0.96
+  },
+  {
+    name: 'Fresh Morning', icon: '🌤️',
+    sky: 0x99d6ff, fog: 0xd8eefc, fogDensity: 0.0021,
+    sunColor: 0xfff8e7, sunInt: 1.65, hemiSky: 0xe8f6ff, hemiGnd: 0x8a816b, hemiInt: 0.92,
+    sunDir: [130, 68, -45], lampGlow: 0.1, exposure: 1.1
+  }
+];
+let timeIndex = 0;
+
+const VIEW_RANGE_PRESETS = [
+  { range: 280, loadChunks: 2, fogScale: 1.15, label: '280m' },
+  { range: 420, loadChunks: 2, fogScale: 0.72, label: '420m' },
+  { range: 620, loadChunks: 3, fogScale: 0.45, label: '620m' }
+];
+let viewRangeIdx = 1;
+
+// --- WORLD & ENTITIES ---
+let world, player, vehicles, walkers, mapRenderer;
+
+async function initGame() {
+  setProgress(22, 'Building 12.4 km 3D Island & Ocean...');
+  await new Promise((r) => setTimeout(r, 30));
+
+  world = buildIndianCityWorld(scene);
+
+  setProgress(54, 'Loading Player...');
+  await new Promise((r) => setTimeout(r, 30));
+
+  player = createPlayerAvatar();
+  // Spawn player directly inside the Main Hall of the 2BHK Residency Safehouse!
+  const shSpawn = world.safehouse.hallSpawnPos;
+  world.prewarmAround(shSpawn.x, shSpawn.z);
+  player.group.position.copy(shSpawn);
+  player.group.rotation.y = Math.PI; // Facing into Hall, Staircase & Bedroom/Garage doors!
+  playerState.yaw = Math.PI;
+  playerState.camYaw = 0;
+  playerState.camPitch = 0.22;
+  scene.add(player.group);
+
+  setProgress(76, 'Loading Vehicles...');
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Spawns 1 personal Car & 1 personal Bike ONCE inside the Attached Garage (never respawned if lost!)
+  vehicles = spawnAllVehicles(scene, world.trafficRoutes, world.safehouse);
+
+  setProgress(90, 'Loading NPCs & Island Map...');
+  await new Promise((r) => setTimeout(r, 30));
+
+  walkers = spawnPedestrians(scene);
+  mapRenderer = createMapRenderer({ mapRoadPolylines: world.mapRoadPolylines });
+
+  applyTimePreset(0);
+  applyViewRangePreset(1);
+
+  setProgress(100, 'Ready!');
+  await new Promise((r) => setTimeout(r, 180));
+
+  loadingScreen.style.opacity = '0';
+  setTimeout(() => loadingScreen.classList.add('hidden'), 450);
+
+  menuBtn.classList.remove('hud-hidden');
+  menuBtn.classList.add('hud-visible');
+  onfootControls.classList.remove('hud-hidden');
+  onfootControls.classList.add('hud-visible');
+
+  requestAnimationFrame(gameLoop);
+}
+
+function applyTimePreset(idx) {
+  timeIndex = idx % TIME_PRESETS.length;
+  const t = TIME_PRESETS[timeIndex];
+  scene.background.setHex(t.sky);
+  scene.fog.color.setHex(t.fog);
+  scene.fog.density = t.fogDensity * VIEW_RANGE_PRESETS[viewRangeIdx].fogScale;
+  sunLight.color.setHex(t.sunColor);
+  sunLight.intensity = t.sunInt;
+  hemiLight.color.setHex(t.hemiSky);
+  hemiLight.groundColor.setHex(t.hemiGnd);
+  hemiLight.intensity = t.hemiInt;
+  renderer.toneMappingExposure = t.exposure;
+  sunDisc.material.color.setHex(timeIndex === 2 ? 0xdbeafe : 0xfff0b3);
+  if (world) {
+    world.streetLights.forEach((m) => { m.emissiveIntensity = t.lampGlow; });
+  }
+  if (vehicles) {
+    const envScale = timeIndex === 2 ? 1.0 : timeIndex === 1 ? 0.68 : 0.14;
+    const lowLight = timeIndex === 1 || timeIndex === 2;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      v.envLightScale = envScale;
+      if (v.isTraffic && !v.drivenByPlayer) {
+        v.setBraking(v.braking, lowLight);
+      }
+      v.syncHeadlightVisuals();
+    }
+  }
+  menuTimeEl.textContent = `${t.icon} ${t.name}`;
+}
+
+function applyViewRangePreset(idx) {
+  viewRangeIdx = idx % VIEW_RANGE_PRESETS.length;
+  const p = VIEW_RANGE_PRESETS[viewRangeIdx];
+  if (world) {
+    world.renderMasterState.viewRange = p.range;
+    world.renderMasterState.loadRadiusChunks = p.loadChunks;
+    world.renderMasterState.unloadRadiusChunks = p.loadChunks + 2;
+  }
+  camera.far = playerState.camMode === 4 ? 14000 : p.range + 1600;
+  camera.updateProjectionMatrix();
+  scene.fog.density = TIME_PRESETS[timeIndex].fogDensity * p.fogScale * (playerState.camMode === 4 ? 0.12 : 1.0);
+  menuRmEl.textContent = `👁️ ${p.label}`;
+}
+
+// --- UNIFIED KEYBOARD + MOBILE TOUCH INPUT STATE ---
+const keys = {};
+const touchState = {
+  joyX: 0, // -1..+1 (right positive)
+  joyY: 0, // -1..+1 (forward positive)
+  joyPointerId: null,
+  runToggle: false,
+  jumpQueued: false,
+  steerLeft: false,
+  steerRight: false,
+  clutch: false,
+  brake: false,
+  accel: false,
+  kick: false
+};
+
+const playerState = {
+  velY: 0,
+  onGround: true,
+  yaw: Math.PI,
+  speed: 0,
+  currentVehicle: null,
+  camMode: 0,
+  camYaw: 0.32,
+  camPitch: 0.24,
+  camDist: 6.2,
+  stepTimer: 0,
+  speechTimer: 0,
+  shootTimer: 0,
+  shootCooldown: 0,
+  // Double-tap W/GAS (Wheelie) & S/BRAKE (Stoppie)
+  lastWPress: 0,
+  lastSPress: 0,
+  stuntMode: 'none',
+  stuntHoldTimer: 0,
+  // Kick-Start & Left-Foot Gear Shift Animations
+  kickTimer: 0,
+  kickActive: false,
+  kickStruck: false,
+  kickCooldown: 0,
+  gearShiftDir: 0,
+  gearShiftTimer: 0,
+  // Bike Hand Levers (Clutch / Front Brake), Spacebar Rear Brake & Choke Start ("Chalk") Animation
+  clutchPull: 0,
+  frontBrakePull: 0,
+  rearBrakeHoldTime: 0,
+  rearBrakePull: 0,
+  chokeAnimTimer: 0,
+  chokeSoundPlayed: false,
+  // Bike Dismount Side-Stand Animation
+  dismounting: false,
+  dismountTimer: 0,
+  dismountVehicle: null,
+  dismountStandClicked: false,
+  // Car Driver-Side Door Entry Animation
+  enteringCar: false,
+  enterCarTimer: 0,
+  enterCarVehicle: null,
+  enterDoorOpenedSfx: false,
+  enterDoorClosedSfx: false
+};
+
+const DOUBLE_TAP_MS = 380;
+const KICK_DURATION = 0.82;
+const CHOKE_ANIM_DUR = 1.20;
+const GEAR_SHIFT_DUR = 0.34;
+const DISMOUNT_DURATION = 1.48;
+const CAR_ENTER_DURATION = 2.35;
+const SHOOT_ANIM_DUR = 0.28;
+
+let mapOpen = false;
+let menuOpen = false;
+
+function isClutchHeld(eventShiftKey = false) {
+  return !!(eventShiftKey || keys['ShiftLeft'] || keys['ShiftRight'] || touchState.clutch);
+}
+
+// --- SHOOT ACTION (Mobile SHOOT Button) ---
+function firePlayerShot() {
+  if (playerState.currentVehicle || playerState.dismounting || playerState.enteringCar || playerState.shootCooldown > 0) return;
+  soundEngine.init();
+  soundEngine.playGunshot();
+  playerState.shootTimer = SHOOT_ANIM_DUR;
+  playerState.shootCooldown = 0.22;
+
+  // Aim in player's facing direction (or camera forward if walking)
+  const dir = new THREE.Vector3(Math.sin(playerState.yaw), 0, Math.cos(playerState.yaw)).normalize();
+  const origin = new THREE.Vector3(
+    player.group.position.x - dir.z * 0.22 + dir.x * 0.65,
+    player.group.position.y + 1.38,
+    player.group.position.z + dir.x * 0.22 + dir.z * 0.65
+  );
+
+  // Brief muzzle flash
+  const flash = new THREE.Mesh(muzzleGeo, muzzleMat);
+  flash.position.copy(origin);
+  scene.add(flash);
+  setTimeout(() => scene.remove(flash), 55);
+
+  // Glowing tracer bolt flying forward
+  const bolt = new THREE.Mesh(tracerGeo, tracerMat);
+  bolt.position.copy(origin);
+  bolt.rotation.y = playerState.yaw;
+  scene.add(bolt);
+  activeTracers.push({ mesh: bolt, vx: dir.x * 95, vz: dir.z * 95, life: 0.45 });
+}
+
+// --- TRIGGER WHEELIE / STOPPIE DOUBLE-TAP HELPERS (Works on BOTH Keyboard & Mobile Pedals!) ---
+function handleAccelTap(shiftHeld) {
+  const v = playerState.currentVehicle;
+  if (!v) return;
+  const nowMs = performance.now();
+  if (nowMs - playerState.lastWPress <= DOUBLE_TAP_MS) {
+    if (v.category === 'bike' && shiftHeld) {
+      // Clutch held -> rev only!
+    } else if (v.engineOn && v.gear > 0 && (v.category === 'bike' || v.category === 'auto')) {
+      playerState.stuntMode = 'wheelie';
+      playerState.stuntHoldTimer = 0.95;
+      const gearCap = v.gears[v.gear].maxSpeed;
+      if (v.speed < Math.min(9.5, gearCap)) v.speed = Math.min(9.5, gearCap);
+    }
+    playerState.lastWPress = 0;
+  } else {
+    playerState.lastWPress = nowMs;
+  }
+}
+
+function handleBrakeTap() {
+  const v = playerState.currentVehicle;
+  if (!v) return;
+  const nowMs = performance.now();
+  if (nowMs - playerState.lastSPress <= DOUBLE_TAP_MS) {
+    if (v.category === 'bike' && v.engineOn) {
+      playerState.stuntMode = 'stoppie';
+      playerState.stuntHoldTimer = 1.05;
+      if (v.speed < 7.5) v.speed = 8.5;
+    }
+    playerState.lastSPress = 0;
+  } else {
+    playerState.lastSPress = nowMs;
+  }
+}
+
+// --- MULTI-TOUCH CAMERA ORBIT ON 3D CANVAS ---
+let camPointerId = null;
+let lastCamX = 0;
+let lastCamY = 0;
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (mapOpen || menuOpen) return;
+  soundEngine.init();
+  if (camPointerId === null) {
+    camPointerId = e.pointerId;
+    lastCamX = e.clientX;
+    lastCamY = e.clientY;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  }
+});
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== camPointerId || mapOpen || menuOpen) return;
+  const dx = e.clientX - lastCamX;
+  const dy = e.clientY - lastCamY;
+  lastCamX = e.clientX;
+  lastCamY = e.clientY;
+  playerState.camYaw -= dx * 0.0068;
+  playerState.camPitch = THREE.MathUtils.clamp(playerState.camPitch + dy * 0.0052, -0.15, 1.15);
+});
+
+const releaseCamPointer = (e) => {
+  if (e.pointerId === camPointerId) camPointerId = null;
+};
+renderer.domElement.addEventListener('pointerup', releaseCamPointer);
+renderer.domElement.addEventListener('pointercancel', releaseCamPointer);
+
+renderer.domElement.addEventListener('wheel', (e) => {
+  playerState.camDist = THREE.MathUtils.clamp(playerState.camDist + e.deltaY * 0.005, 2.4, 16);
+}, { passive: true });
+
+// --- MOBILE VIRTUAL JOYSTICK (Multi-touch Pointer Events) ---
+const JOY_MAX_R = 46;
+
+function updateJoystickFromClient(clientX, clientY) {
+  const rect = joystickZone.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  let dx = clientX - cx;
+  let dy = clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > JOY_MAX_R) {
+    dx = (dx / dist) * JOY_MAX_R;
+    dy = (dy / dist) * JOY_MAX_R;
+  }
+  joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  touchState.joyX = dx / JOY_MAX_R;
+  touchState.joyY = -dy / JOY_MAX_R; // Up on screen = forward (+1)
+}
+
+joystickZone.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  soundEngine.init();
+  touchState.joyPointerId = e.pointerId;
+  joystickZone.setPointerCapture(e.pointerId);
+  updateJoystickFromClient(e.clientX, e.clientY);
+});
+
+joystickZone.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touchState.joyPointerId) return;
+  e.preventDefault();
+  updateJoystickFromClient(e.clientX, e.clientY);
+});
+
+const releaseJoystick = (e) => {
+  if (e.pointerId !== touchState.joyPointerId) return;
+  touchState.joyPointerId = null;
+  touchState.joyX = 0;
+  touchState.joyY = 0;
+  joystickKnob.style.transform = 'translate(0px, 0px)';
+};
+joystickZone.addEventListener('pointerup', releaseJoystick);
+joystickZone.addEventListener('pointercancel', releaseJoystick);
+
+// --- HELPER FOR MULTI-TOUCH HOLD BUTTONS ---
+function bindHoldButton(el, onDown, onUp) {
+  let activeId = null;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    soundEngine.init();
+    activeId = e.pointerId;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('pressed');
+    onDown();
+  });
+  const end = (e) => {
+    if (e.pointerId !== activeId) return;
+    activeId = null;
+    el.classList.remove('pressed');
+    onUp();
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+// On-Foot Right Buttons: RUN, JUMP, SHOOT
+btnRun.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  soundEngine.init();
+  touchState.runToggle = !touchState.runToggle;
+  btnRun.classList.toggle('active', touchState.runToggle);
+});
+
+btnJump.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  soundEngine.init();
+  touchState.jumpQueued = true;
+});
+
+btnShoot.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  firePlayerShot();
+});
+
+ctxActionBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  soundEngine.init();
+  if (ctxMode === 'petrol_pump') {
+    openPetrolModal();
+  } else if (ctxMode === 'door_open' && nearestClosedDoor) {
+    startDoorOpenAnim(nearestClosedDoor);
+  } else if (ctxMode === 'bike_invite' || ctxMode === 'bike_drop' || ctxMode === 'make_friend' || ctxMode === 'ask_bike') {
+    handleFriendOrInteract();
+  } else {
+    handleInteract();
+  }
+});
+
+// Vehicle Steering, Clutch Lever, Brake, Accelerator, Kick-Start
+bindHoldButton(btnSteerLeft, () => { touchState.steerLeft = true; }, () => { touchState.steerLeft = false; });
+bindHoldButton(btnSteerRight, () => { touchState.steerRight = true; }, () => { touchState.steerRight = false; });
+bindHoldButton(btnClutch, () => { touchState.clutch = true; }, () => { touchState.clutch = false; });
+bindHoldButton(btnKick, () => { touchState.kick = true; }, () => { touchState.kick = false; });
+
+bindHoldButton(
+  btnBrake,
+  () => {
+    touchState.brake = true;
+    handleBrakeTap();
+  },
+  () => { touchState.brake = false; }
+);
+
+bindHoldButton(
+  btnAccel,
+  () => {
+    touchState.accel = true;
+    handleAccelTap(isClutchHeld(false));
+  },
+  () => { touchState.accel = false; }
+);
+
+// Vehicle Mini Top Action Icons
+btnIndLeft.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!playerState.currentVehicle) return;
+  const v = playerState.currentVehicle;
+  const next = v.indicatorMode === 'left' ? 'none' : 'left';
+  v.setIndicatorMode(next);
+  soundEngine.playIndicatorTick(next !== 'none');
+});
+btnIndRight.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!playerState.currentVehicle) return;
+  const v = playerState.currentVehicle;
+  const next = v.indicatorMode === 'right' ? 'none' : 'right';
+  v.setIndicatorMode(next);
+  soundEngine.playIndicatorTick(next !== 'none');
+});
+btnIndHazard.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!playerState.currentVehicle) return;
+  const v = playerState.currentVehicle;
+  const next = v.indicatorMode === 'hazard' ? 'none' : 'hazard';
+  v.setIndicatorMode(next);
+  soundEngine.playIndicatorTick(next !== 'none');
+});
+btnLights.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!playerState.currentVehicle) return;
+  const v = playerState.currentVehicle;
+  v.setHeadlights(!v.headlightsOn);
+  btnLights.classList.toggle('on', v.headlightsOn);
+});
+btnHorn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (playerState.currentVehicle) soundEngine.playHorn(playerState.currentVehicle.category);
+});
+btnChoke.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  soundEngine.init();
+  triggerBikeChoke();
+});
+btnExitVeh.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  exitVehicle(false);
+});
+
+// --- CAR H-FORMAT GEARBOX (Supports BOTH tap on slot AND dragging knob through H-gate!) ---
+const H_KNOB_POS = {
+  1: { x: '20%', y: '22%', label: '1' },
+  3: { x: '50%', y: '22%', label: '3' },
+  5: { x: '80%', y: '22%', label: '5' },
+  0: { x: '50%', y: '50%', label: 'N' },
+  2: { x: '20%', y: '78%', label: '2' },
+  4: { x: '50%', y: '78%', label: '4' },
+  '-1': { x: '80%', y: '78%', label: 'R' }
+};
+
+function updateCarHShifterUI(v) {
+  if (!v) return;
+  const key = String(v.gear);
+  const pos = H_KNOB_POS[key] || H_KNOB_POS[0];
+  hKnob.style.left = pos.x;
+  hKnob.style.top = pos.y;
+  hKnob.textContent = pos.label;
+
+  hSlots.forEach((slot) => {
+    const g = Number(slot.dataset.gear);
+    slot.classList.toggle('disabled', g > v.maxGear);
+    slot.classList.toggle('active', g === v.gear);
+  });
+}
+
+function selectHSlotFromPoint(clientX, clientY) {
+  const v = playerState.currentVehicle;
+  if (!v || v.category === 'bike') return;
+  let bestSlot = null;
+  let bestDist = Infinity;
+  hSlots.forEach((slot) => {
+    if (slot.classList.contains('disabled')) return;
+    const r = slot.getBoundingClientRect();
+    const cx = r.left + r.width * 0.5;
+    const cy = r.top + r.height * 0.5;
+    const d = Math.hypot(clientX - cx, clientY - cy);
+    if (d < bestDist) {
+      bestDist = d;
+      bestSlot = slot;
+    }
+  });
+  if (bestSlot && bestDist < 38) {
+    const g = Number(bestSlot.dataset.gear);
+    if (g !== v.gear) {
+      shiftGear(v, g, isClutchHeld(false));
+    }
+  }
+}
+
+let hPointerId = null;
+carHShifter.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  soundEngine.init();
+  hPointerId = e.pointerId;
+  carHShifter.setPointerCapture(e.pointerId);
+  selectHSlotFromPoint(e.clientX, e.clientY);
+});
+carHShifter.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== hPointerId) return;
+  e.preventDefault();
+  selectHSlotFromPoint(e.clientX, e.clientY);
+});
+const releaseH = (e) => { if (e.pointerId === hPointerId) hPointerId = null; };
+carHShifter.addEventListener('pointerup', releaseH);
+carHShifter.addEventListener('pointercancel', releaseH);
+
+// --- BIKE GEAR STICK LEVER: Right [+] Button = Gear UP, Left [-] Button = Gear DOWN! ---
+let bikeStickTimeout = null;
+function animateBikeStick(dir) {
+  bikeStick.classList.remove('tilt-up', 'tilt-down');
+  bikeStick.classList.add(dir > 0 ? 'tilt-up' : 'tilt-down');
+  clearTimeout(bikeStickTimeout);
+  bikeStickTimeout = setTimeout(() => {
+    bikeStick.classList.remove('tilt-up', 'tilt-down');
+  }, 190);
+}
+
+// Right side [+] button => Gear UP (N -> 1 -> 2 -> 3 -> 4 -> 5)
+btnBikeUp.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  soundEngine.init();
+  const v = playerState.currentVehicle;
+  if (!v || v.category !== 'bike') return;
+  animateBikeStick(1);
+  const nextGear = Math.min(v.maxGear, Math.max(0, v.gear) + 1);
+  if (nextGear !== v.gear) {
+    shiftGear(v, nextGear, isClutchHeld(false));
+  }
+});
+
+// Left side [-] button => Gear DOWN (5 -> 4 -> 3 -> 2 -> 1 -> N)
+btnBikeDown.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  soundEngine.init();
+  const v = playerState.currentVehicle;
+  if (!v || v.category !== 'bike') return;
+  animateBikeStick(-1);
+  const nextGear = Math.max(0, v.gear - 1);
+  if (nextGear !== v.gear) {
+    shiftGear(v, nextGear, isClutchHeld(false));
+  }
+});
+
+// --- KEYBOARD SHORTCUTS (Fully Preserved for Desktop Alongside Mobile Controls!) ---
+window.addEventListener('keydown', (e) => {
+  const code = e.code;
+  const isRepeat = e.repeat;
+  keys[code] = true;
+  soundEngine.init();
+
+  const shiftHeld = isClutchHeld(e.shiftKey);
+
+  if (!isRepeat && playerState.currentVehicle) {
+    const v = playerState.currentVehicle;
+
+    // Shift + N => Neutral (N)
+    if (code === 'KeyN' && shiftHeld) {
+      shiftGear(v, 0, shiftHeld);
+    }
+
+    // 1..5 => Gears
+    const gearKeyMap = {
+      Digit1: 1, Numpad1: 1,
+      Digit2: 2, Numpad2: 2,
+      Digit3: 3, Numpad3: 3,
+      Digit4: 4, Numpad4: 4,
+      Digit5: 5, Numpad5: 5
+    };
+    if (gearKeyMap[code] !== undefined) {
+      shiftGear(v, gearKeyMap[code], shiftHeld);
+    }
+
+    if (code === 'KeyW' || code === 'ArrowUp') {
+      handleAccelTap(shiftHeld);
+    } else if (code === 'KeyS' || code === 'ArrowDown') {
+      handleBrakeTap();
+    }
+  }
+
+  if (code === 'KeyM') {
+    toggleFullMap();
+  } else if (code === 'Escape') {
+    if (petrolModalOpen) closePetrolModal();
+    else if (mapOpen) toggleFullMap(false);
+    else if (menuOpen) toggleMenu(false);
+  } else if (code === 'KeyI' && !isRepeat) {
+    if (petrolModalOpen) {
+      closePetrolModal();
+    } else if (nearestPetrolStation && !petrolCutscene.active) {
+      openPetrolModal();
+    }
+  } else if (code === 'Backspace' && !isRepeat) {
+    respawnAtSafehouse();
+  } else if (code === 'KeyT') {
+    applyTimePreset(timeIndex + 1);
+  } else if (code === 'KeyV') {
+    cycleCamera();
+  } else if (code === 'KeyR' && !isRepeat) {
+    applyViewRangePreset(viewRangeIdx + 1);
+  } else if (code === 'KeyL' && !isRepeat) {
+    if (playerState.currentVehicle) {
+      const v = playerState.currentVehicle;
+      v.setHeadlights(!v.headlightsOn);
+      btnLights.classList.toggle('on', v.headlightsOn);
+    }
+  } else if (code === 'KeyZ' && !isRepeat) {
+    if (playerState.currentVehicle) {
+      const v = playerState.currentVehicle;
+      const next = v.indicatorMode === 'left' ? 'none' : 'left';
+      v.setIndicatorMode(next);
+      soundEngine.playIndicatorTick(next !== 'none');
+    }
+  } else if (code === 'KeyC' && !isRepeat) {
+    if (playerState.currentVehicle) {
+      const v = playerState.currentVehicle;
+      if (shiftHeld && v.category === 'bike') {
+        // Shift + C => Bike Choke ("Chalk") Start: turns under-tank nozzle upward so bike starts in 1 kick!
+        triggerBikeChoke();
+      } else {
+        const next = v.indicatorMode === 'right' ? 'none' : 'right';
+        v.setIndicatorMode(next);
+        soundEngine.playIndicatorTick(next !== 'none');
+      }
+    }
+  } else if (code === 'KeyX' && !isRepeat) {
+    if (playerState.currentVehicle) {
+      const v = playerState.currentVehicle;
+      const next = v.indicatorMode === 'hazard' ? 'none' : 'hazard';
+      v.setIndicatorMode(next);
+      soundEngine.playIndicatorTick(next !== 'none');
+    }
+  } else if (code === 'KeyE') {
+    handleInteract();
+  } else if (code === 'KeyF') {
+    handleFriendOrInteract();
+  } else if (code === 'KeyH') {
+    if (playerState.currentVehicle) soundEngine.playHorn(playerState.currentVehicle.category);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+  touchState.steerLeft = false;
+  touchState.steerRight = false;
+  touchState.clutch = false;
+  touchState.brake = false;
+  touchState.accel = false;
+  touchState.kick = false;
+});
+
+// --- MENU DRAWER & MAP CONTROLS ---
+function toggleMenu(force = null) {
+  menuOpen = force !== null ? force : !menuOpen;
+  menuOverlay.classList.toggle('hidden', !menuOpen);
+}
+
+function cycleCamera() {
+  playerState.camMode = (playerState.camMode + 1) % 5; // 0: 3rd-Person, 1: Close, 2: Front Avatar, 3: Wide, 4: High Aerial Island Panorama!
+  applyViewRangePreset(viewRangeIdx);
+}
+
+function toggleFullMap(force = null) {
+  mapOpen = force !== null ? force : !mapOpen;
+  fullmapModal.classList.toggle('hidden', !mapOpen);
+  if (mapOpen) {
+    toggleMenu(false);
+    if (mapRenderer) {
+      mapRenderer.drawFullMap(getPlayerWorldPos(), vehicles, world ? world.renderMasterState.viewRange : 420);
+    }
+  }
+}
+
+function respawnAtSafehouse() {
+  // Respawns ONLY the player back inside the Safehouse Hall; NEVER respawns lost garage vehicles!
+  if (petrolModalOpen) closePetrolModal();
+  if (petrolCutscene.active) finishPetrolCutscene();
+  if (doorAnim.active) {
+    doorAnim.active = false;
+    doorAnim.door = null;
+  }
+  if (playerState.enteringCar) {
+    if (playerState.enterCarVehicle && playerState.enterCarVehicle.driverDoorPivot) {
+      playerState.enterCarVehicle.driverDoorPivot.rotation.y = 0;
+    }
+    scene.add(player.group);
+    playerState.enteringCar = false;
+    playerState.enterCarVehicle = null;
+    onfootControls.classList.remove('hidden');
+  }
+  if (playerState.dismounting) finishBikeDismount(true);
+  if (playerState.currentVehicle) exitVehicle(true);
+
+  const hall = world.safehouse.hallSpawnPos;
+  world.prewarmAround(hall.x, hall.z);
+  player.group.position.copy(hall);
+  playerState.yaw = Math.PI;
+  player.group.rotation.set(0, Math.PI, 0);
+  playerState.velY = 0;
+  playerState.onGround = true;
+  playerState.camYaw = 0;
+  toggleFullMap(false);
+  toggleMenu(false);
+  showVendorSpeech('SHARMA NIVAS', '"Welcome home! Your 2BHK Hall & Attached Garage."', 2.8);
+}
+
+function teleportTo(x, z) {
+  if (petrolModalOpen) closePetrolModal();
+  if (petrolCutscene.active) finishPetrolCutscene();
+  if (doorAnim.active) {
+    doorAnim.active = false;
+    doorAnim.door = null;
+  }
+  if (playerState.enteringCar) {
+    if (playerState.enterCarVehicle && playerState.enterCarVehicle.driverDoorPivot) {
+      playerState.enterCarVehicle.driverDoorPivot.rotation.y = 0;
+    }
+    scene.add(player.group);
+    playerState.enteringCar = false;
+    playerState.enterCarVehicle = null;
+    onfootControls.classList.remove('hidden');
+  }
+  if (playerState.dismounting) finishBikeDismount(true);
+
+  // Ensure teleport target is dry land (if clicking ocean, ignore safely)
+  const gy = getGroundHeight(x, z);
+  if (gy < 0.25) return;
+  if (world) world.prewarmAround(x, z);
+
+  if (playerState.currentVehicle) {
+    // Teleport the player TOGETHER WITH their current vehicle (and any pillion passenger!)
+    const v = playerState.currentVehicle;
+    v.speed = 0;
+    v.stuntPitch = 0;
+    v.suspPitch = 0;
+    v.suspPitchVel = 0;
+    v.suspComp = 0;
+    v.suspCompVel = 0;
+    v.bodyGroup.rotation.x = 0;
+    v.bodyGroup.position.set(0, 0, 0);
+    v.group.rotation.z = 0;
+    const fx = Math.sin(v.group.rotation.y);
+    const fz = Math.cos(v.group.rotation.y);
+    const span = v.category === 'truck' ? 2.6 : v.category === 'bike' ? 0.73 : v.category === 'auto' ? 0.95 : 1.35;
+    const hF = Math.max(0.25, getGroundHeight(x + fx * span, z + fz * span));
+    const hB = Math.max(0.25, getGroundHeight(x - fx * span, z - fz * span));
+    v.group.position.set(x, Math.max(gy, (hF + hB) * 0.5), z);
+    v.group.rotation.x = THREE.MathUtils.clamp(-Math.atan2(hF - hB, span * 2), -0.68, 0.68);
+  } else {
+    player.group.position.set(x, gy + 0.15, z);
+    playerState.velY = 0;
+    playerState.onGround = true;
+  }
+  toggleFullMap(false);
+  toggleMenu(false);
+}
+
+menuBtn.addEventListener('click', () => toggleMenu());
+menuCloseBtn.addEventListener('click', () => toggleMenu(false));
+menuOverlay.addEventListener('click', (e) => { if (e.target === menuOverlay) toggleMenu(false); });
+document.getElementById('m-respawn-home').addEventListener('click', () => respawnAtSafehouse());
+document.getElementById('m-open-map').addEventListener('click', () => toggleFullMap(true));
+document.getElementById('m-cam').addEventListener('click', () => { cycleCamera(); toggleMenu(false); });
+document.getElementById('m-time').addEventListener('click', () => applyTimePreset(timeIndex + 1));
+document.getElementById('m-range').addEventListener('click', () => applyViewRangePreset(viewRangeIdx + 1));
+document.getElementById('m-tp-corp').addEventListener('click', () => teleportTo(220, -850));
+document.getElementById('m-tp-shops').addEventListener('click', () => teleportTo(1220, 760));
+document.getElementById('m-tp-bazar').addEventListener('click', () => teleportTo(-2150, 232));
+document.getElementById('m-tp-hills').addEventListener('click', () => teleportTo(120, -4680));
+document.getElementById('m-tp-port').addEventListener('click', () => teleportTo(-3100, -2700));
+document.getElementById('m-tp-res').addEventListener('click', () => teleportTo(3250, -2350));
+document.getElementById('m-tp-air').addEventListener('click', () => teleportTo(-1650, 2200));
+document.getElementById('m-tp-beach').addEventListener('click', () => teleportTo(4520, 1350));
+document.getElementById('m-tp-pump').addEventListener('click', () => teleportTo(552, 725));
+document.getElementById('close-map-btn').addEventListener('click', () => toggleFullMap(false));
+document.getElementById('fullmap-canvas').addEventListener('click', (e) => {
+  if (!mapRenderer) return;
+  const pt = mapRenderer.mapClickToWorld(e.clientX, e.clientY);
+  teleportTo(pt.x, pt.z);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+function showVendorSpeech(name, quote, duration = 3.5) {
+  vendorNameEl.textContent = name;
+  vendorQuoteEl.textContent = quote;
+  vendorSpeech.classList.remove('hidden');
+  playerState.speechTimer = duration;
+}
+
+function getPlayerWorldPos() {
+  if (playerState.dismounting || playerState.enteringCar) {
+    const wp = new THREE.Vector3();
+    player.group.getWorldPosition(wp);
+    return wp;
+  }
+  if (playerState.currentVehicle) {
+    return playerState.currentVehicle.group.position;
+  }
+  return player.group.position;
+}
+
+// --- COLLISION RESOLUTION ---
+function resolveCollisions(pos, radius) {
+  const lim = WORLD_HALF - 15;
+  pos.x = THREE.MathUtils.clamp(pos.x, -lim, lim);
+  pos.z = THREE.MathUtils.clamp(pos.z, -lim, lim);
+
+  const cols = world.getCollidersNear(pos.x, pos.z);
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (c.type === 'box') {
+      const closestX = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
+      const closestZ = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
+      const dx = pos.x - closestX;
+      const dz = pos.z - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          const push = radius - dist;
+          pos.x += (dx / dist) * push;
+          pos.z += (dz / dist) * push;
+        } else {
+          const dLeft = Math.abs(pos.x - c.minX);
+          const dRight = Math.abs(c.maxX - pos.x);
+          const dTop = Math.abs(pos.z - c.minZ);
+          const dBot = Math.abs(c.maxZ - pos.z);
+          const m = Math.min(dLeft, dRight, dTop, dBot);
+          if (m === dLeft) pos.x = c.minX - radius;
+          else if (m === dRight) pos.x = c.maxX + radius;
+          else if (m === dTop) pos.z = c.minZ - radius;
+          else pos.z = c.maxZ + radius;
+        }
+      }
+    } else {
+      const dx = pos.x - c.x;
+      const dz = pos.z - c.z;
+      const minD = radius + c.radius;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minD * minD && dSq > 0.0001) {
+        const d = Math.sqrt(dSq);
+        const push = minD - d;
+        pos.x += (dx / d) * push;
+        pos.z += (dz / d) * push;
+      }
+    }
+  }
+
+  // Enforce 2-Floor Safehouse walls, furniture, stairwell railings & closed hinged doors!
+  if (world && world.safehouse) {
+    world.safehouse.resolveInteriorCollisions(pos, radius, doorAnim.active && doorAnim.door ? doorAnim.door.id : null);
+  }
+}
+
+// --- VEHICLE GEARBOX, STALL, ENTER, EXIT, MALE NPC FRIEND & PETROL PUMP CUTSCENE ---
+let nearestVehicle = null;
+let nearestVendor = null;
+let nearestMaleNpc = null;
+let nearestBikeForFriend = null;
+let nearestPetrolStation = null;
+let nearestRefuelBike = null;
+let nearestClosedDoor = null;
+let petrolModalOpen = false;
+let pendingPetrolStation = null;
+let pendingPetrolBike = null;
+let ctxMode = 'none'; // 'vehicle' | 'vendor' | 'make_friend' | 'ask_bike' | 'bike_invite' | 'bike_drop' | 'petrol_pump' | 'door_open'
+
+// 1-Hand Finger-Gripped Door Open State (Push Inward into Room / Pull Toward Self Going Outside!)
+const doorAnim = {
+  active: false,
+  door: null,
+  mode: 'push', // 'push' | 'pull'
+  timer: 0,
+  duration: 1.25,
+  faceSign: 1,
+  startPos: new THREE.Vector3(),
+  endPos: new THREE.Vector3(),
+  targetYaw: 0,
+  clickPlayed: false
+};
+const _doorHandleWorld = new THREE.Vector3();
+const _doorHandleLocal = new THREE.Vector3();
+
+function getDoorApproachMode(door, playerPos) {
+  const sh = world.safehouse;
+  const dwx = sh.x + door.centerLocal.x;
+  const dwz = sh.z + door.centerLocal.z;
+  const dot = (playerPos.x - dwx) * door.inwardNormal.x + (playerPos.z - dwz) * door.inwardNormal.z;
+  return dot < 0 ? 'push' : 'pull';
+}
+
+function startDoorOpenAnim(door) {
+  if (!door || doorAnim.active || playerState.currentVehicle || petrolCutscene.active) return;
+  const sh = world.safehouse;
+  const mode = getDoorApproachMode(door, player.group.position);
+  const inN = door.inwardNormal;
+  const dwx = sh.x + door.centerLocal.x;
+  const dwz = sh.z + door.centerLocal.z;
+  // Unit tangent along door from hinge toward handle
+  const tanX = door.axis === 'x' ? 1 : 0;
+  const tanZ = door.axis === 'z' ? 1 : 0;
+
+  doorAnim.active = true;
+  doorAnim.door = door;
+  doorAnim.mode = mode;
+  doorAnim.timer = 0;
+  doorAnim.duration = mode === 'pull' ? 1.32 : 1.15;
+  doorAnim.clickPlayed = false;
+
+  // Determine exact exterior vs interior handle face sign!
+  const inwardAxisSign = door.axis === 'x' ? Math.sign(inN.z) : Math.sign(inN.x);
+  doorAnim.faceSign = mode === 'pull' ? inwardAxisSign : -inwardAxisSign;
+
+  // Position player neatly in front of the brass door handle
+  const standDist = mode === 'pull' ? 0.68 : 0.62;
+  const sideDir = mode === 'pull' ? 1 : -1;
+  const baseStandX = dwx + inN.x * (sideDir * standDist) + tanX * 0.24;
+  const baseStandZ = dwz + inN.z * (sideDir * standDist) + tanZ * 0.24;
+  doorAnim.startPos.set(baseStandX, player.group.position.y, baseStandZ);
+
+  if (mode === 'push') {
+    // Going INSIDE: push door inward and step smoothly into the doorway!
+    doorAnim.targetYaw = Math.atan2(inN.x, inN.z);
+    doorAnim.endPos.set(dwx + inN.x * 0.52 + tanX * 0.08, player.group.position.y, dwz + inN.z * 0.52 + tanZ * 0.08);
+  } else {
+    // Going OUTSIDE: pull door toward himself, stepping smoothly back & aside just enough to clear the swinging leaf!
+    doorAnim.targetYaw = Math.atan2(-inN.x, -inN.z);
+    doorAnim.endPos.set(
+      dwx + inN.x * 1.28 + tanX * 0.42,
+      player.group.position.y,
+      dwz + inN.z * 1.28 + tanZ * 0.42
+    );
+  }
+}
+
+function updateDoorOpenAnim(dt) {
+  const da = doorAnim;
+  const d = da.door;
+  if (!d) {
+    da.active = false;
+    return;
+  }
+  da.timer += dt;
+  const p = Math.min(1, da.timer / da.duration);
+
+  // Face door cleanly
+  let dYaw = da.targetYaw - playerState.yaw;
+  while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  playerState.yaw += dYaw * Math.min(1, dt * 14);
+  player.group.rotation.y = playerState.yaw;
+
+  // Smooth door leaf rotation synced with hand push/pull phase (0.22..0.82)!
+  const swingT = THREE.MathUtils.clamp((p - 0.22) / 0.60, 0, 1);
+  const swingEase = swingT * swingT * (3 - 2 * swingT);
+  const openTargetRad = d.openSign * (da.mode === 'pull' ? 1.40 : 1.50);
+  d.openAngle = openTargetRad * swingEase;
+  d.targetAngle = openTargetRad;
+  d.pivot.rotation.y = d.openAngle;
+
+  if (swingT > 0.08 && !da.clickPlayed) {
+    da.clickPlayed = true;
+    soundEngine.playChokeClick();
+  }
+
+  // Smooth player footwork: approach handle (0..0.24), then step inward (push) OR step back/aside (pull) (0.24..0.88)!
+  if (p < 0.24) {
+    const t = p / 0.24;
+    player.group.position.lerp(da.startPos, Math.min(1, dt * 12 + t * 0.25));
+  } else {
+    const moveT = THREE.MathUtils.clamp((p - 0.24) / 0.64, 0, 1);
+    const moveEase = moveT * moveT * (3 - 2 * moveT);
+    player.group.position.lerpVectors(da.startPos, da.endPos, moveEase);
+  }
+  const fInfo = world.safehouse.getFloorInfo(player.group.position.x, player.group.position.z, player.group.position.y);
+  if (fInfo) player.group.position.y = fInfo.y;
+
+  // Transform live 3D brass door handle position into player.group local space for exact 2-bone Arm IK!
+  d.getHandleWorld(da.faceSign, _doorHandleWorld);
+  const dx = _doorHandleWorld.x - player.group.position.x;
+  const dy = _doorHandleWorld.y - player.group.position.y;
+  const dz = _doorHandleWorld.z - player.group.position.z;
+  const cosY = Math.cos(-playerState.yaw);
+  const sinY = Math.sin(-playerState.yaw);
+  _doorHandleLocal.set(
+    dx * cosY + dz * sinY,
+    dy,
+    -dx * sinY + dz * cosY
+  );
+
+  player.animate(dt, {
+    driving: false,
+    doorOpen: {
+      mode: da.mode,
+      progress: p,
+      handleLocal: _doorHandleLocal,
+      walking: p > 0.24 && p < 0.88
+    }
+  });
+
+  if (p >= 1) {
+    d.isOpen = true;
+    d.targetAngle = openTargetRad;
+    d.openAngle = openTargetRad;
+    d.pivot.rotation.y = openTargetRad;
+    d.autoCloseTimer = 0;
+    da.active = false;
+    da.door = null;
+  }
+}
+
+// Complete 6-Phase 3D Petrol Refueling Cutscene State!
+const petrolCutscene = {
+  active: false,
+  station: null,
+  bike: null,
+  selectedLiters: 5,
+  filledLiters: 0,
+  phase: 'reset_meter', // 'reset_meter' | 'open_and_unholster' | 'insert_nozzle' | 'filling' | 'return_nozzle' | 'close_tank_cap'
+  timer: 0,
+  phaseDur: 1.25,
+  beepPlayed: false,
+  capOpenSfx: false,
+  capCloseSfx: false,
+  holsterClickSfx: false,
+  flowTickAcc: 0,
+  camPos: new THREE.Vector3(),
+  camLook: new THREE.Vector3()
+};
+
+// Build 1 Ltr .. 12 Ltr Selector Buttons dynamically!
+for (let ltr = 1; ltr <= 12; ltr++) {
+  const btn = document.createElement('button');
+  btn.className = 'petrol-opt-btn';
+  btn.innerHTML = `<strong>${ltr} Ltr</strong><small>₹${ltr * PETROL_PRICE_PER_LTR}</small>`;
+  btn.addEventListener('click', () => {
+    soundEngine.init();
+    const st = pendingPetrolStation;
+    const bk = pendingPetrolBike;
+    closePetrolModal();
+    if (st && bk) {
+      startPetrolCutscene(st, bk, ltr);
+    }
+  });
+  petrolLitreGrid.appendChild(btn);
+}
+
+function closePetrolModal() {
+  petrolModalOpen = false;
+  petrolModal.classList.add('hidden');
+}
+
+closePetrolBtn.addEventListener('click', closePetrolModal);
+petrolModal.addEventListener('click', (e) => {
+  if (e.target === petrolModal) closePetrolModal();
+});
+
+function openPetrolModal() {
+  if (petrolCutscene.active || playerState.dismounting || playerState.enteringCar) return;
+  const st = nearestPetrolStation;
+  if (!st) return;
+
+  // Use player's current bike, OR nearest parked bike at the pump!
+  let targetBike = (playerState.currentVehicle && playerState.currentVehicle.category === 'bike')
+    ? playerState.currentVehicle
+    : nearestRefuelBike;
+
+  if (!targetBike) {
+    showVendorSpeech('Petrol Man', '"Bhaiya bike leke aao pump ke paas, petrol bhar deta hoon!"', 3.4);
+    return;
+  }
+
+  pendingPetrolStation = st;
+  pendingPetrolBike = targetBike;
+  petrolStationSub.textContent = `${st.name} • ₹${PETROL_PRICE_PER_LTR} / Ltr`;
+  const curFuel = targetBike.fuelLiters ?? 4.5;
+  const maxFuel = targetBike.maxFuelLiters ?? 12.0;
+  petrolTankFill.style.width = `${Math.min(100, (curFuel / maxFuel) * 100)}%`;
+  petrolTankText.textContent = `${curFuel.toFixed(1)} / ${maxFuel.toFixed(0)} L`;
+
+  petrolModalOpen = true;
+  petrolModal.classList.remove('hidden');
+}
+
+function startPetrolCutscene(station, bike, liters) {
+  if (!station || !bike) return;
+  // Seat player neatly on the bike if they walked up beside it
+  if (playerState.currentVehicle !== bike) {
+    if (playerState.currentVehicle) exitVehicle(true);
+    enterVehicle(bike);
+  }
+
+  // Stop & park bike smoothly in the station's fueling bay right beside the dispenser & petrol man!
+  bike.speed = 0;
+  bike.engineOn = false;
+  bike.gear = 0;
+  bike.rpm = 0;
+  bike.stuntPitch = 0;
+  bike.suspPitch = 0;
+  bike.suspComp = 0;
+  bike.applySteeringVisuals(0);
+  bike.bodyGroup.rotation.set(0, 0, 0);
+  bike.bodyGroup.position.set(0, 0, 0);
+  bike.group.rotation.set(0, station.rotY + station.bayLocalRotY, 0);
+  const bayWorld = station.localToWorld(station.bayLocalPos);
+  bike.group.position.set(bayWorld.x, getGroundHeight(bayWorld.x, bayWorld.z), bayWorld.z);
+  playerState.yaw = bike.group.rotation.y;
+  soundEngine.updateEngine(false, 0);
+
+  // Hide gameplay controls cleanly during the cutscene!
+  vehicleControls.classList.add('hidden');
+  onfootControls.classList.add('hidden');
+  ctxActionBtn.classList.add('hidden');
+  petrolCutsceneHud.classList.remove('hidden');
+
+  petrolCutscene.active = true;
+  petrolCutscene.station = station;
+  petrolCutscene.bike = bike;
+  petrolCutscene.selectedLiters = liters;
+  petrolCutscene.filledLiters = 0;
+  petrolCutscene.phase = 'reset_meter';
+  petrolCutscene.timer = 0;
+  petrolCutscene.phaseDur = 1.30;
+  petrolCutscene.beepPlayed = false;
+  petrolCutscene.capOpenSfx = false;
+  petrolCutscene.capCloseSfx = false;
+  petrolCutscene.holsterClickSfx = false;
+  petrolCutscene.flowTickAcc = 0;
+
+  station.resetNozzleToStand();
+  station.setMeterDisplay(18.42, PETROL_PRICE_PER_LTR, 'PREVIOUS SALE • RESETTING');
+  pcStage.textContent = 'SETTING METER TO ZERO';
+  pcLitres.textContent = `0.00 / ${liters.toFixed(2)} L`;
+  pcRupees.textContent = '₹0';
+  showVendorSpeech('Petrol Man', '"Zero check kar lijiye bhaiya!"', 2.4);
+}
+
+function finishPetrolCutscene() {
+  const { station, bike, selectedLiters } = petrolCutscene;
+  if (station) {
+    station.resetNozzleToStand();
+    station.attendant.group.position.copy(station.attendantHomePos);
+    station.attendant.group.rotation.y = 0.25;
+    station.resetBtnMat.emissiveIntensity = 0.75;
+    station.setMeterDisplay(selectedLiters, PETROL_PRICE_PER_LTR, 'FILLED • SHUKRIYA!');
+  }
+  if (bike) {
+    if (bike.fuelCapPivot) bike.fuelCapPivot.rotation.x = 0;
+    bike.fuelLiters = Math.min(bike.maxFuelLiters || 12, (bike.fuelLiters || 0) + selectedLiters);
+    updateVehicleUI(bike, false);
+  }
+  petrolCutscene.active = false;
+  petrolCutscene.station = null;
+  petrolCutscene.bike = null;
+  petrolCutsceneHud.classList.add('hidden');
+  if (playerState.currentVehicle) {
+    vehicleControls.classList.remove('hidden');
+  } else {
+    onfootControls.classList.remove('hidden');
+  }
+  showVendorSpeech('Petrol Man', `"${selectedLiters} Ltr petrol full ho gaya bhaiya — ₹${selectedLiters * PETROL_PRICE_PER_LTR}! Safe drive!"`, 4.0);
+}
+
+const _pcNozPos = new THREE.Vector3();
+const _pcNozRot = new THREE.Euler(0, 0, 0, 'YXZ');
+const _pcAttPos = new THREE.Vector3();
+
+function updatePetrolCutscene(dt) {
+  const cs = petrolCutscene;
+  const st = cs.station;
+  const bike = cs.bike;
+  if (!st || !bike) {
+    finishPetrolCutscene();
+    return;
+  }
+
+  cs.timer += dt;
+  const p = Math.min(1, cs.timer / cs.phaseDur);
+  const ease = p * p * (3 - 2 * p);
+
+  // Canonical station-local keypoints (aligned with bike parked at bayLocalPos (0.05, 0.04, 1.98), rotY = PI/2!)
+  // Bike open fuel tank mouth is at station-local (+0.26, 1.105, +1.98)
+  const attResetPos = { x: 0.04, z: 0.94, yaw: Math.PI };
+  const attHolsterPos = { x: 0.68, z: 0.96, yaw: Math.PI + 0.22 };
+  const attTankPos = { x: 0.54, z: 1.26, yaw: -0.32 };
+
+  // Nozzle pose when chrome filling spout is inserted squarely INSIDE the open bike tank mouth!
+  const nozPullOutPos = new THREE.Vector3(0.64, 1.34, 0.72);
+  const nozPullOutRot = new THREE.Euler(-0.35, -0.35, 0, 'YXZ');
+  const nozHoverTankPos = new THREE.Vector3(0.40, 1.34, 1.62);
+  const nozInsertedPos = new THREE.Vector3(0.36, 1.22, 1.68);
+  const nozInsertedRot = new THREE.Euler(0.14, -0.32, 0, 'YXZ');
+
+  let refuelCloseCapProgress = 0;
+
+  if (cs.phase === 'reset_meter') {
+    // PHASE 1: Petrol man walks to dispenser & presses zero-reset button -> 3D count meter resets to 0.00!
+    _pcAttPos.set(
+      THREE.MathUtils.lerp(st.attendantHomePos.x, attResetPos.x, Math.min(1, ease * 1.45)),
+      0.04,
+      THREE.MathUtils.lerp(st.attendantHomePos.z, attResetPos.z, Math.min(1, ease * 1.45))
+    );
+    st.attendant.group.position.copy(_pcAttPos);
+    st.attendant.group.rotation.y = THREE.MathUtils.lerp(0.25, attResetPos.yaw, Math.min(1, ease * 1.6));
+    st.attendant.animate(dt, 'petrol_attendant', 0, {
+      action: 'press_reset',
+      progress: p,
+      walking: p < 0.45
+    });
+
+    if (p >= 0.56 && !cs.beepPlayed) {
+      cs.beepPlayed = true;
+      soundEngine.playPumpResetBeep();
+      st.resetBtnMat.emissiveIntensity = 2.4;
+      st.setMeterDisplay(0, PETROL_PRICE_PER_LTR, '0.00 ZERO • READY');
+    } else if (p > 0.78) {
+      st.resetBtnMat.emissiveIntensity = 0.75;
+    }
+
+    if (p >= 1) {
+      cs.phase = 'open_and_unholster';
+      cs.timer = 0;
+      cs.phaseDur = 1.65;
+      pcStage.textContent = 'OPENING TANK & PULLING NOZZLE';
+    }
+  } else if (cs.phase === 'open_and_unholster') {
+    // PHASE 2: Bike tank cap opens upward + Petrol man pulls handle nozzle cleanly out of pump stand!
+    _pcAttPos.set(
+      THREE.MathUtils.lerp(attResetPos.x, attHolsterPos.x, Math.min(1, ease * 1.4)),
+      0.04,
+      THREE.MathUtils.lerp(attResetPos.z, attHolsterPos.z, Math.min(1, ease * 1.4))
+    );
+    st.attendant.group.position.copy(_pcAttPos);
+    st.attendant.group.rotation.y = THREE.MathUtils.lerp(attResetPos.yaw, attHolsterPos.yaw, Math.min(1, ease * 1.5));
+    st.attendant.animate(dt, 'petrol_attendant', 0, {
+      action: 'grab_nozzle',
+      progress: p,
+      walking: p < 0.35
+    });
+
+    // Bike petrol cap pops open upward during first half
+    if (bike.fuelCapPivot) {
+      const capT = THREE.MathUtils.clamp((p - 0.10) / 0.42, 0, 1);
+      const capEase = capT * capT * (3 - 2 * capT);
+      bike.fuelCapPivot.rotation.x = -1.72 * capEase;
+      if (capT > 0.15 && !cs.capOpenSfx) {
+        cs.capOpenSfx = true;
+        soundEngine.playTankCapClick(false);
+      }
+    }
+
+    // Pull handle nozzle smoothly out of the pump stand holster during second half
+    if (p > 0.35) {
+      const pullT = (p - 0.35) / 0.65;
+      const pullEase = pullT * pullT * (3 - 2 * pullT);
+      _pcNozPos.lerpVectors(st.nozzleHolsterPos, nozPullOutPos, pullEase);
+      _pcNozRot.set(
+        THREE.MathUtils.lerp(st.nozzleHolsterRot.x, nozPullOutRot.x, pullEase),
+        THREE.MathUtils.lerp(st.nozzleHolsterRot.y, nozPullOutRot.y, pullEase),
+        0,
+        'YXZ'
+      );
+      st.setNozzlePose(_pcNozPos, _pcNozRot, 0);
+    }
+
+    if (p >= 1) {
+      cs.phase = 'insert_nozzle';
+      cs.timer = 0;
+      cs.phaseDur = 1.25;
+      pcStage.textContent = 'INSERTING NOZZLE IN TANK';
+    }
+  } else if (cs.phase === 'insert_nozzle') {
+    // PHASE 3: Petrol man brings handle nozzle to bike & inserts chrome filling spout INSIDE open tank!
+    _pcAttPos.set(
+      THREE.MathUtils.lerp(attHolsterPos.x, attTankPos.x, ease),
+      0.04,
+      THREE.MathUtils.lerp(attHolsterPos.z, attTankPos.z, ease)
+    );
+    st.attendant.group.position.copy(_pcAttPos);
+    // Smooth shortest-angle turn from holster (+PI+0.22) toward bike (-0.32)
+    st.attendant.group.rotation.y = THREE.MathUtils.lerp(attHolsterPos.yaw, Math.PI * 2 + attTankPos.yaw, ease);
+    st.attendant.animate(dt, 'petrol_attendant', 0, {
+      action: 'insert_nozzle',
+      progress: p,
+      walking: p < 0.55
+    });
+
+    if (p < 0.58) {
+      const t = p / 0.58;
+      const e = t * t * (3 - 2 * t);
+      _pcNozPos.lerpVectors(nozPullOutPos, nozHoverTankPos, e);
+      _pcNozRot.set(
+        THREE.MathUtils.lerp(nozPullOutRot.x, nozInsertedRot.x, e),
+        THREE.MathUtils.lerp(nozPullOutRot.y, nozInsertedRot.y, e),
+        0,
+        'YXZ'
+      );
+    } else {
+      const t = (p - 0.58) / 0.42;
+      const e = t * t * (3 - 2 * t);
+      _pcNozPos.lerpVectors(nozHoverTankPos, nozInsertedPos, e);
+      _pcNozRot.copy(nozInsertedRot);
+    }
+    st.setNozzlePose(_pcNozPos, _pcNozRot, 0);
+
+    if (p >= 1) {
+      cs.phase = 'filling';
+      cs.timer = 0;
+      cs.phaseDur = 1.55 + cs.selectedLiters * 0.45;
+      pcStage.textContent = `FILLING ${cs.selectedLiters} LTR PETROL`;
+    }
+  } else if (cs.phase === 'filling') {
+    // PHASE 4: Press nozzle trigger lever UPWARD & fill exact selected litres on live 3D count meter!
+    st.attendant.group.position.set(attTankPos.x, 0.04, attTankPos.z);
+    st.attendant.group.rotation.y = attTankPos.yaw;
+    st.attendant.animate(dt, 'petrol_attendant', 0, {
+      action: 'hold_filling',
+      progress: p,
+      walking: false
+    });
+
+    // Press nozzle lever UPWARD smoothly over first 0.25s and keep squeezed UPWARD while pumping!
+    const triggerAmt = THREE.MathUtils.clamp(cs.timer / 0.26, 0, 1);
+    const microVibe = Math.sin(cs.timer * 24) * 0.0025;
+    _pcNozPos.copy(nozInsertedPos);
+    _pcNozPos.y += microVibe;
+    st.setNozzlePose(_pcNozPos, nozInsertedRot, triggerAmt);
+
+    // Count up live litres cleanly from 0.00 to exact selectedLiters!
+    cs.filledLiters = cs.selectedLiters * p;
+    st.setMeterDisplay(cs.filledLiters, PETROL_PRICE_PER_LTR, 'FILLING PETROL...');
+    pcLitres.textContent = `${cs.filledLiters.toFixed(2)} / ${cs.selectedLiters.toFixed(2)} L`;
+    pcRupees.textContent = `₹${Math.round(cs.filledLiters * PETROL_PRICE_PER_LTR)}`;
+
+    cs.flowTickAcc += dt;
+    if (cs.flowTickAcc >= 0.23) {
+      cs.flowTickAcc = 0;
+      soundEngine.playFuelFlowTick();
+    }
+
+    if (p >= 1) {
+      cs.filledLiters = cs.selectedLiters;
+      st.setMeterDisplay(cs.selectedLiters, PETROL_PRICE_PER_LTR, `${cs.selectedLiters}.00 LTR COMPLETE`);
+      pcLitres.textContent = `${cs.selectedLiters.toFixed(2)} / ${cs.selectedLiters.toFixed(2)} L`;
+      pcRupees.textContent = `₹${cs.selectedLiters * PETROL_PRICE_PER_LTR}`;
+      soundEngine.playPumpResetBeep();
+      cs.phase = 'return_nozzle';
+      cs.timer = 0;
+      cs.phaseDur = 2.15;
+      pcStage.textContent = 'RETURNING NOZZLE TO STAND';
+    }
+  } else if (cs.phase === 'return_nozzle') {
+    // PHASE 5: Release trigger lever, take nozzle OUT of bike tank & place it BACK onto pump stand!
+    st.attendant.animate(dt, 'petrol_attendant', 0, {
+      action: 'return_nozzle',
+      progress: p,
+      walking: p > 0.28 && p < 0.85
+    });
+
+    if (p < 0.26) {
+      // Release trigger downward & lift chrome filling spout cleanly UP and OUT of bike tank!
+      const t = p / 0.26;
+      const e = t * t * (3 - 2 * t);
+      _pcNozPos.lerpVectors(nozInsertedPos, nozHoverTankPos, e);
+      st.setNozzlePose(_pcNozPos, nozInsertedRot, 1 - e);
+      st.attendant.group.position.set(attTankPos.x, 0.04, attTankPos.z);
+      st.attendant.group.rotation.y = attTankPos.yaw;
+    } else {
+      // Swing back to dispenser & click nozzle neatly back onto pump stand holster!
+      const t = (p - 0.26) / 0.74;
+      const e = t * t * (3 - 2 * t);
+      _pcAttPos.set(
+        THREE.MathUtils.lerp(attTankPos.x, attHolsterPos.x, e),
+        0.04,
+        THREE.MathUtils.lerp(attTankPos.z, attHolsterPos.z, e)
+      );
+      st.attendant.group.position.copy(_pcAttPos);
+      st.attendant.group.rotation.y = THREE.MathUtils.lerp(attTankPos.yaw, -Math.PI + 0.22, e);
+
+      _pcNozPos.lerpVectors(nozHoverTankPos, st.nozzleHolsterPos, e);
+      _pcNozRot.set(
+        THREE.MathUtils.lerp(nozInsertedRot.x, st.nozzleHolsterRot.x, e),
+        THREE.MathUtils.lerp(nozInsertedRot.y, st.nozzleHolsterRot.y, e),
+        0,
+        'YXZ'
+      );
+      st.setNozzlePose(_pcNozPos, _pcNozRot, 0);
+      if (t > 0.90 && !cs.holsterClickSfx) {
+        cs.holsterClickSfx = true;
+        soundEngine.playChokeClick();
+      }
+    }
+
+    if (p >= 1) {
+      st.resetNozzleToStand();
+      cs.phase = 'close_tank_cap';
+      cs.timer = 0;
+      cs.phaseDur = 1.65;
+      pcStage.textContent = 'CLOSING TANK CAP';
+    }
+  } else if (cs.phase === 'close_tank_cap') {
+    // PHASE 6: Our player character lifts right hand ABOVE fuel tank & closes cap FROM UPSIDE!
+    refuelCloseCapProgress = p;
+    _pcAttPos.lerpVectors(new THREE.Vector3(attHolsterPos.x, 0.04, attHolsterPos.z), st.attendantHomePos, Math.min(1, ease * 1.5));
+    st.attendant.group.position.copy(_pcAttPos);
+    st.attendant.group.rotation.y = THREE.MathUtils.lerp(attHolsterPos.yaw, 0.25, Math.min(1, ease * 1.4));
+    st.attendant.animate(dt, 'petrol_attendant', 0, {
+      action: p > 0.45 ? 'wave_done' : 'idle',
+      progress: p,
+      walking: p < 0.45
+    });
+
+    // Synchronize hinged 3D fuel cap shutting smoothly as player's right hand pushes down from upside (0.36..0.72)!
+    if (bike.fuelCapPivot) {
+      const shutT = THREE.MathUtils.clamp((p - 0.36) / 0.36, 0, 1);
+      const shutEase = shutT * shutT * (3 - 2 * shutT);
+      bike.fuelCapPivot.rotation.x = -1.72 * (1 - shutEase);
+      if (shutT >= 0.85 && !cs.capCloseSfx) {
+        cs.capCloseSfx = true;
+        soundEngine.playTankCapClick(true);
+      }
+    }
+
+    if (p >= 1) {
+      finishPetrolCutscene();
+      return;
+    }
+  }
+
+  // Animate player seated on bike (watching meter calmly in Phases 1-5, closing cap from upside in Phase 6!)
+  player.animate(dt, {
+    driving: true,
+    vehicleType: 'bike',
+    bikeMoving: false,
+    steerAngle: 0,
+    refuelWaiting: cs.phase !== 'close_tank_cap',
+    refuelCloseCapProgress
+  });
+
+  // Cinematic 3/4 Cutscene Camera showing live 3D count meter, petrol man, nozzle/hose & bike tank!
+  const camLocal = cs.phase === 'close_tank_cap'
+    ? new THREE.Vector3(1.55, 1.72, 2.85)
+    : new THREE.Vector3(2.05, 2.02, 3.25);
+  const lookLocal = cs.phase === 'close_tank_cap'
+    ? new THREE.Vector3(0.20, 1.18, 1.92)
+    : new THREE.Vector3(0.18, 1.25, 1.15);
+  st.localToWorld(camLocal, cs.camPos);
+  st.localToWorld(lookLocal, cs.camLook);
+}
+
+function requestNpcBikeRide(w, bike) {
+  if (!w || !bike) return;
+  if (bike.pillionPassenger && bike.pillionPassenger !== w) return;
+
+  // Release any other previous friend currently approaching this bike
+  for (let i = 0; i < walkers.length; i++) {
+    const o = walkers[i];
+    if (o !== w && o.targetBike === bike && o.friendState === 'approach_bike') {
+      o.targetBike = null;
+      o.friendState = o.isFriend ? 'follow' : 'roam';
+    }
+  }
+
+  // NPC reacts to the request! (~85% accepts warmly, ~15% politely declines so interaction feels alive!)
+  const accepts = w.isFriend ? (Math.random() < 0.90) : (Math.random() < 0.85);
+  if (accepts) {
+    w.isFriend = true;
+    w.targetBike = bike;
+    w.friendState = 'react_accept';
+    w.afterReactState = 'approach_bike';
+    w.reactTimer = 1.15;
+    soundEngine.playHorn('bike');
+    const acceptLines = [
+      '"Haan bhai bilkul! Peeche baith raha hoon, chalo!"',
+      '"Arre pakke dost! Bike pe aa raha hoon, sambhal ke chalana!"',
+      '"Done boss! Aata hoon back seat pe!"'
+    ];
+    showVendorSpeech(`${w.name} (Dost)`, acceptLines[Math.floor(Math.random() * acceptLines.length)], 3.8);
+  } else {
+    w.friendState = 'react_decline';
+    w.reactTimer = 1.25;
+    w.declineCooldown = 4.5;
+    const declineLines = [
+      '"Sorry bhai, abhi ghar jaldi jana hai — phir kabhi!"',
+      '"Abhi thoda zaroori kaam hai dost, next time pakka!"'
+    ];
+    showVendorSpeech(w.name, declineLines[Math.floor(Math.random() * declineLines.length)], 3.2);
+  }
+}
+
+function makeNpcFriend(w) {
+  if (!w) return;
+  // Keep one active walking friend at a time so he follows cleanly
+  for (let i = 0; i < walkers.length; i++) {
+    const o = walkers[i];
+    if (o !== w && o.isFriend && o.friendState === 'follow') {
+      o.isFriend = false;
+      o.friendState = 'roam';
+    }
+  }
+  w.isFriend = true;
+  w.friendState = 'react_accept';
+  w.afterReactState = 'follow';
+  w.reactTimer = 1.15;
+  const greetLines = [
+    `"Arre bhai! Main ${w.name} — ab hum pakke dost! Bike pe chalna hai toh bolna!"`,
+    `"Namaste dost! ${w.name} naam hai mera — chalo saath ghoomte hain!"`,
+    `"Badiya bhai! Main ${w.name}, pakka dost ban gaya!"`
+  ];
+  showVendorSpeech(`${w.name} (New Friend)`, greetLines[Math.floor(Math.random() * greetLines.length)], 4.0);
+}
+
+function handleFriendOrInteract() {
+  if (petrolCutscene.active || petrolModalOpen || playerState.dismounting || playerState.enteringCar) return;
+  const v = playerState.currentVehicle;
+  if (v && v.category === 'bike') {
+    if (v.pillionPassenger && Math.abs(v.speed) < 1.5) {
+      const fr = v.pillionPassenger;
+      dismountPillionFriend(fr, scene, true);
+      showVendorSpeech(`${fr.name} (Dost)`, '"Mast ride thi bhai! Milte hain!"', 3.0);
+      return;
+    }
+    if (!v.pillionPassenger && nearestMaleNpc && Math.abs(v.speed) < 3.0) {
+      requestNpcBikeRide(nearestMaleNpc, v);
+      return;
+    }
+    return;
+  }
+  // On foot: prioritize friend / bike-lift interaction!
+  if (nearestMaleNpc) {
+    if (!nearestMaleNpc.isFriend) {
+      makeNpcFriend(nearestMaleNpc);
+    } else if (nearestBikeForFriend) {
+      requestNpcBikeRide(nearestMaleNpc, nearestBikeForFriend);
+    } else {
+      showVendorSpeech(`${nearestMaleNpc.name} (Dost)`, '"Koi bike paas mein le aao bhai, main peeche baith jaunga!"', 3.2);
+    }
+    return;
+  }
+  handleInteract();
+}
+
+function triggerBikeChoke() {
+  const v = playerState.currentVehicle;
+  if (!v || v.category !== 'bike' || playerState.dismounting || playerState.enteringCar) return;
+  if (playerState.chokeAnimTimer > 0 || playerState.kickActive || Math.abs(v.speed) > 1.5) return;
+  if (v.engineOn) return;
+
+  // Turn on Choke/Reserve: play left-bend upward nozzle animation & guarantee next 1 kick starts the bike!
+  v.chokeOn = true;
+  v.kicksRequired = (v.kicksDone || 0) + 1;
+  playerState.chokeAnimTimer = CHOKE_ANIM_DUR;
+  playerState.chokeSoundPlayed = false;
+  updateVehicleUI(v, false);
+}
+
+function updateVehicleUI(v, blinkPhaseOn = true) {
+  if (!v) return;
+  const gText = v.gear === -1 ? 'R' : (v.gear === 0 ? 'N' : String(v.gear));
+  vehGearMini.textContent = gText;
+  vehEngDot.classList.toggle('off', !v.engineOn);
+  btnLights.classList.toggle('on', v.headlightsOn);
+  btnKick.classList.toggle('hidden', v.engineOn);
+  btnChoke.classList.toggle('hidden', v.category !== 'bike' || v.engineOn);
+  btnChoke.classList.toggle('on', !!v.chokeOn);
+
+  const leftLit = blinkPhaseOn && (v.indicatorMode === 'left' || v.indicatorMode === 'hazard');
+  const rightLit = blinkPhaseOn && (v.indicatorMode === 'right' || v.indicatorMode === 'hazard');
+  const hazLit = blinkPhaseOn && v.indicatorMode === 'hazard';
+  btnIndLeft.classList.toggle('lit', leftLit);
+  btnIndRight.classList.toggle('lit', rightLit);
+  btnIndHazard.classList.toggle('haz-lit', hazLit);
+
+  if (v.category === 'bike') {
+    bikeGearReadout.textContent = gText;
+  } else {
+    updateCarHShifterUI(v);
+  }
+}
+
+function triggerStall(v) {
+  v.engineOn = false;
+  v.parkedSeconds = 0;
+  v.kicksRequired = 1;
+  v.kicksDone = 0;
+  v.startBlinkTimer = 0;
+  v.setTailLightMode('off');
+  v.rpm = 0;
+  v.speed = 0;
+  v.stallJerkTimer = 0.44;
+  playerState.stuntMode = 'none';
+  soundEngine.playStall();
+  soundEngine.updateEngine(false, 0);
+  updateVehicleUI(v, false);
+}
+
+function shiftGear(v, targetGear, shiftHeld = false) {
+  if (!v) return;
+  if (targetGear > v.maxGear) return;
+
+  // Bike left-foot animation: 1st gear clicks FRONTWARDS & middle (+1), 2-5 click BACKWARDS & middle (-1)
+  if (v.category === 'bike') {
+    if (targetGear === 1) {
+      playerState.gearShiftDir = 1;
+      playerState.gearShiftTimer = GEAR_SHIFT_DUR;
+    } else if (targetGear >= 2) {
+      playerState.gearShiftDir = -1;
+      playerState.gearShiftTimer = GEAR_SHIFT_DUR;
+    } else if (targetGear === 0) {
+      playerState.gearShiftDir = -1;
+      playerState.gearShiftTimer = GEAR_SHIFT_DUR * 0.85;
+    }
+  }
+
+  // Applying 1st Gear requires HOLDING Clutch (Shift / Clutch Lever)!
+  // If Clutch is NOT held while engine is ON -> STALL with jerk & engine OFF!
+  if (targetGear === 1 && !shiftHeld) {
+    if (v.engineOn) {
+      v.gear = 1;
+      triggerStall(v);
+    } else {
+      v.gear = 1;
+      soundEngine.playGearShift(1);
+      updateVehicleUI(v, false);
+    }
+    return;
+  }
+
+  if (v.gear === targetGear) return;
+  const prevGear = v.gear;
+  const currentKmh = Math.abs(v.speed) * 3.6;
+
+  v.gear = targetGear;
+  soundEngine.playGearShift(Math.max(0, targetGear));
+  updateVehicleUI(v, false);
+
+  // Smooth Engine Jerk when a high gear is applied while speed > 20 km/h!
+  if (v.engineOn && targetGear > prevGear && targetGear >= 2 && currentKmh > 20) {
+    const prevBandKmh = v.gears[targetGear - 1].maxSpeed * 3.6;
+    const gearJump = targetGear - Math.max(1, prevGear);
+    const underSpeedRatio = Math.max(0, (prevBandKmh - currentKmh) / Math.max(1, prevBandKmh));
+    const strength = THREE.MathUtils.clamp(0.48 + underSpeedRatio * 0.65 + (gearJump - 1) * 0.22, 0.48, 1.15);
+    v.smoothJerkDur = 0.55 + strength * 0.35;
+    v.smoothJerkTimer = v.smoothJerkDur;
+    v.smoothJerkStrength = strength;
+    soundEngine.playSmoothShiftCatch(strength);
+  }
+}
+
+function startCarEntry(v) {
+  playerState.enteringCar = true;
+  playerState.enterCarTimer = 0;
+  playerState.enterCarVehicle = v;
+  playerState.enterDoorOpenedSfx = false;
+  playerState.enterDoorClosedSfx = false;
+
+  v.isTraffic = false;
+  v.speed = 0;
+  v.setBraking(false);
+  if (v.npcDriver) v.npcDriver.group.visible = false;
+  if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
+
+  onfootControls.classList.add('hidden');
+  ctxActionBtn.classList.add('hidden');
+
+  const spec = v.carDoorSpec;
+  v.bodyGroup.add(player.group);
+  player.group.position.set(-spec.wid * 0.5 - 0.56, 0, spec.seatZ - 0.06);
+  player.group.rotation.set(0, Math.PI / 2, 0);
+}
+
+function enterVehicle(v) {
+  if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
+  playerState.currentVehicle = v;
+  playerState.stuntMode = 'none';
+  playerState.stuntHoldTimer = 0;
+  playerState.kickTimer = 0;
+  playerState.kickActive = false;
+  playerState.kickStruck = false;
+  playerState.kickCooldown = 0;
+  playerState.gearShiftTimer = 0;
+  playerState.gearShiftDir = 0;
+  playerState.clutchPull = 0;
+  playerState.frontBrakePull = 0;
+  playerState.rearBrakeHoldTime = 0;
+  playerState.rearBrakePull = 0;
+  playerState.chokeAnimTimer = 0;
+  playerState.chokeSoundPlayed = false;
+
+  touchState.steerLeft = false;
+  touchState.steerRight = false;
+  touchState.clutch = false;
+  touchState.brake = false;
+  touchState.accel = false;
+  touchState.kick = false;
+
+  v.drivenByPlayer = true;
+  v.isTraffic = false;
+  v.speed = 0;
+  v.gear = 0; // Every vehicle starts in Neutral (N)!
+  v.engineOn = v.category !== 'bike'; // Bikes start OFF so you Kick-Start!
+  if (v.category === 'bike') {
+    v.kicksDone = 0;
+    v.chokeOn = false;
+    v.chokeWarmupTimer = 0;
+    if (v.chokeNozzle) v.chokeNozzle.rotation.x = 0;
+    v.kicksRequired = v.parkedSeconds > 10 ? (3 + Math.floor(Math.random() * 4)) : 1;
+  } else {
+    v.kicksDone = 0;
+    v.kicksRequired = 1;
+  }
+  v.rpm = v.engineOn ? 0.15 : 0;
+  v.stallJerkTimer = 0;
+  v.smoothJerkTimer = 0;
+  v.smoothJerkStrength = 0;
+  v.stuntPitch = 0;
+
+  if (v.sideStand) {
+    v.sideStandDeployed = false;
+    v.sideStand.rotation.set(1.48, 0, 0);
+    v.group.rotation.z = 0;
+  }
+  if (v.npcDriver) v.npcDriver.group.visible = false;
+
+  v.bodyGroup.add(player.group);
+  player.group.position.copy(v.seatPos);
+  player.group.rotation.set(0, 0, 0);
+
+  // Configure physical SpotLight specifically for this vehicle class (Car / Taxi / Truck / Bike / Auto)
+  const prof = v.lights.profile;
+  v.bodyGroup.add(playerHeadSpot);
+  v.bodyGroup.add(playerHeadSpot.target);
+  playerHeadSpot.position.copy(v.headLightPos);
+  playerHeadSpot.target.position.set(0, -0.35, v.headLightPos.z + prof.spotTargetZ);
+  playerHeadSpot.distance = prof.spotDistance;
+  playerHeadSpot.angle = prof.spotAngle;
+  playerHeadSpot.penumbra = prof.spotPenumbra;
+  playerHeadSpot.color.setHex(v.category === 'auto' ? 0xffe5aa : 0xfff4d6);
+
+  v.bodyGroup.add(playerBrakeLight);
+  playerBrakeLight.position.copy(v.tailLightPos);
+  playerBrakeLight.intensity = 0;
+
+  v.setHeadlights(true);
+  v.syncHeadlightVisuals();
+  v.startBlinkTimer = 0;
+  v.setTailLightMode('off');
+  const initSpot = timeIndex === 2 ? prof.spotNightInt : timeIndex === 1 ? prof.spotSunsetInt : prof.spotDayInt;
+  playerHeadSpot.intensity = v.category === 'bike' ? initSpot * v.bikeLightDim : initSpot;
+
+  // Toggle On-Foot vs Vehicle Mobile Controls cleanly!
+  onfootControls.classList.add('hidden');
+  ctxActionBtn.classList.add('hidden');
+  vehicleControls.classList.remove('hidden');
+
+  // Show Bike +/- Gear Lever OR Car H-Format Gearbox right beside Brake!
+  const isBike = v.category === 'bike';
+  bikeGearLever.classList.toggle('hidden', !isBike);
+  carHShifter.classList.toggle('hidden', isBike);
+
+  updateVehicleUI(v, false);
+  if (!isBike) soundEngine.playHorn(v.category);
+}
+
+function finishBikeDismount(immediate = false) {
+  const v = playerState.dismountVehicle;
+  if (!v) {
+    playerState.dismounting = false;
+    return;
+  }
+
+  if (v.sideStand) {
+    v.sideStandDeployed = true;
+    v.sideStand.rotation.set(0.24, 0, 0.68);
+  }
+  v.group.rotation.z = -0.255;
+  // Keep bike parked on its side stand with the EXACT handlebar angle held while exiting!
+  if (v.parkedSteerAngle !== undefined) {
+    v.applySteeringVisuals(v.parkedSteerAngle);
+  }
+  if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
+  v.bodyGroup.rotation.x = 0;
+  v.bodyGroup.position.set(0, 0, 0);
+
+  const landedWorld = new THREE.Vector3();
+  if (immediate) {
+    const leftSide = new THREE.Vector3(0.92, 0, -0.18)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), v.group.rotation.y);
+    const lx = v.group.position.x + leftSide.x;
+    const lz = v.group.position.z + leftSide.z;
+    landedWorld.set(lx, getGroundHeight(lx, lz), lz);
+  } else {
+    player.group.getWorldPosition(landedWorld);
+    landedWorld.y = getGroundHeight(landedWorld.x, landedWorld.z);
+  }
+
+  scene.add(player.group);
+  player.group.position.copy(landedWorld);
+  player.group.rotation.set(0, v.group.rotation.y, 0);
+  playerState.yaw = v.group.rotation.y;
+
+  playerState.dismounting = false;
+  playerState.dismountTimer = 0;
+  playerState.dismountVehicle = null;
+  playerState.dismountStandClicked = false;
+  onfootControls.classList.remove('hidden');
+}
+
+function exitVehicle(immediate = false) {
+  const v = playerState.currentVehicle;
+  if (!v) return;
+  // If a pillion friend is riding or mounting this bike, step him off cleanly onto the ground beside it!
+  if (v.category === 'bike') {
+    for (let i = 0; i < walkers.length; i++) {
+      const w = walkers[i];
+      if (w.targetBike === v && (w.friendState === 'riding_pillion' || w.friendState === 'mount_bike' || w.friendState === 'approach_bike')) {
+        dismountPillionFriend(w, scene, true);
+      }
+    }
+  }
+
+  v.drivenByPlayer = false;
+  v.speed = 0;
+  v.engineOn = false;
+  v.startBlinkTimer = 0;
+  v.rpm = 0;
+  v.setHeadlights(false);
+  v.setTailLightMode('off');
+
+  v.stuntPitch = 0;
+  v.stallJerkTimer = 0;
+  v.smoothJerkTimer = 0;
+  v.smoothJerkStrength = 0;
+  v.suspPitch = 0;
+  v.suspPitchVel = 0;
+  v.suspComp = 0;
+  v.suspCompVel = 0;
+  v.brakeHoldTime = 0;
+  if (v.category === 'bike') {
+    // Preserve exact handlebar & front-wheel angle held by the rider while exiting onto the side stand!
+    v.parkedSteerAngle = v.steerAngle;
+    v.applySteeringVisuals(v.parkedSteerAngle);
+  } else {
+    v.applySteeringVisuals(0);
+  }
+  if (v.frontForkLower) v.frontForkLower.position.set(0, 0, 0);
+  if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
+  v.bodyGroup.rotation.x = 0;
+  v.bodyGroup.position.set(0, 0, 0);
+  v.group.rotation.x = 0;
+  v.group.rotation.z = 0;
+  if (v.kickLever) v.kickLever.rotation.x = 0;
+  if (v.gearPedal) v.gearPedal.rotation.x = 0;
+  if (v.rearBrakePedal) v.rearBrakePedal.rotation.x = 0;
+  if (v.clutchLever) v.clutchLever.rotation.y = 0;
+  if (v.frontBrakeLever) v.frontBrakeLever.rotation.y = 0;
+  if (v.chokeNozzle) v.chokeNozzle.rotation.x = 0;
+  v.chokeOn = false;
+  v.chokeWarmupTimer = 0;
+
+  playerHeadSpot.intensity = 0;
+  playerBrakeLight.intensity = 0;
+  scene.add(playerHeadSpot);
+  scene.add(playerHeadSpot.target);
+  scene.add(playerBrakeLight);
+
+  playerState.currentVehicle = null;
+  playerState.stuntMode = 'none';
+  playerState.stuntHoldTimer = 0;
+  playerState.kickActive = false;
+  playerState.kickTimer = 0;
+  playerState.chokeAnimTimer = 0;
+  playerState.chokeSoundPlayed = false;
+  vehicleControls.classList.add('hidden');
+  soundEngine.updateEngine(false, 0);
+
+  if (v.category === 'bike' && !immediate) {
+    playerState.dismounting = true;
+    playerState.dismountTimer = 0;
+    playerState.dismountVehicle = v;
+    playerState.dismountStandClicked = false;
+    v.group.add(player.group);
+    player.group.position.copy(v.seatPos);
+    player.group.rotation.set(0, 0, 0);
+    return;
+  }
+
+  const exitOffset = new THREE.Vector3(-(v.halfWidth + 1.15), 0, 0)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), v.group.rotation.y);
+  const ex = v.group.position.x + exitOffset.x;
+  const ez = v.group.position.z + exitOffset.z;
+  scene.add(player.group);
+  player.group.position.set(ex, getGroundHeight(ex, ez), ez);
+  player.group.rotation.set(0, v.group.rotation.y, 0);
+  playerState.yaw = v.group.rotation.y;
+  onfootControls.classList.remove('hidden');
+}
+
+function handleInteract() {
+  if (petrolCutscene.active || petrolModalOpen || doorAnim.active || playerState.dismounting || playerState.enteringCar) return;
+  if (playerState.currentVehicle) {
+    // Tapping context button while on bike runs friend invite/drop; pressing E exits vehicle!
+    exitVehicle(false);
+    return;
+  }
+  if (ctxMode === 'door_open' && nearestClosedDoor) {
+    startDoorOpenAnim(nearestClosedDoor);
+    return;
+  }
+  if (ctxMode === 'make_friend' && nearestMaleNpc) {
+    makeNpcFriend(nearestMaleNpc);
+    return;
+  }
+  if (ctxMode === 'ask_bike' && nearestMaleNpc && nearestBikeForFriend) {
+    requestNpcBikeRide(nearestMaleNpc, nearestBikeForFriend);
+    return;
+  }
+  if (nearestVehicle) {
+    if (nearestVehicle.category === 'car' && nearestVehicle.driverDoorPivot && nearestVehicle.carDoorSpec) {
+      startCarEntry(nearestVehicle);
+    } else {
+      enterVehicle(nearestVehicle);
+    }
+    return;
+  }
+  if (nearestVendor) {
+    const q = nearestVendor.quotes[Math.floor(Math.random() * nearestVendor.quotes.length)];
+    showVendorSpeech(nearestVendor.vendorName, q, 3.8);
+  }
+}
+
+// --- MAIN GAME LOOP ---
+let lastTime = performance.now();
+let fpsFrames = 0;
+let fpsAcc = 0;
+let uiTick = 0;
+let prevBlinkPhase = false;
+
+function gameLoop(now) {
+  requestAnimationFrame(gameLoop);
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  // Turn-signal / hazard blink phase (360ms ON / 360ms OFF)
+  const blinkPhaseOn = Math.floor(now / 360) % 2 === 0;
+  const blinkEdge = blinkPhaseOn !== prevBlinkPhase;
+  prevBlinkPhase = blinkPhaseOn;
+
+  // Update active bullet tracers
+  for (let i = activeTracers.length - 1; i >= 0; i--) {
+    const t = activeTracers[i];
+    t.life -= dt;
+    t.mesh.position.x += t.vx * dt;
+    t.mesh.position.z += t.vz * dt;
+    if (t.life <= 0) {
+      scene.remove(t.mesh);
+      activeTracers.splice(i, 1);
+    }
+  }
+
+  // FPS tracking (shown inside Menu)
+  fpsFrames++;
+  fpsAcc += dt;
+  if (fpsAcc >= 0.5) {
+    menuFpsEl.textContent = `${Math.round(fpsFrames / fpsAcc)} FPS`;
+    fpsFrames = 0;
+    fpsAcc = 0;
+  }
+
+  if (playerState.speechTimer > 0) {
+    playerState.speechTimer -= dt;
+    if (playerState.speechTimer <= 0) vendorSpeech.classList.add('hidden');
+  }
+  if (playerState.shootTimer > 0) playerState.shootTimer = Math.max(0, playerState.shootTimer - dt);
+  if (playerState.shootCooldown > 0) playerState.shootCooldown = Math.max(0, playerState.shootCooldown - dt);
+
+  if (world.flagGroup) {
+    world.flagGroup.rotation.y = Math.sin(now * 0.0025) * 0.22;
+  }
+
+  // Combine Keyboard + Mobile Touch Inputs seamlessly!
+  const kbFwd = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  const kbSide = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  const clutchHeld = isClutchHeld(false);
+  const sprint = clutchHeld || touchState.runToggle;
+  const space = !!keys['Space'] || touchState.jumpQueued;
+  touchState.jumpQueued = false;
+
+  const vehFwd = (keys['KeyW'] || keys['ArrowUp'] || touchState.accel ? 1 : 0) -
+                 (keys['KeyS'] || keys['ArrowDown'] || touchState.brake ? 1 : 0);
+  const vehSide = (keys['KeyD'] || keys['ArrowRight'] || touchState.steerRight ? 1 : 0) -
+                  (keys['KeyA'] || keys['ArrowLeft'] || touchState.steerLeft ? 1 : 0);
+
+  // 1. UPDATE PLAYER (PETROL CUTSCENE, DOOR OPEN, CAR DOOR ENTRY, BIKE DISMOUNT, DRIVING, OR ON FOOT)
+  if (petrolCutscene.active) {
+    updatePetrolCutscene(dt);
+  } else if (doorAnim.active) {
+    updateDoorOpenAnim(dt);
+  } else if (petrolModalOpen) {
+    // Keep vehicle stopped peacefully while player picks 1..12 Litres!
+    if (playerState.currentVehicle) {
+      const v = playerState.currentVehicle;
+      v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 8));
+      player.animate(dt, { driving: true, vehicleType: v.category, bikeMoving: false, steerAngle: v.steerAngle });
+    } else {
+      player.animate(dt, { speed: 0, driving: false });
+    }
+  } else if (playerState.enteringCar && playerState.enterCarVehicle) {
+    const v = playerState.enterCarVehicle;
+    const spec = v.carDoorSpec;
+    playerState.enterCarTimer += dt;
+    const p = Math.min(1, playerState.enterCarTimer / CAR_ENTER_DURATION);
+
+    // Synchronized hinged driver door ("gate") swing: opens with right hand (0.04..0.22), closes with right hand (0.80..0.94)!
+    if (v.driverDoorPivot) {
+      let doorAngle = 0;
+      if (p < 0.04) {
+        doorAngle = 0;
+      } else if (p < 0.22) {
+        const t = (p - 0.04) / 0.18;
+        const ease = t * t * (3 - 2 * t);
+        doorAngle = 1.15 * ease;
+        if (!playerState.enterDoorOpenedSfx && t > 0.15) {
+          playerState.enterDoorOpenedSfx = true;
+          soundEngine.playGearShift(1);
+        }
+      } else if (p < 0.80) {
+        doorAngle = 1.15;
+      } else if (p < 0.94) {
+        const t = (p - 0.80) / 0.14;
+        const ease = t * t * (3 - 2 * t);
+        doorAngle = 1.15 * (1 - ease);
+        if (!playerState.enterDoorClosedSfx && t > 0.88) {
+          playerState.enterDoorClosedSfx = true;
+          soundEngine.playGearShift(0);
+        }
+      } else {
+        doorAngle = 0;
+      }
+      v.driverDoorPivot.rotation.y = doorAngle;
+    }
+
+    // Smooth player body path from beside the open gate -> stepping left leg in -> sitting on seat -> leaning to close gate!
+    const standX = -spec.wid * 0.5 - 0.56;
+    const sillX = -spec.wid * 0.5 - 0.16;
+    let lx = standX;
+    let ly = 0;
+    let lz = spec.seatZ - 0.06;
+    let lRotY = Math.PI / 2;
+
+    if (p < 0.22) {
+      // Step slightly back as right hand swings the driver gate open
+      const t = p / 0.22;
+      const ease = t * t * (3 - 2 * t);
+      lx = THREE.MathUtils.lerp(standX, standX - 0.10, ease);
+      ly = 0;
+      lz = spec.seatZ - 0.06;
+      lRotY = Math.PI / 2;
+    } else if (p < 0.44) {
+      // Place LEFT leg first into footwell & bend slightly forward into open doorway
+      const t = (p - 0.22) / 0.22;
+      const ease = t * t * (3 - 2 * t);
+      lx = THREE.MathUtils.lerp(standX - 0.10, sillX, ease);
+      ly = THREE.MathUtils.lerp(0, v.seatPos.y * 0.38, ease);
+      lz = THREE.MathUtils.lerp(spec.seatZ - 0.06, spec.seatZ + 0.04, ease);
+      lRotY = THREE.MathUtils.lerp(Math.PI / 2, 0.82, ease);
+    } else if (p < 0.64) {
+      // Slide cleanly onto driver seat while staying bent forward below roof
+      const t = (p - 0.44) / 0.20;
+      const ease = t * t * (3 - 2 * t);
+      lx = THREE.MathUtils.lerp(sillX, v.seatPos.x, ease);
+      ly = THREE.MathUtils.lerp(v.seatPos.y * 0.38, v.seatPos.y, ease);
+      lz = THREE.MathUtils.lerp(spec.seatZ + 0.04, v.seatPos.z, ease);
+      lRotY = THREE.MathUtils.lerp(0.82, 0, ease);
+    } else if (p < 0.78) {
+      // Seated inside car while RIGHT leg crosses inside last!
+      lx = v.seatPos.x;
+      ly = v.seatPos.y;
+      lz = v.seatPos.z;
+      lRotY = 0;
+    } else if (p < 0.94) {
+      // Move slightly forward toward gate to catch handle & pull door closed with right hand!
+      const t = (p - 0.78) / 0.16;
+      const reachArc = Math.sin(t * Math.PI);
+      lx = v.seatPos.x - 0.07 * reachArc;
+      ly = v.seatPos.y;
+      lz = v.seatPos.z + 0.06 * reachArc;
+      lRotY = -0.14 * reachArc;
+    } else {
+      // Settle cleanly upright into driving seat
+      lx = v.seatPos.x;
+      ly = v.seatPos.y;
+      lz = v.seatPos.z;
+      lRotY = 0;
+    }
+
+    player.group.position.set(lx, ly, lz);
+    player.group.rotation.set(0, lRotY, 0);
+    player.animate(dt, { carEnterProgress: p });
+
+    if (p >= 1) {
+      playerState.enteringCar = false;
+      playerState.enterCarTimer = 0;
+      playerState.enterCarVehicle = null;
+      enterVehicle(v);
+    }
+  } else if (playerState.dismounting && playerState.dismountVehicle) {
+    const v = playerState.dismountVehicle;
+    playerState.dismountTimer += dt;
+    const p = Math.min(1, playerState.dismountTimer / DISMOUNT_DURATION);
+
+    if (v.sideStand) {
+      const standT = THREE.MathUtils.clamp((p - 0.05) / 0.23, 0, 1);
+      const standEase = standT * standT * (3 - 2 * standT);
+      v.sideStand.rotation.x = THREE.MathUtils.lerp(1.48, 0.24, standEase);
+      v.sideStand.rotation.z = THREE.MathUtils.lerp(0, 0.68, standEase);
+      if (standT >= 0.9 && !playerState.dismountStandClicked) {
+        playerState.dismountStandClicked = true;
+        soundEngine.playGearShift(0);
+      }
+    }
+
+    const leanT = THREE.MathUtils.clamp((p - 0.26) / 0.24, 0, 1);
+    const leanEase = leanT * leanT * (3 - 2 * leanT);
+    const bikeLean = THREE.MathUtils.lerp(0, -0.255, leanEase);
+    v.group.rotation.z = bikeLean;
+    player.group.rotation.z = -bikeLean;
+
+    let localX = v.seatPos.x;
+    let localY = v.seatPos.y;
+    let localZ = v.seatPos.z;
+    if (p < 0.48) {
+      const t = THREE.MathUtils.clamp((p - 0.24) / 0.24, 0, 1);
+      localX = THREE.MathUtils.lerp(0, 0.28, t * t * (3 - 2 * t));
+    } else if (p < 0.84) {
+      const t = (p - 0.48) / 0.36;
+      const ease = t * t * (3 - 2 * t);
+      localX = THREE.MathUtils.lerp(0.28, 0.86, ease);
+      localY = THREE.MathUtils.lerp(0.16, 0.14, ease);
+      localZ = THREE.MathUtils.lerp(v.seatPos.z, v.seatPos.z - 0.06, ease);
+    } else {
+      const t = (p - 0.84) / 0.16;
+      localX = THREE.MathUtils.lerp(0.86, 0.92, t);
+      localY = 0.14;
+      localZ = v.seatPos.z - 0.06;
+    }
+    player.group.position.set(localX, localY, localZ);
+    player.animate(dt, {
+      dismountProgress: p,
+      steerAngle: v.parkedSteerAngle !== undefined ? v.parkedSteerAngle : v.steerAngle,
+      dismountOffsetX: localX,
+      dismountOffsetZ: localZ - v.seatPos.z
+    });
+
+    if (p >= 1) finishBikeDismount(false);
+  } else if (playerState.currentVehicle) {
+    const v = playerState.currentVehicle;
+    const bikeClutchHeld = v.category === 'bike' && clutchHeld;
+    const bikeClutchRevving = bikeClutchHeld && v.engineOn && vehFwd > 0;
+    const boost = v.category === 'bike' ? 1.0 : (clutchHeld ? 1.0 : 1.0);
+
+    if (playerState.stuntHoldTimer > 0) playerState.stuntHoldTimer -= dt;
+
+    // --- BIKE CHOKE ("CHALK") START ANIMATION (Shift + C / CHOKE button) ---
+    let chokeProgress = 0;
+    if (playerState.chokeAnimTimer > 0) {
+      playerState.chokeAnimTimer = Math.max(0, playerState.chokeAnimTimer - dt);
+      chokeProgress = 1 - playerState.chokeAnimTimer / CHOKE_ANIM_DUR;
+      if (chokeProgress >= 0.48 && !playerState.chokeSoundPlayed) {
+        playerState.chokeSoundPlayed = true;
+        soundEngine.playChokeClick();
+      }
+      if (playerState.chokeAnimTimer <= 0) {
+        chokeProgress = 0;
+      }
+    }
+    if (v.category === 'bike' && v.chokeNozzle) {
+      if (v.engineOn && v.chokeOn) {
+        v.chokeWarmupTimer = (v.chokeWarmupTimer || 0) + dt;
+        if (v.chokeWarmupTimer > 4.2) {
+          v.chokeOn = false;
+          v.chokeWarmupTimer = 0;
+        }
+      }
+      let targetNozzleX = v.chokeOn ? -2.85 : 0;
+      if (chokeProgress > 0 && chokeProgress < 0.72) {
+        // Rotate 3D choke nozzle smoothly UPWARD in exact sync with left hand turning it!
+        const t = THREE.MathUtils.clamp((chokeProgress - 0.32) / 0.40, 0, 1);
+        const ease = t * t * (3 - 2 * t);
+        targetNozzleX = -2.85 * ease;
+      }
+      v.chokeNozzle.rotation.x = THREE.MathUtils.lerp(v.chokeNozzle.rotation.x, targetNozzleX, Math.min(1, dt * 18));
+    }
+
+    // --- KICK-START SEQUENCE (Clutch + Hold K / Hold KICK button) ---
+    if (playerState.kickCooldown > 0) {
+      playerState.kickCooldown = Math.max(0, playerState.kickCooldown - dt);
+    }
+    const holdingKick = clutchHeld && (!!keys['KeyK'] || touchState.kick);
+    if (!v.engineOn && holdingKick && !playerState.kickActive && playerState.chokeAnimTimer <= 0 && playerState.kickCooldown <= 0 && Math.abs(v.speed) < 1.2) {
+      playerState.kickActive = true;
+      playerState.kickTimer = 0;
+      playerState.kickStruck = false;
+    }
+
+    let kickProgress = 0;
+    if (playerState.kickActive) {
+      if (holdingKick || playerState.kickStruck) {
+        playerState.kickTimer += dt;
+        kickProgress = Math.min(1, playerState.kickTimer / KICK_DURATION);
+
+        if (kickProgress >= 0.56 && !playerState.kickStruck) {
+          playerState.kickStruck = true;
+          v.kicksDone = (v.kicksDone || 0) + 1;
+
+          if (v.category === 'bike' && v.kicksDone < (v.kicksRequired || 1)) {
+            v.rpm = 0.28;
+            soundEngine.playKickStart(false);
+          } else {
+            v.engineOn = true;
+            v.parkedSeconds = 0;
+            v.kicksDone = 0;
+            v.kicksRequired = 1;
+            v.chokeWarmupTimer = 0;
+            v.startBlinkTimer = v.category === 'bike' ? 0.36 : 0;
+            v.rpm = v.chokeOn ? 0.94 : 0.82;
+            soundEngine.playKickStart(true);
+            updateVehicleUI(v, blinkPhaseOn);
+          }
+        }
+        if (kickProgress >= 1) {
+          playerState.kickActive = false;
+          playerState.kickTimer = 0;
+          playerState.kickCooldown = 0.2;
+          kickProgress = 0;
+        }
+      } else {
+        if (playerState.kickTimer > 0.18) soundEngine.playKickStart(false);
+        playerState.kickActive = false;
+        playerState.kickTimer = 0;
+        kickProgress = 0;
+      }
+    }
+
+    if (v.kickLever) {
+      let leverAngle = 0;
+      if (kickProgress > 0.42 && kickProgress < 0.74) {
+        const p = (kickProgress - 0.42) / 0.32;
+        leverAngle = -Math.sin(p * Math.PI * 0.5) * 1.45;
+      } else if (kickProgress >= 0.74) {
+        const p = (kickProgress - 0.74) / 0.26;
+        leverAngle = -1.45 * (1 - p);
+      }
+      v.kickLever.rotation.x = THREE.MathUtils.lerp(v.kickLever.rotation.x, leverAngle, Math.min(1, dt * 18));
+    }
+
+    // Left-Foot Gear Shift Animation & 3D Gear Pedal
+    let gearShiftProgress = 0;
+    if (playerState.gearShiftTimer > 0) {
+      playerState.gearShiftTimer = Math.max(0, playerState.gearShiftTimer - dt);
+      gearShiftProgress = 1 - playerState.gearShiftTimer / GEAR_SHIFT_DUR;
+      if (playerState.gearShiftTimer <= 0) {
+        playerState.gearShiftDir = 0;
+        gearShiftProgress = 0;
+      }
+    }
+    if (v.gearPedal) {
+      const pedalPulse = gearShiftProgress > 0 ? Math.sin(gearShiftProgress * Math.PI) : 0;
+      const targetPedalX = playerState.gearShiftDir > 0 ? 0.42 * pedalPulse : -0.42 * pedalPulse;
+      v.gearPedal.rotation.x = THREE.MathUtils.lerp(v.gearPedal.rotation.x, targetPedalX, Math.min(1, dt * 22));
+    }
+
+    // Bike Left-Hand Clutch Lever, Right-Hand Front Brake Lever & Spacebar Hold-Duration Right-Foot Rear Brake!
+    const frontBrakeHeld = vehFwd < 0 || playerState.stuntMode === 'stoppie';
+    const rearBrakeHeld = !!keys['Space'];
+    playerState.clutchPull = THREE.MathUtils.lerp(
+      playerState.clutchPull,
+      clutchHeld ? 1 : 0,
+      Math.min(1, dt * (clutchHeld ? 14 : 16))
+    );
+    playerState.frontBrakePull = THREE.MathUtils.lerp(
+      playerState.frontBrakePull,
+      frontBrakeHeld ? 1 : 0,
+      Math.min(1, dt * (frontBrakeHeld ? 14 : 16))
+    );
+    if (rearBrakeHeld) {
+      playerState.rearBrakeHoldTime = Math.min(1.5, playerState.rearBrakeHoldTime + dt);
+      const targetRearPull = THREE.MathUtils.clamp(0.28 + (playerState.rearBrakeHoldTime / 0.65) * 0.72, 0.28, 1.0);
+      playerState.rearBrakePull = THREE.MathUtils.lerp(playerState.rearBrakePull, targetRearPull, Math.min(1, dt * 16));
+    } else {
+      playerState.rearBrakeHoldTime = 0;
+      playerState.rearBrakePull = THREE.MathUtils.lerp(playerState.rearBrakePull, 0, Math.min(1, dt * 14));
+    }
+    if (v.clutchLever) v.clutchLever.rotation.y = playerState.clutchPull * 0.42;
+    if (v.frontBrakeLever) v.frontBrakeLever.rotation.y = -playerState.frontBrakePull * 0.42;
+    if (v.rearBrakePedal) v.rearBrakePedal.rotation.x = playerState.rearBrakePull * 0.48;
+
+    const pressingBrake = rearBrakeHeld || frontBrakeHeld;
+    const gearSpec = v.gear > 0 ? v.gears[v.gear] : v.gears[0];
+
+    if (!v.engineOn) {
+      v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * (pressingBrake ? 6.5 : 1.8));
+      playerState.stuntMode = 'none';
+    } else if (playerState.stuntMode === 'stoppie') {
+      v.speed = Math.max(0, v.speed - v.brake * 0.58 * dt);
+      if ((v.speed <= 0.45 && playerState.stuntHoldTimer <= 0) || vehFwd > 0) {
+        playerState.stuntMode = 'none';
+      }
+    } else if (v.gear === 0 || bikeClutchHeld || (v.category !== 'bike' && clutchHeld)) {
+      // NEUTRAL (N) OR CLUTCH HELD: Disengages engine from wheels completely!
+      if (vehFwd < 0) {
+        if (v.speed > 0.25) {
+          v.speed = Math.max(0, v.speed - v.brake * dt);
+        } else if (!clutchHeld) {
+          v.speed = Math.max(-7.5, v.speed - v.accel * 0.55 * dt);
+        }
+      } else {
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * 0.75);
+        if (Math.abs(v.speed) < 0.02) v.speed = 0;
+      }
+    } else if (v.gear === -1) {
+      // H-SHIFTER REVERSE GEAR (R) in Cars/Trucks/Autos!
+      if (vehFwd > 0) {
+        v.speed = Math.max(-9.5, v.speed - v.accel * 0.72 * dt);
+      } else if (vehFwd < 0) {
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * 6.5);
+      } else {
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * 2.0);
+      }
+    } else {
+      // ACTIVE DRIVE GEAR (1..maxGear)
+      const gearCap = gearSpec.maxSpeed * boost;
+      const prevCap = v.gear > 1 ? v.gears[v.gear - 1].maxSpeed : 0;
+
+      if (vehFwd > 0) {
+        if (v.speed < gearCap) {
+          const idealFloor = prevCap * 0.6;
+          const lugFactor = v.speed < idealFloor ? Math.max(0.38, v.speed / Math.max(0.1, idealFloor)) : 1.0;
+          const effAccel = v.accel * gearSpec.torque * lugFactor * boost;
+          v.speed = Math.min(gearCap, v.speed + effAccel * dt);
+        } else {
+          v.speed = THREE.MathUtils.lerp(v.speed, gearCap, dt * 3.8);
+        }
+      } else if (vehFwd < 0) {
+        if (v.speed > 0.25) {
+          v.speed = Math.max(0, v.speed - v.brake * dt);
+        } else {
+          v.speed = Math.max(-8.5, v.speed - v.accel * 0.65 * dt);
+        }
+      } else {
+        const drag = v.speed > gearCap ? 3.8 : 1.65;
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * drag);
+      }
+    }
+
+    if (keys['Space']) {
+      const rearBrakeRate = v.category === 'bike' ? (3.8 + 6.5 * playerState.rearBrakePull) : 8.0;
+      v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * rearBrakeRate));
+    }
+
+    if (playerState.stuntMode === 'wheelie') {
+      if (!v.engineOn || v.gear <= 0 || bikeClutchHeld || vehFwd < 0 || keys['Space'] || (vehFwd <= 0 && playerState.stuntHoldTimer <= 0) || v.speed < 2.5) {
+        playerState.stuntMode = 'none';
+      }
+    }
+
+    // Live RPM calculation
+    let targetRpm = 0;
+    if (v.engineOn) {
+      if (v.gear === 0 || clutchHeld) {
+        targetRpm = vehFwd > 0 ? 0.96 : 0.14;
+      } else if (v.gear === -1 || v.speed < -0.2) {
+        targetRpm = Math.min(0.85, 0.2 + Math.abs(v.speed) / 9);
+      } else {
+        const cap = Math.max(1, gearSpec.maxSpeed * boost);
+        const prevFloor = v.gear > 1 ? v.gears[v.gear - 1].maxSpeed * 0.45 : 0;
+        const ratio = (v.speed - prevFloor) / Math.max(1, cap - prevFloor);
+        targetRpm = THREE.MathUtils.clamp(0.16 + ratio * 0.84, 0.14, 1.06);
+      }
+    }
+    v.rpm = THREE.MathUtils.lerp(v.rpm, targetRpm, Math.min(1, dt * 10));
+
+    // --- HEADLIGHTS, SPEED-DIMMED BIKE LIGHTS, KICK DOUBLE-BLINK, BRAKE LIGHTS & INDICATORS ---
+    const brakeLightOn = pressingBrake;
+    const isLowLight = timeIndex === 1 || timeIndex === 2;
+    const prof = v.lights.profile;
+    const overlapFactor = 0.72 + 0.28 * (v.overlapDamp ?? 1.0);
+    const baseHeadSpot = (timeIndex === 2 ? prof.spotNightInt : timeIndex === 1 ? prof.spotSunsetInt : prof.spotDayInt) * overlapFactor;
+    let tailPointIntensity = 0;
+    let headSpotIntensity = v.headlightsOn ? baseHeadSpot : 0;
+
+    if (v.category === 'bike') {
+      const speedRatio = THREE.MathUtils.clamp(Math.abs(v.speed) / 8.0, 0, 1);
+      const targetDim = bikeClutchRevving ? 1.0 : (0.32 + speedRatio * 0.68);
+      const dimRate = bikeClutchRevving ? 8.0 : 4.5;
+      v.bikeLightDim = THREE.MathUtils.lerp(v.bikeLightDim ?? 0.32, targetDim, Math.min(1, dt * dimRate));
+
+      if (v.startBlinkTimer > 0) {
+        v.startBlinkTimer = Math.max(0, v.startBlinkTimer - dt);
+        const elapsed = 0.36 - v.startBlinkTimer;
+        const flashOn = (elapsed < 0.085) || (elapsed >= 0.17 && elapsed < 0.255);
+        v.setTailLightMode(flashOn ? 'flash' : 'off');
+        tailPointIntensity = flashOn ? 5.5 : 0;
+      } else if (v.engineOn) {
+        if (brakeLightOn) {
+          v.setTailLightMode('brake');
+          tailPointIntensity = 4.2;
+        } else {
+          v.setTailLightMode('slow');
+          tailPointIntensity = 1.5 * v.bikeLightDim;
+        }
+      } else if (playerState.kickActive && kickProgress > 0.12) {
+        v.setTailLightMode('slow');
+        tailPointIntensity = 1.4 * v.bikeLightDim;
+      } else {
+        v.setTailLightMode(brakeLightOn ? 'brake' : 'off');
+        tailPointIntensity = brakeLightOn ? 4.0 : 0;
+      }
+
+      v.applyBikeLightDim(v.bikeLightDim);
+      headSpotIntensity = v.headlightsOn ? baseHeadSpot * v.bikeLightDim : 0;
+    } else {
+      const runningTail = isLowLight && v.headlightsOn;
+      v.setBraking(brakeLightOn, runningTail);
+      tailPointIntensity = brakeLightOn ? 4.2 : (runningTail ? 1.35 : 0);
+    }
+
+    v.updateIndicators(blinkPhaseOn);
+    if (blinkEdge && v.indicatorMode !== 'none') {
+      soundEngine.playIndicatorTick(blinkPhaseOn);
+    }
+    playerHeadSpot.intensity = headSpotIntensity;
+    playerBrakeLight.intensity = tailPointIntensity;
+    updateVehicleUI(v, blinkPhaseOn);
+
+    // Real-time Steering Angle (turns bike handlebar/fork/front-wheel, car/truck front tires & steering wheel EVEN WHEN STOPPED!)
+    const targetSteer = -vehSide * v.suspProfile.maxSteer;
+    const steerRate = vehSide !== 0 ? 10.5 : (Math.abs(v.speed) > 0.5 ? 11.0 : 7.5);
+    v.applySteeringVisuals(THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * steerRate)));
+
+    // Vehicle yaw turning when rolling
+    if (Math.abs(v.speed) > 0.35 && vehSide !== 0) {
+      const steerFactor = Math.min(1, Math.abs(v.speed) / 6);
+      const dirSign = v.speed >= 0 ? 1 : -1;
+      v.group.rotation.y -= vehSide * v.turnRate * steerFactor * dirSign * dt;
+    }
+
+    // Real-time Spring-Damper Brake Suspension Physics (scales with brake intensity, hold duration & speed/deceleration!)
+    let brakeForce = 0;
+    if (keys['Space']) brakeForce += 1.3;
+    if (vehFwd < 0 && (v.speed >= -0.35 || v.gear !== -1)) brakeForce = Math.max(brakeForce, keys['Space'] ? 1.45 : 1.0);
+    if (vehFwd > 0 && v.speed < -0.5) brakeForce = Math.max(brakeForce, 0.9);
+    const throttleForce = (vehFwd > 0 && v.engineOn && v.gear > 0 && !clutchHeld && !keys['Space']) ? 1.0 : 0;
+    v.updateSuspensionPhysics(dt, {
+      brakeForce,
+      throttleForce,
+      stuntActive: playerState.stuntMode !== 'none'
+    });
+
+    const fx = Math.sin(v.group.rotation.y);
+    const fz = Math.cos(v.group.rotation.y);
+
+    // Stall Jerk + Smooth High-Gear Engine Jerk (> 20 km/h)
+    let jerkSpeed = 0;
+    let stallPitch = 0;
+    if (v.stallJerkTimer > 0) {
+      v.stallJerkTimer = Math.max(0, v.stallJerkTimer - dt);
+      const p = 1 - v.stallJerkTimer / 0.44;
+      const damp = 1 - p;
+      jerkSpeed = Math.max(0, Math.sin(p * Math.PI * 2.2)) * 3.8 * damp;
+      stallPitch = Math.sin(p * Math.PI * 3.2) * 0.16 * damp;
+    }
+
+    let smoothJerkVel = 0;
+    let smoothJerkPitch = 0;
+    let smoothRpmPulse = 0;
+    const liveKmh = v.speed * 3.6;
+
+    if (v.engineOn && v.smoothJerkTimer > 0) {
+      v.smoothJerkTimer = Math.max(0, v.smoothJerkTimer - dt);
+      const p = 1 - v.smoothJerkTimer / Math.max(0.1, v.smoothJerkDur);
+      const envelope = Math.sin(p * Math.PI) * (1 - p * 0.45);
+      const wave = Math.sin(p * Math.PI * 3.0);
+      smoothJerkVel += wave * 1.45 * v.smoothJerkStrength * envelope;
+      smoothJerkPitch += -wave * 0.085 * v.smoothJerkStrength * envelope;
+      smoothRpmPulse += wave * 0.12 * v.smoothJerkStrength * envelope;
+    }
+
+    let isHighGearLugging = false;
+    if (v.engineOn && v.gear >= 3 && liveKmh > 20 && vehFwd > 0 && !clutchHeld && playerState.stuntMode === 'none') {
+      const prevCapSpeed = v.gears[v.gear - 1].maxSpeed;
+      const sweetFloor = prevCapSpeed * 0.82;
+      if (v.speed < sweetFloor) {
+        isHighGearLugging = true;
+        const lugDepth = THREE.MathUtils.clamp((sweetFloor - v.speed) / Math.max(1, sweetFloor), 0.15, 1.0);
+        const lugWave = Math.sin(now * 0.0155);
+        smoothJerkVel += lugWave * 0.95 * lugDepth;
+        smoothJerkPitch += -lugWave * 0.055 * lugDepth;
+        smoothRpmPulse += lugWave * 0.1 * lugDepth;
+      }
+    }
+
+    const totalForwardVel = v.speed + jerkSpeed + smoothJerkVel;
+    const prevX = v.group.position.x;
+    const prevZ = v.group.position.z;
+    const nextX = prevX + fx * totalForwardVel * dt;
+    const nextZ = prevZ + fz * totalForwardVel * dt;
+
+    // Keep vehicles safely on dry land & 3D bridges (prevent driving straight into deep ocean!)
+    const nextGroundY = getGroundHeight(nextX, nextZ);
+    if (nextGroundY < 0.25) {
+      v.speed *= 0.25;
+    } else {
+      v.group.position.x = nextX;
+      v.group.position.z = nextZ;
+      resolveCollisions(v.group.position, Math.max(v.halfWidth, v.halfLength * 0.65));
+    }
+
+    // Exact 2-axle wheel contact height & slope pitch (keeps BOTH bike tires 100% ground-locked on hills, downhills & garage floor!)
+    const sampleVehY = (vx, vz) => {
+      const shF = world && world.safehouse ? world.safehouse.getFloorInfo(vx, vz, v.group.position.y) : null;
+      const gY = getGroundHeight(vx, vz);
+      return Math.max(0.25, shF && shF.floor === 0 ? Math.max(gY, shF.y) : gY);
+    };
+    const axleSpan = v.category === 'truck' ? 2.6 : v.category === 'bike' ? 0.73 : v.category === 'auto' ? 0.95 : 1.35;
+    const hFront = sampleVehY(v.group.position.x + fx * axleSpan, v.group.position.z + fz * axleSpan);
+    const hBack = sampleVehY(v.group.position.x - fx * axleSpan, v.group.position.z - fz * axleSpan);
+    const hCenter = sampleVehY(v.group.position.x, v.group.position.z);
+    const terrainSlopePitch = THREE.MathUtils.clamp(-Math.atan2(hFront - hBack, axleSpan * 2), -0.68, 0.68);
+
+    if (v.category === 'bike') {
+      // Bike ALWAYS stays grounded on uphill, downhill & crests — zero airborne floating!
+      v.group.rotation.order = 'YXZ';
+      const wheelPlaneY = (hFront + hBack) * 0.5;
+      // Keep center belly from sinking into sharp hill crests while hugging both uphill & downhill slopes tightly
+      v.group.position.y = Math.max(0.25, Math.max(wheelPlaneY, hCenter - 0.04));
+      v.group.rotation.x = terrainSlopePitch;
+    } else {
+      v.group.rotation.order = 'YXZ';
+      const wheelPlaneY = (hFront + hBack) * 0.5;
+      v.group.position.y = Math.max(0.25, Math.max(wheelPlaneY, hCenter - 0.05));
+    }
+
+    const spin = (totalForwardVel * dt) / 0.36;
+    v.wheels.forEach((w, idx) => {
+      if (v.category === 'bike' && playerState.stuntMode === 'wheelie' && idx === 0) {
+        w.rotation.x += spin * 0.25;
+      } else if (v.category === 'bike' && playerState.stuntMode === 'stoppie' && idx === 1) {
+        w.rotation.x += spin * 0.12;
+      } else {
+        w.rotation.x += spin;
+      }
+    });
+
+    const combinedEnginePitch = stallPitch + smoothJerkPitch;
+    if (v.category === 'bike' || v.category === 'auto') {
+      const isBike = v.category === 'bike';
+      let targetPitch = combinedEnginePitch;
+      let pivotZ = v.stuntPivotZ;
+
+      if (!isBike) {
+        v.group.rotation.x = THREE.MathUtils.lerp(v.group.rotation.x, terrainSlopePitch, Math.min(1, dt * 18));
+      }
+
+      if (playerState.stuntMode === 'wheelie') {
+        const wobble = Math.sin(now * 0.0085) * 0.045;
+        targetPitch = (isBike ? -0.64 : -0.3) + wobble + smoothJerkPitch * 0.5;
+        pivotZ = isBike ? -0.72 : -0.82;
+      } else if (playerState.stuntMode === 'stoppie' && isBike) {
+        const wobble = Math.sin(now * 0.011) * 0.03;
+        targetPitch = 0.56 + wobble;
+        pivotZ = 0.74;
+      }
+
+      v.stuntPivotZ = pivotZ;
+      const lerpRate = v.stallJerkTimer > 0 ? 22 : (v.smoothJerkTimer > 0 || isHighGearLugging) ? 14 : (targetPitch === 0 ? 9.5 : 7.5);
+      v.stuntPitch = THREE.MathUtils.lerp(v.stuntPitch, targetPitch, Math.min(1, dt * lerpRate));
+
+      if (playerState.stuntMode !== 'none' || Math.abs(v.stuntPitch) > 0.012) {
+        // Stunt or engine-jerk pitch + real-time suspension brake dive (terrain slope stays cleanly on v.group.rotation.x!)
+        const totalPitch = v.stuntPitch + (playerState.stuntMode === 'none' ? v.suspPitch : 0);
+        const activePivotZ = totalPitch < 0 ? (isBike ? -0.72 : -0.82) : 0.74;
+        v.bodyGroup.rotation.x = totalPitch;
+        v.bodyGroup.position.set(
+          0,
+          activePivotZ * Math.sin(totalPitch) - (playerState.stuntMode === 'none' ? v.suspComp * 0.75 : 0),
+          activePivotZ * (1 - Math.cos(totalPitch))
+        );
+      } else {
+        // Normal straight/hill riding: crisp real-time suspension brake dive while both wheels stay glued to ground!
+        v.stuntPitch = 0;
+        v.bodyGroup.rotation.x = v.suspPitch;
+        v.bodyGroup.position.set(0, -v.suspComp * 0.75, 0);
+      }
+    } else {
+      // Cars, Taxis, SUVs & Trucks: grounded wheels align with terrain slope (`v.group.rotation.x`),
+      // while the sprung chassis (`v.bodyGroup`) dives, compresses & rebounds in real-time on its suspension!
+      v.group.rotation.x = THREE.MathUtils.lerp(v.group.rotation.x, terrainSlopePitch, Math.min(1, dt * 16));
+      v.bodyGroup.rotation.x = v.suspPitch + stallPitch * 0.5 + smoothJerkPitch * 0.65;
+      v.bodyGroup.position.y = -v.suspComp;
+    }
+
+    if (v.category === 'bike') {
+      const kickLean = kickProgress > 0 ? 0.08 * Math.sin(kickProgress * Math.PI) : 0;
+      const targetLean = -vehSide * Math.min(1, Math.abs(v.speed) / 14) * 0.28 + kickLean;
+      v.group.rotation.z = THREE.MathUtils.lerp(v.group.rotation.z, targetLean, dt * 8);
+    }
+
+    player.animate(dt, {
+      driving: true,
+      vehicleType: v.category,
+      bikeMoving: Math.abs(v.speed) >= 0.45,
+      clutchHeld,
+      clutchPull: playerState.clutchPull,
+      frontBrakePull: playerState.frontBrakePull,
+      rearBrakePull: playerState.rearBrakePull,
+      chokeProgress,
+      kickProgress,
+      gearShiftDir: playerState.gearShiftDir,
+      gearShiftProgress,
+      steerAngle: v.steerAngle,
+      brakeDive: v.suspPitch
+    });
+    playerState.yaw = v.group.rotation.y;
+
+    vehSpeedMini.textContent = Math.round(Math.abs(v.speed) * 3.6);
+    const effectiveRpm = THREE.MathUtils.clamp(v.rpm + smoothRpmPulse, 0, 1.08);
+    soundEngine.updateEngine(v.engineOn, effectiveRpm, v.category);
+  } else {
+    // ON-FOOT MOVEMENT (Virtual Joystick + Keyboard WASD!)
+    const prevPlayerZ = player.group.position.z;
+    const inFwd = Math.abs(touchState.joyY) > 0.08 ? touchState.joyY : kbFwd;
+    const inSide = Math.abs(touchState.joyX) > 0.08 ? touchState.joyX : kbSide;
+    const mag = Math.min(1, Math.hypot(inFwd, inSide));
+
+    if (mag > 0.06) {
+      const camFwdX = -Math.sin(playerState.camYaw);
+      const camFwdZ = -Math.cos(playerState.camYaw);
+      const camRightX = Math.cos(playerState.camYaw);
+      const camRightZ = -Math.sin(playerState.camYaw);
+
+      let moveX = camFwdX * inFwd + camRightX * inSide;
+      let moveZ = camFwdZ * inFwd + camRightZ * inSide;
+      const len = Math.hypot(moveX, moveZ);
+      if (len > 0.001) {
+        moveX /= len;
+        moveZ /= len;
+      }
+
+      const targetYaw = Math.atan2(moveX, moveZ);
+      let dYaw = targetYaw - playerState.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      playerState.yaw += dYaw * Math.min(1, dt * 11);
+
+      const curFloorPre = world.safehouse ? world.safehouse.getFloorInfo(player.group.position.x, player.group.position.z, player.group.position.y) : null;
+      const onStairsNow = !!(curFloorPre && curFloorPre.onStairs);
+      const moveSpeed = onStairsNow ? (2.15 * mag) : ((sprint ? 9.8 : 4.6) * mag);
+      const nx = player.group.position.x + moveX * moveSpeed * dt;
+      const nz = player.group.position.z + moveZ * moveSpeed * dt;
+      // Allow walking inside Safehouse (both floors + stairs), on beaches & bridges; stop before deep ocean!
+      const nextHouseFloor = world.safehouse ? world.safehouse.getFloorInfo(nx, nz, player.group.position.y) : null;
+      if (nextHouseFloor || getGroundHeight(nx, nz) >= 0.25) {
+        player.group.position.x = nx;
+        player.group.position.z = nz;
+      }
+      playerState.speed = moveSpeed;
+
+      if (playerState.onGround) {
+        playerState.stepTimer += dt * (onStairsNow ? 2.2 : (sprint ? 2.6 : 1.7));
+        if (playerState.stepTimer > 0.65) {
+          playerState.stepTimer = 0;
+          soundEngine.playFootstep();
+        }
+      }
+    } else {
+      playerState.speed = 0;
+    }
+
+    resolveCollisions(player.group.position, 0.44);
+    const houseFloor = world.safehouse ? world.safehouse.getFloorInfo(player.group.position.x, player.group.position.z, player.group.position.y) : null;
+    const playerFloorY = houseFloor ? houseFloor.y : Math.max(0.25, getGroundHeight(player.group.position.x, player.group.position.z));
+
+    if (space && playerState.onGround && !(houseFloor && houseFloor.onStairs)) {
+      playerState.velY = 6.8;
+      playerState.onGround = false;
+    }
+    if (houseFloor && houseFloor.onStairs) {
+      // Exact stair-tread surface adhesion (zero bouncing on steps!)
+      player.group.position.y = playerFloorY;
+      playerState.velY = 0;
+      playerState.onGround = true;
+    } else if (playerState.onGround && player.group.position.y >= playerFloorY && player.group.position.y - playerFloorY < 0.55) {
+      // Smooth step-down & step-up road/slider adhesion so walking across ramps never micro-hops or sinks!
+      player.group.position.y = playerFloorY;
+      playerState.velY = 0;
+    } else {
+      playerState.velY -= 18.5 * dt;
+      player.group.position.y += playerState.velY * dt;
+      if (player.group.position.y <= playerFloorY) {
+        player.group.position.y = playerFloorY;
+        playerState.velY = 0;
+        playerState.onGround = true;
+      }
+    }
+
+    player.group.rotation.y = playerState.yaw;
+    const stairAnimData = (houseFloor && houseFloor.onStairs)
+      ? {
+          active: true,
+          stepFloat: houseFloor.stepFloat,
+          goingUp: (player.group.position.z - prevPlayerZ) <= 0.0005,
+          moving: mag > 0.06
+        }
+      : null;
+
+    player.animate(dt, {
+      speed: playerState.speed,
+      sprinting: sprint && mag > 0.4 && !stairAnimData,
+      airborne: !playerState.onGround,
+      driving: false,
+      stairClimb: stairAnimData,
+      shootProgress: playerState.shootTimer > 0 ? (1 - playerState.shootTimer / SHOOT_ANIM_DUR) : 0
+    });
+  }
+
+  const pPos = getPlayerWorldPos();
+
+  // 2. UPDATE ROAMING INDIAN TRAFFIC (CURVED 3D SPLINES), LIGHT OVERLAP, COLD BIKE PARK TIMER & PEDESTRIANS/VENDORS
+  updateTrafficAI(vehicles, pPos, dt, blinkPhaseOn, world.trafficRoutes, timeIndex);
+  for (let i = 0; i < vehicles.length; i++) {
+    const v = vehicles[i];
+    if (v.category === 'bike' && !v.isTraffic) {
+      if (v.engineOn) v.parkedSeconds = 0;
+      else if (!v.drivenByPlayer) v.parkedSeconds += dt;
+    }
+    if (!v.isTraffic && !v.drivenByPlayer && v.group.visible && v.indicatorMode !== 'none') {
+      v.updateIndicators(blinkPhaseOn);
+    }
+  }
+  updatePedestrians(walkers, pPos, dt, scene);
+  world.animateVisibleVendors(pPos, dt);
+  if (world.petrolStations) {
+    for (let i = 0; i < world.petrolStations.length; i++) {
+      const st = world.petrolStations[i];
+      if (st.group.visible && (!petrolCutscene.active || petrolCutscene.station !== st)) {
+        st.attendant.animate(dt, 'vendor', 0);
+      }
+    }
+  }
+  if (world.safehouse) {
+    world.safehouse.updateDoors(dt, pPos, doorAnim.active && doorAnim.door ? doorAnim.door.id : null);
+  }
+
+  // 3. CONTEXT TAP BUTTON (Safehouse Doors / Petrol Pump / Male NPC Friend / Bike Back Seat / Vehicle / Vendor!)
+  nearestVehicle = null;
+  nearestVendor = null;
+  nearestMaleNpc = null;
+  nearestBikeForFriend = null;
+  nearestPetrolStation = null;
+  nearestRefuelBike = null;
+  nearestClosedDoor = null;
+  ctxMode = 'none';
+
+  // Detect nearby closed Safehouse door when on foot!
+  if (!playerState.currentVehicle && !doorAnim.active && !petrolCutscene.active && !petrolModalOpen && world.safehouse) {
+    nearestClosedDoor = world.safehouse.findNearestClosedDoor(pPos, 2.05);
+  }
+
+  // Detect nearby Petrol Pump & Petrol Man (within 8.5m of the dispenser/attendant!)
+  if (!petrolCutscene.active && !petrolModalOpen && world.petrolStations) {
+    let bestPumpDist = 8.5;
+    for (let i = 0; i < world.petrolStations.length; i++) {
+      const st = world.petrolStations[i];
+      const d = Math.hypot(st.x - pPos.x, st.z - pPos.z);
+      if (d < bestPumpDist) {
+        bestPumpDist = d;
+        nearestPetrolStation = st;
+      }
+    }
+    if (nearestPetrolStation) {
+      let bestBkDist = 14.0;
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        if (v.category === 'bike' && !v.isTraffic) {
+          const d = Math.hypot(v.group.position.x - nearestPetrolStation.x, v.group.position.z - nearestPetrolStation.z);
+          if (d < bestBkDist) {
+            bestBkDist = d;
+            nearestRefuelBike = v;
+          }
+        }
+      }
+    }
+  }
+
+  if (petrolCutscene.active || petrolModalOpen || doorAnim.active || playerState.dismounting || playerState.enteringCar) {
+    ctxActionBtn.classList.add('hidden');
+  } else if (nearestClosedDoor) {
+    const dMode = getDoorApproachMode(nearestClosedDoor, pPos);
+    ctxMode = 'door_open';
+    ctxActionBtn.textContent = dMode === 'push'
+      ? `🚪 Push Open ${nearestClosedDoor.label} (E)`
+      : `🚪 Pull Open ${nearestClosedDoor.label} (E)`;
+    ctxActionBtn.classList.remove('hidden');
+  } else if (nearestPetrolStation && (!playerState.currentVehicle || (playerState.currentVehicle.category === 'bike' && Math.abs(playerState.currentVehicle.speed) < 2.5))) {
+    ctxMode = 'petrol_pump';
+    ctxActionBtn.textContent = '⛽ Fill petrol (I)';
+    ctxActionBtn.classList.remove('hidden');
+  } else if (playerState.currentVehicle) {
+    const curV = playerState.currentVehicle;
+    if (curV.category === 'bike' && Math.abs(curV.speed) < 3.0) {
+      if (curV.pillionPassenger) {
+        ctxMode = 'bike_drop';
+        ctxActionBtn.textContent = `👋 DROP ${curV.pillionPassenger.name.toUpperCase()} (F)`;
+        ctxActionBtn.classList.remove('hidden');
+      } else {
+        // Find active Friend (within 24m) OR any roaming Male NPC (within 9.5m) to invite onto bike back seat!
+        let bestNpc = null;
+        let bestDist = Infinity;
+        for (let i = 0; i < walkers.length; i++) {
+          const w = walkers[i];
+          if (w.gender !== 'male' || w.declineCooldown > 0) continue;
+          if (w.friendState !== 'roam' && w.friendState !== 'follow') continue;
+          const d = Math.hypot(w.npc.group.position.x - pPos.x, w.npc.group.position.z - pPos.z);
+          const maxR = w.isFriend ? 24.0 : 9.5;
+          if (d < maxR && (w.isFriend ? d * 0.35 : d) < bestDist) {
+            bestDist = w.isFriend ? d * 0.35 : d;
+            bestNpc = w;
+          }
+        }
+        if (bestNpc) {
+          nearestMaleNpc = bestNpc;
+          ctxMode = 'bike_invite';
+          ctxActionBtn.textContent = bestNpc.isFriend
+            ? `🏍️ SIT ON BIKE: ${bestNpc.name.toUpperCase()} (F)`
+            : `🤝 MAKE FRIEND & RIDE (F)`;
+          ctxActionBtn.classList.remove('hidden');
+        } else {
+          ctxActionBtn.classList.add('hidden');
+        }
+      }
+    } else {
+      ctxActionBtn.classList.add('hidden');
+    }
+  } else {
+    let bestVehDist = 5.2;
+    let bestBikeDist = 26.0;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      const d = Math.hypot(v.group.position.x - pPos.x, v.group.position.z - pPos.z);
+      if (d < bestVehDist) {
+        bestVehDist = d;
+        nearestVehicle = v;
+      }
+      if (v.category === 'bike' && !v.isTraffic && !v.pillionPassenger && d < bestBikeDist) {
+        bestBikeDist = d;
+        nearestBikeForFriend = v;
+      }
+    }
+
+    // Check for nearby Male NPC (within 4.8m) to Make Friend or Ask to Sit on Bike!
+    let bestMaleDist = 4.8;
+    for (let i = 0; i < walkers.length; i++) {
+      const w = walkers[i];
+      if (w.gender !== 'male' || w.declineCooldown > 0) continue;
+      if (w.friendState !== 'roam' && w.friendState !== 'follow') continue;
+      const d = Math.hypot(w.npc.group.position.x - pPos.x, w.npc.group.position.z - pPos.z);
+      if (d < bestMaleDist) {
+        bestMaleDist = d;
+        nearestMaleNpc = w;
+      }
+    }
+
+    if (nearestMaleNpc && (!nearestVehicle || bestMaleDist < bestVehDist + 0.6)) {
+      if (!nearestMaleNpc.isFriend) {
+        ctxMode = 'make_friend';
+        ctxActionBtn.textContent = `🤝 MAKE FRIEND (${nearestMaleNpc.name.toUpperCase()})`;
+        ctxActionBtn.classList.remove('hidden');
+      } else if (nearestBikeForFriend) {
+        ctxMode = 'ask_bike';
+        ctxActionBtn.textContent = `🏍️ ASK ${nearestMaleNpc.name.toUpperCase()} TO SIT ON BIKE`;
+        ctxActionBtn.classList.remove('hidden');
+      } else if (nearestVehicle) {
+        ctxMode = 'vehicle';
+        ctxActionBtn.textContent = nearestVehicle.category === 'bike' ? '🏍️ RIDE' : '🚗 DRIVE';
+        ctxActionBtn.classList.remove('hidden');
+      } else {
+        ctxActionBtn.classList.add('hidden');
+      }
+    } else if (nearestVehicle) {
+      ctxMode = 'vehicle';
+      ctxActionBtn.textContent = nearestVehicle.category === 'bike' ? '🏍️ RIDE' : '🚗 DRIVE';
+      ctxActionBtn.classList.remove('hidden');
+    } else {
+      let bestVendDist = 4.6;
+      const ints = world.getInteractablesNear(pPos.x, pPos.z);
+      for (let i = 0; i < ints.length; i++) {
+        const item = ints[i];
+        const d = Math.hypot(item.x - pPos.x, item.z - pPos.z);
+        if (d < bestVendDist) {
+          bestVendDist = d;
+          nearestVendor = item;
+        }
+      }
+      if (nearestVendor) {
+        ctxMode = 'vendor';
+        ctxActionBtn.textContent = '💬 TALK';
+        ctxActionBtn.classList.remove('hidden');
+      } else {
+        ctxActionBtn.classList.add('hidden');
+      }
+    }
+  }
+
+  // 4. FOLLOW SHADOW LIGHT WITH PLAYER (relative to terrain elevation!)
+  const sunDir = TIME_PRESETS[timeIndex].sunDir;
+  sunLight.position.set(pPos.x + sunDir[0], pPos.y + sunDir[1], pPos.z + sunDir[2]);
+  sunLight.target.position.set(pPos.x, pPos.y, pPos.z);
+  sunDisc.position.set(pPos.x + sunDir[0] * 3.8, pPos.y + sunDir[1] * 3.8, pPos.z + sunDir[2] * 3.8);
+
+  // 5. UPDATE SMOOTH CAMERA (Cinematic Cutscene Camera during Petrol Refueling!)
+  if (petrolCutscene.active) {
+    camera.position.lerp(petrolCutscene.camPos, Math.min(1, dt * 6.5));
+    camera.lookAt(petrolCutscene.camLook);
+  } else {
+  const lookTarget = new THREE.Vector3(pPos.x, pPos.y + (playerState.currentVehicle ? 1.65 : 1.48), pPos.z);
+
+  if (playerState.currentVehicle && camPointerId === null && playerState.camMode === 0) {
+    const behindYaw = playerState.currentVehicle.group.rotation.y + Math.PI;
+    let diff = behindYaw - playerState.camYaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    playerState.camYaw += diff * Math.min(1, dt * 3.0);
+  }
+
+  let dist = playerState.camDist;
+  let yaw = playerState.camYaw;
+  let pitch = playerState.camPitch;
+
+  if (playerState.currentVehicle) {
+    dist = Math.max(dist, playerState.currentVehicle.category === 'truck' ? 11.5 : 7.8);
+  } else if (world && world.safehouse && world.safehouse.getFloorInfo(pPos.x, pPos.z, pPos.y) && playerState.camMode === 0) {
+    // Keep camera comfortably inside the 2BHK Safehouse rooms, hall & stairwell!
+    dist = Math.min(dist, 3.35);
+    pitch = THREE.MathUtils.clamp(pitch, 0.05, 0.28);
+  }
+  if (playerState.camMode === 1) {
+    dist = 3.1;
+    pitch = 0.14;
+  } else if (playerState.camMode === 2) {
+    dist = 2.9;
+    yaw = playerState.yaw;
+    pitch = 0.1;
+  } else if (playerState.camMode === 3) {
+    dist = 22.0;
+    pitch = 0.55;
+  } else if (playerState.camMode === 4) {
+    // High Aerial Island Panorama View — showcases the full organic 12.4 km 3D island, river & coastline!
+    dist = 3400;
+    pitch = 0.92;
+    yaw = 0.15;
+  }
+
+  const camTarget = playerState.camMode === 4 ? new THREE.Vector3(0, 10, 0) : lookTarget;
+  const desiredCamPos = new THREE.Vector3(
+    camTarget.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+    camTarget.y + Math.sin(pitch) * dist,
+    camTarget.z + Math.cos(yaw) * Math.cos(pitch) * dist
+  );
+  // Keep camera above local ground surface so it never clips inside hills!
+  if (playerState.camMode !== 4) {
+    const camGroundY = getGroundHeight(desiredCamPos.x, desiredCamPos.z);
+    desiredCamPos.y = Math.max(camGroundY + 1.15, desiredCamPos.y);
+  }
+
+  camera.position.lerp(desiredCamPos, Math.min(1, dt * (playerState.camMode === 4 ? 4 : 10)));
+  camera.lookAt(camTarget);
+  }
+
+  // 5.5 RENDER-MASTER STREAMING & 3D FRUSTUM/VIEW-RANGE CULLING
+  world.updateRenderMaster(pPos, camera, vehicles, walkers, dt);
+
+  // 6. UPDATE MENU STATS & FULL MAP WHEN OPEN
+  uiTick += dt;
+  if (uiTick > 0.12) {
+    uiTick = 0;
+    const district = getDistrictAt(pPos.x, pPos.z);
+    menuDistrictEl.textContent = district.name;
+    const rm = world.renderMasterState;
+    menuRmEl.textContent = `👁️ ${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
+    if (mapOpen) mapRenderer.drawFullMap(pPos, vehicles, rm.viewRange);
+  }
+
+  renderer.render(scene, camera);
+}
+
+initGame();

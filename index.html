@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>BHARAT STREETS 3D</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Minimal Loading Overlay -->
+  <div id="loading-screen">
+    <div class="loading-card">
+      <div class="tricolor-bar">
+        <span class="saffron"></span>
+        <span class="white"></span>
+        <span class="green"></span>
+      </div>
+      <h1>BHARAT STREETS 3D</h1>
+      <div class="progress-track">
+        <div id="loading-progress" class="progress-fill"></div>
+      </div>
+      <div id="loading-status">Loading...</div>
+    </div>
+  </div>
+
+  <!-- TOP-LEFT: Clean Menu Icon Button ONLY -->
+  <button id="menu-btn" class="hud-hidden" aria-label="Menu">
+    <span></span><span></span><span></span>
+  </button>
+
+  <!-- Subtle Vendor Speech Bubble (only appears briefly when talking to a shop/thela vendor) -->
+  <div id="vendor-speech" class="hidden">
+    <div class="vendor-name" id="vendor-name"></div>
+    <div class="vendor-quote" id="vendor-quote"></div>
+  </div>
+
+  <!-- Context Action Tap Button (Enter Vehicle / Talk to Vendor) -->
+  <button id="ctx-action-btn" class="hidden"></button>
+
+  <!-- ==================== ON-FOOT MOBILE CONTROLS ==================== -->
+  <div id="onfoot-controls" class="hud-hidden">
+    <!-- Bottom-Left: Virtual Analog Joystick -->
+    <div id="joystick-zone">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Bottom-Right: Jump, Shoot, Run Action Buttons -->
+    <div id="onfoot-right">
+      <button class="act-btn act-run" id="btn-run">RUN</button>
+      <button class="act-btn act-jump" id="btn-jump">JUMP</button>
+      <button class="act-btn act-shoot" id="btn-shoot">SHOOT</button>
+    </div>
+  </div>
+
+  <!-- ==================== VEHICLE MOBILE CONTROLS ==================== -->
+  <div id="vehicle-controls" class="hidden">
+    <!-- Compact Floating Vehicle Action Icons (Exit, Kick-Start, Lights, Indicators, Horn) -->
+    <div id="veh-top-strip">
+      <div class="veh-mini-row">
+        <button class="mini-icon-btn" id="btn-ind-left" title="Left Indicator">◀</button>
+        <button class="mini-icon-btn" id="btn-ind-hazard" title="Hazard Lights">⚠</button>
+        <button class="mini-icon-btn" id="btn-ind-right" title="Right Indicator">▶</button>
+        <button class="mini-icon-btn on" id="btn-lights" title="Headlights">💡</button>
+        <button class="mini-icon-btn" id="btn-horn" title="Horn">📯</button>
+        <button class="mini-icon-btn choke-btn hidden" id="btn-choke" title="Shift + C: Choke Start (Reserve)">CHOKE</button>
+        <button class="mini-icon-btn kick-btn hidden" id="btn-kick" title="Hold with Clutch to Kick-Start">KICK</button>
+        <button class="mini-icon-btn exit-btn" id="btn-exit-veh" title="Exit Vehicle">EXIT</button>
+      </div>
+      <div class="veh-mini-readout">
+        <span id="veh-speed-mini">0</span><small>KM/H</small>
+        <span class="mini-sep">•</span>
+        <span id="veh-gear-mini">N</span>
+        <span class="mini-eng-dot" id="veh-eng-dot"></span>
+      </div>
+    </div>
+
+    <!-- Bottom-Left: Left Turn, Right Turn, and Clutch Lever beside them -->
+    <div id="veh-left-cluster">
+      <button class="steer-btn" id="btn-steer-left">◀</button>
+      <button class="steer-btn" id="btn-steer-right">▶</button>
+      <button class="clutch-lever" id="btn-clutch">
+        <span class="clutch-rail"><i class="clutch-handle"></i></span>
+        <span class="clutch-txt">CLUTCH</span>
+      </button>
+    </div>
+
+    <!-- Bottom-Right: Gearbox (H-Gate for Cars OR +/- Lever for Bike) BESIDE Brake on its LEFT + Brake & Accelerator on RIGHT -->
+    <div id="veh-right-cluster">
+      <!-- CAR / TRUCK / AUTO: H-Format Gearbox -->
+      <div id="car-h-shifter" class="h-shifter hidden">
+        <div class="h-tracks" aria-hidden="true">
+          <div class="h-bar-h"></div>
+          <div class="h-bar-v h-v1"></div>
+          <div class="h-bar-v h-v2"></div>
+          <div class="h-bar-v h-v3"></div>
+        </div>
+        <div class="h-grid">
+          <button class="h-slot" data-gear="1">1</button>
+          <button class="h-slot" data-gear="3">3</button>
+          <button class="h-slot" data-gear="5">5</button>
+          <button class="h-slot h-neutral" data-gear="0">N</button>
+          <button class="h-slot" data-gear="2">2</button>
+          <button class="h-slot" data-gear="4">4</button>
+          <button class="h-slot h-rev" data-gear="-1">R</button>
+        </div>
+        <div id="h-knob" class="h-knob">N</div>
+      </div>
+
+      <!-- BIKE: Gear Stick Lever with Left [-] Down button & Right [+] Up button -->
+      <div id="bike-gear-lever" class="bike-shifter hidden">
+        <button class="bike-gear-btn bike-gear-down" id="btn-bike-down" aria-label="Gear Down">−</button>
+        <div class="bike-lever-center">
+          <div class="bike-stick" id="bike-stick"></div>
+          <div class="bike-gear-readout" id="bike-gear-readout">N</div>
+        </div>
+        <button class="bike-gear-btn bike-gear-up" id="btn-bike-up" aria-label="Gear Up">+</button>
+      </div>
+
+      <!-- Brake & Accelerator Pedals on the Far Right -->
+      <div class="pedal-pair">
+        <button class="pedal-btn pedal-brake" id="btn-brake">
+          <span>BRAKE</span>
+        </button>
+        <button class="pedal-btn pedal-accel" id="btn-accel">
+          <span>GAS</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SLIDE-OVER MENU DRAWER ==================== -->
+  <div id="menu-overlay" class="hidden">
+    <div class="menu-drawer">
+      <div class="menu-head">
+        <h2>BHARAT STREETS 3D</h2>
+        <button id="menu-close-btn">✕</button>
+      </div>
+      <div class="menu-meta">
+        <div id="menu-district">AZADPUR SABZI BAZAR</div>
+        <div class="menu-stats">
+          <span id="menu-time">☀️ Afternoon</span>
+          <span id="menu-rm">👁️ 300m</span>
+          <span id="menu-fps">60 FPS</span>
+        </div>
+      </div>
+      <div class="menu-section">
+        <button class="menu-item" id="m-respawn-home">🏠 Respawn at Home (Hall)</button>
+        <button class="menu-item" id="m-open-map">🗺️ Open 12 km Map</button>
+        <button class="menu-item" id="m-cam">📷 Switch Camera</button>
+        <button class="menu-item" id="m-time">🌅 Cycle Time of Day</button>
+        <button class="menu-item" id="m-range">👁️ View Range</button>
+      </div>
+      <div class="menu-section">
+        <div class="menu-label">ISLAND DISTRICTS</div>
+        <div class="menu-grid">
+          <button class="menu-chip" id="m-tp-corp">🏢 Corporate</button>
+          <button class="menu-chip" id="m-tp-shops">🏪 Retail Shops</button>
+          <button class="menu-chip" id="m-tp-bazar">🥬 Sabzi Mandi</button>
+          <button class="menu-chip" id="m-tp-hills">⛰️ Hills</button>
+          <button class="menu-chip" id="m-tp-port">⚓ Port Area</button>
+          <button class="menu-chip" id="m-tp-res">🏘️ Residency</button>
+          <button class="menu-chip" id="m-tp-air">✈️ Airport</button>
+          <button class="menu-chip" id="m-tp-beach">🏖️ Beach</button>
+          <button class="menu-chip" id="m-tp-pump">⛽ Petrol Pump</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PETROL PUMP LITRE SELECTOR MODAL (1 - 12 LTR) ==================== -->
+  <div id="petrol-modal" class="hidden">
+    <div class="petrol-card">
+      <div class="petrol-head">
+        <div>
+          <h2>⛽ BHAARAT PETROLEUM</h2>
+          <div class="petrol-sub" id="petrol-station-sub">Select Petrol Quantity • ₹104 / Ltr</div>
+        </div>
+        <button id="close-petrol-btn" aria-label="Cancel">✕</button>
+      </div>
+      <div class="petrol-tank-row">
+        <span>Bike Tank</span>
+        <div class="petrol-tank-bar"><div id="petrol-tank-fill"></div></div>
+        <span id="petrol-tank-text">4.5 / 12 L</span>
+      </div>
+      <div class="petrol-grid" id="petrol-litre-grid"></div>
+    </div>
+  </div>
+
+  <!-- Live Minimal Cutscene Meter Pill (Visible ONLY during Petrol Filling Cutscene) -->
+  <div id="petrol-cutscene-hud" class="hidden">
+    <span class="pc-badge" id="pc-stage">ZERO RESET</span>
+    <span class="pc-litres" id="pc-litres">0.00 / 5.00 L</span>
+    <span class="pc-rupees" id="pc-rupees">₹0</span>
+  </div>
+
+  <!-- ==================== 12 KM FULL MAP MODAL ==================== -->
+  <div id="fullmap-modal" class="hidden">
+    <div class="fullmap-card">
+      <div class="fullmap-header">
+        <h2>BHAARAT STREETS — 12.4 KM ISLAND</h2>
+        <button id="close-map-btn">✕</button>
+      </div>
+      <canvas id="fullmap-canvas" width="680" height="680"></canvas>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
