@@ -957,6 +957,11 @@ document.getElementById('m-open-map').addEventListener('click', () => toggleFull
 document.getElementById('m-cam').addEventListener('click', () => { cycleCamera(); toggleMenu(false); });
 document.getElementById('m-time').addEventListener('click', () => applyTimePreset(timeIndex + 1));
 document.getElementById('m-range').addEventListener('click', () => applyViewRangePreset(viewRangeIdx + 1));
+document.getElementById('m-fullscreen').addEventListener('click', () => {
+  if (isInFullscreen()) exitBrowserFullscreen();
+  else requestBrowserFullscreen();
+  toggleMenu(false);
+});
 document.getElementById('m-tp-corp').addEventListener('click', () => teleportTo(220, -850));
 document.getElementById('m-tp-shops').addEventListener('click', () => teleportTo(1220, 760));
 document.getElementById('m-tp-bazar').addEventListener('click', () => teleportTo(-2150, 232));
@@ -973,11 +978,129 @@ document.getElementById('fullmap-canvas').addEventListener('click', (e) => {
   teleportTo(pt.x, pt.z);
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+// --- MOBILE ROTATE-TO-FULLSCREEN & VIEWPORT RESIZE HANDLER ---
+let pendingLandscapeFullscreen = false;
+let autoEnteredFullscreen = false;
+let wasMobileLandscape = false;
+let resizeSettleTimer = null;
+
+function isMobileTouchDevice() {
+  return (
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+    navigator.maxTouchPoints > 0 ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+  );
+}
+
+function isLandscapeOrientation() {
+  if (screen.orientation && typeof screen.orientation.type === 'string') {
+    return screen.orientation.type.startsWith('landscape');
+  }
+  return window.innerWidth > window.innerHeight;
+}
+
+function isInFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+}
+
+function requestBrowserFullscreen() {
+  const el = document.documentElement;
+  if (isInFullscreen()) return Promise.resolve(true);
+  try {
+    const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    if (!req) return Promise.resolve(false);
+    const res = el.requestFullscreen
+      ? el.requestFullscreen({ navigationUI: 'hide' }).catch(() => el.requestFullscreen())
+      : req.call(el);
+    if (res && typeof res.then === 'function') {
+      return res.then(() => true).catch(() => false);
+    }
+    return Promise.resolve(true);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+function exitBrowserFullscreen() {
+  if (!isInFullscreen()) return;
+  try {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+    if (exit) {
+      const res = exit.call(document);
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function syncRendererViewport() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
+}
+
+function handleMobileRotationFullscreen() {
+  syncRendererViewport();
+  clearTimeout(resizeSettleTimer);
+  resizeSettleTimer = setTimeout(syncRendererViewport, 150);
+
+  if (!isMobileTouchDevice()) return;
+  const nowLandscape = isLandscapeOrientation();
+
+  if (nowLandscape && !isInFullscreen()) {
+    // Try fullscreen immediately on rotate; if mobile browser requires a touch gesture, arm first-touch auto-fullscreen!
+    pendingLandscapeFullscreen = true;
+    requestBrowserFullscreen().then((ok) => {
+      if (ok) {
+        pendingLandscapeFullscreen = false;
+        autoEnteredFullscreen = true;
+      }
+    });
+  } else if (!nowLandscape && wasMobileLandscape) {
+    pendingLandscapeFullscreen = false;
+    if (autoEnteredFullscreen && isInFullscreen()) {
+      autoEnteredFullscreen = false;
+      exitBrowserFullscreen();
+    }
+  }
+  wasMobileLandscape = nowLandscape;
+}
+
+// First-touch fallback when mobile Chrome/Safari requires a user gesture after rotating to landscape!
+function consumePendingFullscreenGesture() {
+  if (!pendingLandscapeFullscreen || !isMobileTouchDevice() || !isLandscapeOrientation()) return;
+  if (isInFullscreen()) {
+    pendingLandscapeFullscreen = false;
+    return;
+  }
+  requestBrowserFullscreen().then((ok) => {
+    if (ok) {
+      pendingLandscapeFullscreen = false;
+      autoEnteredFullscreen = true;
+    }
+  });
+}
+
+window.addEventListener('pointerdown', consumePendingFullscreenGesture, { capture: true, passive: true });
+window.addEventListener('touchend', consumePendingFullscreenGesture, { capture: true, passive: true });
+window.addEventListener('resize', handleMobileRotationFullscreen);
+window.addEventListener('orientationchange', handleMobileRotationFullscreen);
+if (screen.orientation && screen.orientation.addEventListener) {
+  screen.orientation.addEventListener('change', handleMobileRotationFullscreen);
+}
+document.addEventListener('fullscreenchange', () => {
+  syncRendererViewport();
+  if (!isInFullscreen()) autoEnteredFullscreen = false;
 });
+document.addEventListener('webkitfullscreenchange', () => {
+  syncRendererViewport();
+  if (!isInFullscreen()) autoEnteredFullscreen = false;
+});
+// Arm immediately if mobile user already opens the page rotated in landscape!
+handleMobileRotationFullscreen();
 
 function showVendorSpeech(name, quote, duration = 3.5) {
   vendorNameEl.textContent = name;
