@@ -487,11 +487,72 @@ export function createPlayerAvatar() {
   rightLeg.hip.rotation.order = 'ZYX';
 
   let animPhase = 0;
+  let gaitPhase = 0;
+  let moveBlend = 0;
+  let runBlend = 0;
+  let landingDip = 0;
+  let wasAirborne = false;
+
+  // Periodic smoothstep keyframe sampler for authentic 6-phase human gait (Heel-Strike -> Load -> Mid-Stance -> Toe-Off -> Mid-Swing -> Terminal-Swing)
+  const WALK_KEYS = [
+    // [t, hipX, kneeX, shoeX]
+    [0.00, -0.44, 0.10, -0.22], // Heel strike
+    [0.16, -0.24, 0.25,  0.03], // Weight acceptance / foot flat
+    [0.34,  0.08, 0.10,  0.02], // Mid-stance
+    [0.50,  0.40, 0.28,  0.42], // Toe-off push
+    [0.72, -0.14, 0.88, -0.05], // Mid-swing clearance
+    [0.88, -0.48, 0.22, -0.20]  // Terminal swing prep
+  ];
+  const RUN_KEYS = [
+    // [t, hipX, kneeX, shoeX]
+    [0.00, -0.82, 0.26, -0.10], // Forefoot/midfoot strike
+    [0.14, -0.40, 0.52,  0.08], // Absorption crouch
+    [0.30,  0.14, 0.26,  0.14], // Drive through
+    [0.46,  0.74, 0.44,  0.54], // Explosive toe-off
+    [0.68, -0.08, 1.62,  0.18], // High rear heel-kick recovery
+    [0.86, -0.96, 0.42, -0.16]  // High-knee forward drive
+  ];
+
+  function sampleCyclicKeys(keys, phaseRad) {
+    const TWO_PI = Math.PI * 2;
+    const u = (((phaseRad % TWO_PI) + TWO_PI) % TWO_PI) / TWO_PI;
+    const n = keys.length;
+    let i0 = n - 1;
+    for (let i = 0; i < n; i++) {
+      if (u >= keys[i][0]) i0 = i;
+    }
+    const i1 = (i0 + 1) % n;
+    const k0 = keys[i0];
+    const k1 = keys[i1];
+    const t0 = k0[0];
+    const t1 = i1 === 0 ? 1.0 : k1[0];
+    const raw = (u - t0) / Math.max(0.0001, t1 - t0);
+    // Smoothstep C1 blend between biomechanical phases (zero stiff robotic reversals!)
+    const s = raw * raw * (3 - 2 * raw);
+    return {
+      hipX: k0[1] + (k1[1] - k0[1]) * s,
+      kneeX: k0[2] + (k1[2] - k0[2]) * s,
+      shoeX: k0[3] + (k1[3] - k0[3]) * s
+    };
+  }
+
+  function evalLegGait(phaseRad, rBlend) {
+    const w = sampleCyclicKeys(WALK_KEYS, phaseRad);
+    if (rBlend <= 0.001) return w;
+    const r = sampleCyclicKeys(RUN_KEYS, phaseRad);
+    if (rBlend >= 0.999) return r;
+    return {
+      hipX: THREE.MathUtils.lerp(w.hipX, r.hipX, rBlend),
+      kneeX: THREE.MathUtils.lerp(w.kneeX, r.kneeX, rBlend),
+      shoeX: THREE.MathUtils.lerp(w.shoeX, r.shoeX, rBlend)
+    };
+  }
 
   function animate(dt, {
     speed = 0,
     sprinting = false,
     airborne = false,
+    turnRate = 0,
     driving = false,
     vehicleType = 'car',
     // Bike realistic leg/kick/gear/lever animation parameters
@@ -516,6 +577,12 @@ export function createPlayerAvatar() {
     steerAngle = 0, // + left turn, - right turn (works even when stopped!)
     brakeDive = 0 // real-time suspension brake dive pitch (radians)
   } = {}) {
+    // Reset pelvis sway/twist cleanly whenever non-locomotion states take over!
+    if (carEnterProgress > 0 || dismountProgress > 0 || driving || doorOpen || stairClimb) {
+      body.position.x = THREE.MathUtils.lerp(body.position.x, 0, Math.min(1, dt * 16));
+      body.rotation.set(0, 0, 0);
+    }
+
     if (carEnterProgress > 0) {
       // --- REALISTIC 6-PHASE CAR DRIVER-SIDE ENTRY ANIMATION ---
       // Facing +Z: rightLeg (+X) = player's LEFT leg, leftLeg (-X) = player's RIGHT leg,
@@ -1497,64 +1564,172 @@ export function createPlayerAvatar() {
       return;
     }
 
+    // Reset leg yaw & hip spread smoothly during on-foot locomotion
+    const smoothLoc = Math.min(1, dt * 14);
+    leftLeg.hip.rotation.z = THREE.MathUtils.lerp(leftLeg.hip.rotation.z, -0.02, smoothLoc);
+    rightLeg.hip.rotation.z = THREE.MathUtils.lerp(rightLeg.hip.rotation.z, 0.02, smoothLoc);
+
+    // Detect landing moment from jump -> trigger smooth knee/hip impact cushion!
+    if (wasAirborne && !airborne) {
+      landingDip = 1.0;
+    }
+    wasAirborne = airborne;
+    if (landingDip > 0) {
+      landingDip = Math.max(0, landingDip - dt * 4.8);
+    }
+    const landCurve = Math.sin(landingDip * Math.PI);
+
     if (airborne) {
-      torsoGroup.rotation.x = 0.12;
-      leftLeg.hip.rotation.x = -0.45;
-      leftLeg.knee.rotation.x = 0.65;
-      rightLeg.hip.rotation.x = 0.3;
-      rightLeg.knee.rotation.x = 0.4;
-      leftArm.shoulder.rotation.set(-0.6, 0, -0.35);
-      rightArm.shoulder.rotation.set(-0.6, 0, 0.35);
-      leftArm.elbow.rotation.x = -0.5;
-      rightArm.elbow.rotation.x = -0.5;
+      const airSmooth = Math.min(1, dt * 10);
+      body.position.x = THREE.MathUtils.lerp(body.position.x, 0, airSmooth);
+      body.rotation.y = THREE.MathUtils.lerp(body.rotation.y, 0, airSmooth);
+      body.rotation.z = THREE.MathUtils.lerp(body.rotation.z, 0, airSmooth);
+      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, 0.14, airSmooth);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, 0, airSmooth);
+      torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, 0, airSmooth);
+      leftLeg.hip.rotation.x = THREE.MathUtils.lerp(leftLeg.hip.rotation.x, -0.52, airSmooth);
+      leftLeg.knee.rotation.x = THREE.MathUtils.lerp(leftLeg.knee.rotation.x, 0.78, airSmooth);
+      leftLeg.shoe.rotation.x = THREE.MathUtils.lerp(leftLeg.shoe.rotation.x, 0.22, airSmooth);
+      rightLeg.hip.rotation.x = THREE.MathUtils.lerp(rightLeg.hip.rotation.x, 0.26, airSmooth);
+      rightLeg.knee.rotation.x = THREE.MathUtils.lerp(rightLeg.knee.rotation.x, 0.45, airSmooth);
+      rightLeg.shoe.rotation.x = THREE.MathUtils.lerp(rightLeg.shoe.rotation.x, 0.28, airSmooth);
+      leftArm.shoulder.rotation.set(
+        THREE.MathUtils.lerp(leftArm.shoulder.rotation.x, -0.68, airSmooth),
+        0,
+        THREE.MathUtils.lerp(leftArm.shoulder.rotation.z, -0.34, airSmooth)
+      );
+      rightArm.shoulder.rotation.set(
+        THREE.MathUtils.lerp(rightArm.shoulder.rotation.x, -0.52, airSmooth),
+        0,
+        THREE.MathUtils.lerp(rightArm.shoulder.rotation.z, 0.34, airSmooth)
+      );
+      leftArm.elbow.rotation.x = THREE.MathUtils.lerp(leftArm.elbow.rotation.x, -0.62, airSmooth);
+      rightArm.elbow.rotation.x = THREE.MathUtils.lerp(rightArm.elbow.rotation.x, -0.55, airSmooth);
       return;
     }
 
-    if (speed > 0.25) {
-      const rate = sprinting ? 13.5 : 8.8;
-      animPhase += dt * rate;
-      const swing = sprinting ? 0.82 : 0.52;
-      const s = Math.sin(animPhase);
-      const c = Math.cos(animPhase);
+    // --- REALISTIC BIOMECHANICAL IDLE <-> WALK <-> RUN LOCOMOTION ENGINE ---
+    const isMoving = speed > 0.15;
+    const targetMoveBlend = isMoving ? THREE.MathUtils.clamp(speed / 2.2, 0.28, 1.0) : 0;
+    const targetRunBlend = (isMoving && sprinting) ? THREE.MathUtils.clamp((speed - 3.2) / 5.4, 0, 1) : 0;
 
-      body.position.y = 0.92 + Math.abs(c) * (sprinting ? 0.055 : 0.028);
-      torsoGroup.rotation.x = sprinting ? 0.2 : 0.07;
-      torsoGroup.rotation.y = s * 0.08;
-      headGroup.rotation.y = -s * 0.05;
+    moveBlend = THREE.MathUtils.lerp(moveBlend, targetMoveBlend, Math.min(1, dt * (isMoving ? 10 : 9)));
+    runBlend = THREE.MathUtils.lerp(runBlend, targetRunBlend, Math.min(1, dt * 7.5));
 
-      leftLeg.hip.rotation.x = s * swing;
-      rightLeg.hip.rotation.x = -s * swing;
-      leftLeg.knee.rotation.x = Math.max(0, -c * (sprinting ? 1.05 : 0.68));
-      rightLeg.knee.rotation.x = Math.max(0, c * (sprinting ? 1.05 : 0.68));
-
-      leftArm.shoulder.rotation.set(-s * swing * 0.85, 0, -0.06);
-      rightArm.shoulder.rotation.set(s * swing * 0.85, 0, 0.06);
-      leftArm.elbow.rotation.x = sprinting ? -1.15 : -0.38 - Math.max(0, s * 0.3);
-      rightArm.elbow.rotation.x = sprinting ? -1.15 : -0.38 - Math.max(0, -s * 0.3);
-    } else {
-      // Relaxed breathing idle
-      animPhase += dt * 2.1;
-      const breath = Math.sin(animPhase);
-      body.position.y = 0.92 + breath * 0.008;
-      torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, 0, dt * 8);
-      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, 0, dt * 8);
-      headGroup.rotation.y = Math.sin(animPhase * 0.45) * 0.08;
-
-      leftLeg.hip.rotation.x = THREE.MathUtils.lerp(leftLeg.hip.rotation.x, 0, dt * 8);
-      rightLeg.hip.rotation.x = THREE.MathUtils.lerp(rightLeg.hip.rotation.x, 0, dt * 8);
-      leftLeg.knee.rotation.x = THREE.MathUtils.lerp(leftLeg.knee.rotation.x, 0, dt * 8);
-      rightLeg.knee.rotation.x = THREE.MathUtils.lerp(rightLeg.knee.rotation.x, 0, dt * 8);
-
-      leftArm.shoulder.rotation.set(0, 0, -0.08 - breath * 0.015);
-      rightArm.shoulder.rotation.set(0, 0, 0.08 + breath * 0.015);
-      leftArm.elbow.rotation.x = -0.14;
-      rightArm.elbow.rotation.x = -0.14;
+    // Calibrated stride cadence: calm natural walking pace (~1.35 cycles/sec) and smooth athletic running pace (~2.85 cycles/sec, matching prior walk cadence!)
+    if (moveBlend > 0.02) {
+      const strideMeters = THREE.MathUtils.lerp(3.40, 3.45, runBlend);
+      const cyclesPerSec = Math.max(0.45, speed / strideMeters);
+      gaitPhase = (gaitPhase + dt * cyclesPerSec * Math.PI * 2) % (Math.PI * 2);
     }
+
+    // Idle breathing phase
+    animPhase += dt * 2.05;
+    const breath = Math.sin(animPhase);
+
+    // Evaluate both legs 180 degrees out of phase (rightLeg = anatomical LEFT +X, leftLeg = anatomical RIGHT -X)
+    const legR = evalLegGait(gaitPhase, runBlend);           // Anatomical right leg (leftLeg mesh, -X)
+    const legL = evalLegGait(gaitPhase + Math.PI, runBlend); // Anatomical left leg (rightLeg mesh, +X)
+
+    // Stride-locked secondary motion harmonics
+    const s1 = Math.sin(gaitPhase);
+    const c1 = Math.cos(gaitPhase);
+    const c2 = Math.cos(gaitPhase * 2 - 0.55); // Double-frequency vertical bounce: dips on loading, rises on push-off!
+
+    // Pelvis height, lateral weight shift over planted foot, pelvic roll & hip counter-twist!
+    const bounceAmp = THREE.MathUtils.lerp(0.026, 0.068, runBlend);
+    const baseHeight = THREE.MathUtils.lerp(0.92, 0.875, runBlend) - landCurve * 0.085;
+    const targetBodyY = THREE.MathUtils.lerp(0.92 + breath * 0.007 - landCurve * 0.085, baseHeight + c2 * bounceAmp, moveBlend);
+    const targetBodyX = Math.sin(gaitPhase - 0.45) * THREE.MathUtils.lerp(0.026, 0.016, runBlend) * moveBlend;
+    const targetPelvisYaw = -c1 * THREE.MathUtils.lerp(0.11, 0.18, runBlend) * moveBlend;
+    const targetPelvisRoll = s1 * THREE.MathUtils.lerp(0.042, 0.062, runBlend) * moveBlend;
+
+    // Torso athletic lean, shoulder counter-twist against pelvis, and subtle corner banking!
+    const turnBank = THREE.MathUtils.clamp(turnRate, -1, 1) * THREE.MathUtils.lerp(0.04, 0.14, runBlend) * moveBlend;
+    const targetTorsoX = (THREE.MathUtils.lerp(0.055, 0.25, runBlend) + c2 * THREE.MathUtils.lerp(0.018, 0.042, runBlend)) * moveBlend + landCurve * 0.12;
+    const targetTorsoY = c1 * THREE.MathUtils.lerp(0.19, 0.34, runBlend) * moveBlend; // Counter-rotates opposite to pelvis!
+    const targetTorsoZ = -targetPelvisRoll * 0.65 - turnBank;
+
+    // Stabilized head gaze (stays level looking forward while body leans & twists underneath!)
+    const idleHeadYaw = Math.sin(animPhase * 0.45) * 0.075;
+    const targetHeadY = THREE.MathUtils.lerp(idleHeadYaw, -targetTorsoY * 0.68 - targetPelvisYaw * 0.55 + THREE.MathUtils.clamp(turnRate, -1, 1) * 0.18, moveBlend);
+    const targetHeadX = THREE.MathUtils.lerp(0, -targetTorsoX * 0.62, moveBlend);
+
+    // Phase-lagged opposite arm swing with natural elbow flexion & fist/finger posture!
+    const armLag = gaitPhase - 0.16;
+    const armRDrive = Math.cos(armLag);       // Swings forward when LEFT leg (+X) strikes forward!
+    const armLDrive = Math.cos(armLag + Math.PI); // Swings forward when RIGHT leg (-X) strikes forward!
+    const armAmp = THREE.MathUtils.lerp(0.42, 0.96, runBlend);
+    const armBaseFwd = THREE.MathUtils.lerp(0.04, 0.16, runBlend);
+
+    const idleShZ = 0.08 + breath * 0.014;
+    const walkShZ = THREE.MathUtils.lerp(0.065, 0.11, runBlend);
+
+    const rArmShX = (-armRDrive * armAmp - armBaseFwd) * moveBlend;
+    const lArmShX = (-armLDrive * armAmp - armBaseFwd) * moveBlend;
+    // Slight inward cross-body arm sweep when pumping forward during run
+    const rArmShY = Math.max(0, armRDrive) * THREE.MathUtils.lerp(0.06, 0.24, runBlend) * moveBlend;
+    const lArmShY = -Math.max(0, armLDrive) * THREE.MathUtils.lerp(0.06, 0.24, runBlend) * moveBlend;
+
+    // Elbows bend naturally on forward swing (relaxed ~-0.16..-0.52 walk; athletic ~-1.22..-1.56 sprint!)
+    const walkElR = -0.18 - Math.max(0, armRDrive) * 0.36;
+    const walkElL = -0.18 - Math.max(0, armLDrive) * 0.36;
+    const runElR = -1.24 - Math.max(0, armRDrive) * 0.34;
+    const runElL = -1.24 - Math.max(0, armLDrive) * 0.34;
+    const targetElR = THREE.MathUtils.lerp(-0.14, THREE.MathUtils.lerp(walkElR, runElR, runBlend), moveBlend);
+    const targetElL = THREE.MathUtils.lerp(-0.14, THREE.MathUtils.lerp(walkElL, runElL, runBlend), moveBlend);
+
+    // Hands & fingers curl loosely during brisk walk and form athletic running fists when sprinting!
+    const targetFingerCurl = THREE.MathUtils.lerp(0.25, THREE.MathUtils.lerp(0.42, 1.02, runBlend), moveBlend);
+
+    // Apply everything smoothly with zero pop or jitter!
+    const blendRate = Math.min(1, dt * 16);
+    body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, blendRate);
+    body.position.x = THREE.MathUtils.lerp(body.position.x, targetBodyX, blendRate);
+    body.rotation.y = THREE.MathUtils.lerp(body.rotation.y, targetPelvisYaw, blendRate);
+    body.rotation.z = THREE.MathUtils.lerp(body.rotation.z, targetPelvisRoll, blendRate);
+
+    torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, targetTorsoX, blendRate);
+    torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, targetTorsoY, blendRate);
+    torsoGroup.rotation.z = THREE.MathUtils.lerp(torsoGroup.rotation.z, targetTorsoZ, blendRate);
+
+    headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, targetHeadX, blendRate);
+    headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, targetHeadY, blendRate);
+    headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, -targetTorsoZ * 0.5, blendRate);
+
+    // Legs & articulated ankle/shoe roll (blended smoothly with idle stance & jump landing crouch!)
+    const landKnee = landCurve * 0.48;
+    const landHip = -landCurve * 0.26;
+    leftLeg.hip.rotation.x = THREE.MathUtils.lerp(leftLeg.hip.rotation.x, legR.hipX * moveBlend + landHip, blendRate);
+    leftLeg.knee.rotation.x = THREE.MathUtils.lerp(leftLeg.knee.rotation.x, legR.kneeX * moveBlend + landKnee, blendRate);
+    leftLeg.shoe.rotation.x = THREE.MathUtils.lerp(leftLeg.shoe.rotation.x, legR.shoeX * moveBlend - landKnee * 0.35, blendRate);
+
+    rightLeg.hip.rotation.x = THREE.MathUtils.lerp(rightLeg.hip.rotation.x, legL.hipX * moveBlend + landHip, blendRate);
+    rightLeg.knee.rotation.x = THREE.MathUtils.lerp(rightLeg.knee.rotation.x, legL.kneeX * moveBlend + landKnee, blendRate);
+    rightLeg.shoe.rotation.x = THREE.MathUtils.lerp(rightLeg.shoe.rotation.x, legL.shoeX * moveBlend - landKnee * 0.35, blendRate);
+
+    // Arms & hands (leftArm = anatomical RIGHT -X, rightArm = anatomical LEFT +X)
+    leftArm.shoulder.rotation.set(
+      THREE.MathUtils.lerp(leftArm.shoulder.rotation.x, rArmShX, blendRate),
+      THREE.MathUtils.lerp(leftArm.shoulder.rotation.y, rArmShY, blendRate),
+      THREE.MathUtils.lerp(leftArm.shoulder.rotation.z, -THREE.MathUtils.lerp(idleShZ, walkShZ, moveBlend), blendRate)
+    );
+    leftArm.elbow.rotation.x = THREE.MathUtils.lerp(leftArm.elbow.rotation.x, targetElR, blendRate);
+    leftArm.hand.rotation.x = THREE.MathUtils.lerp(leftArm.hand.rotation.x, 0, blendRate);
+    leftArm.fingers.rotation.x = THREE.MathUtils.lerp(leftArm.fingers.rotation.x, targetFingerCurl, blendRate);
+
+    rightArm.shoulder.rotation.set(
+      THREE.MathUtils.lerp(rightArm.shoulder.rotation.x, lArmShX, blendRate),
+      THREE.MathUtils.lerp(rightArm.shoulder.rotation.y, lArmShY, blendRate),
+      THREE.MathUtils.lerp(rightArm.shoulder.rotation.z, THREE.MathUtils.lerp(idleShZ, walkShZ, moveBlend), blendRate)
+    );
+    rightArm.elbow.rotation.x = THREE.MathUtils.lerp(rightArm.elbow.rotation.x, targetElL, blendRate);
+    rightArm.hand.rotation.x = THREE.MathUtils.lerp(rightArm.hand.rotation.x, 0, blendRate);
+    rightArm.fingers.rotation.x = THREE.MathUtils.lerp(rightArm.fingers.rotation.x, targetFingerCurl, blendRate);
 
     // Shoot arm aim + crisp recoil overlay (works standing, walking, or running!)
     if (shootProgress > 0) {
       const recoil = Math.sin(shootProgress * Math.PI) * 0.24;
-      // Note: leftArm is anatomical RIGHT arm (-X side when facing +Z)
       leftArm.shoulder.rotation.set(-1.52 - recoil, 0.08, -0.06);
       leftArm.elbow.rotation.x = -0.08 - recoil * 0.5;
     }

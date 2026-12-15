@@ -13,19 +13,20 @@
 <body>
   <div id="game-container"></div>
 
-  <!-- Minimal Loading Overlay -->
+  <!-- Full-Screen Bhaarat Streets Artwork Loading Screen (0% -> 100% in ~2.5s) -->
   <div id="loading-screen">
-    <div class="loading-card">
-      <div class="tricolor-bar">
-        <span class="saffron"></span>
-        <span class="white"></span>
-        <span class="green"></span>
+    <img src="/loading-screen.jpg" alt="Bhaarat Streets 3D" class="loading-bg-img" />
+    <div class="loading-bottom-bar">
+      <img src="/loading-screen.jpg" alt="Bhaarat Streets Preview" class="loading-thumb" />
+      <div class="loading-bar-wrap">
+        <div class="loading-meta-row">
+          <div id="loading-status">Loading... Please wait</div>
+          <div id="loading-pct">0%</div>
+        </div>
+        <div class="progress-track">
+          <div id="loading-progress" class="progress-fill"></div>
+        </div>
       </div>
-      <h1>BHARAT STREETS 3D</h1>
-      <div class="progress-track">
-        <div id="loading-progress" class="progress-fill"></div>
-      </div>
-      <div id="loading-status">Loading...</div>
     </div>
   </div>
 

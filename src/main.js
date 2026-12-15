@@ -19,6 +19,7 @@ const container = document.getElementById('game-container');
 const loadingScreen = document.getElementById('loading-screen');
 const loadingProgress = document.getElementById('loading-progress');
 const loadingStatus = document.getElementById('loading-status');
+const loadingPct = document.getElementById('loading-pct');
 
 // Minimal Menu & Drawer
 const menuBtn = document.getElementById('menu-btn');
@@ -90,8 +91,10 @@ const bikeStick = document.getElementById('bike-stick');
 const bikeGearReadout = document.getElementById('bike-gear-readout');
 
 function setProgress(pct, msg) {
-  loadingProgress.style.width = `${pct}%`;
-  loadingStatus.textContent = msg;
+  const clamped = Math.max(0, Math.min(100, pct));
+  loadingProgress.style.width = `${clamped.toFixed(1)}%`;
+  if (loadingPct) loadingPct.textContent = `${Math.round(clamped)}%`;
+  if (msg) loadingStatus.textContent = msg;
 }
 
 // --- SCENE, RENDERER & CAMERA (Realistic PBR + SRGB + ACESFilmic + Soft Shadows) ---
@@ -347,14 +350,30 @@ let viewRangeIdx = 1;
 let world, player, vehicles, walkers, mapRenderer;
 
 async function initGame() {
-  setProgress(22, 'Building 12.4 km 3D Island & Ocean...');
-  await new Promise((r) => setTimeout(r, 30));
+  const MIN_LOAD_MS = 2500; // Smooth 0% -> 100% progress over ~2.5 seconds (2-3s target)
+  const loadStartMs = performance.now();
+  let curPct = 0;
+  setProgress(0, 'Loading... Please wait');
 
+  const glideProgressTo = (targetPct, durationMs, msg) => new Promise((resolve) => {
+    const fromPct = curPct;
+    const t0 = performance.now();
+    if (msg) loadingStatus.textContent = msg;
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / Math.max(16, durationMs));
+      const ease = 1 - Math.pow(1 - t, 2);
+      curPct = fromPct + (targetPct - fromPct) * ease;
+      setProgress(curPct);
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+
+  await glideProgressTo(18, 320, 'Loading... Building 12.4 km 3D Island & Colony...');
   world = buildIndianCityWorld(scene);
 
-  setProgress(54, 'Loading Player...');
-  await new Promise((r) => setTimeout(r, 30));
-
+  await glideProgressTo(48, 360, 'Loading... Preparing Player & Safehouse...');
   player = createPlayerAvatar();
   // Spawn player directly inside the Main Hall of the 2BHK Residency Safehouse!
   const shSpawn = world.safehouse.hallSpawnPos;
@@ -364,23 +383,26 @@ async function initGame() {
   playerState.yaw = Math.PI;
   playerState.camYaw = 0;
   playerState.camPitch = 0.22;
+  playerState.lastSafePos.copy(shSpawn);
+  playerState.lastSafeFloor = 0;
+  playerState.hasSafePos = true;
   scene.add(player.group);
 
-  setProgress(76, 'Loading Vehicles...');
-  await new Promise((r) => setTimeout(r, 30));
-
+  await glideProgressTo(72, 360, 'Loading... Spawning Indian Vehicles...');
   // Spawns 1 personal Car & 1 personal Bike ONCE inside the Attached Garage (never respawned if lost!)
   vehicles = spawnAllVehicles(scene, world.trafficRoutes, world.safehouse);
 
-  setProgress(90, 'Loading NPCs & Island Map...');
-  await new Promise((r) => setTimeout(r, 30));
-
+  await glideProgressTo(88, 320, 'Loading... Populating Streets & Island Map...');
   walkers = spawnPedestrians(scene);
   mapRenderer = createMapRenderer({ mapRoadPolylines: world.mapRoadPolylines });
 
   applyTimePreset(0);
   applyGraphicsQuality(2); // High quality default (auto-disables bloom/vignette if FPS drops!)
 
+  // Smoothly finish 88% -> 100% so total loading screen duration lands right in the 2-3 second sweet spot!
+  const elapsed = performance.now() - loadStartMs;
+  const remaining = Math.max(380, MIN_LOAD_MS - elapsed);
+  await glideProgressTo(100, remaining, 'Loading... Ready!');
   setProgress(100, 'Ready!');
   await new Promise((r) => setTimeout(r, 180));
 
@@ -3379,6 +3401,7 @@ function gameLoop(now) {
   } else {
     // ON-FOOT MOVEMENT (Virtual Joystick + Keyboard WASD!)
     const prevPlayerZ = player.group.position.z;
+    const prevPlayerYaw = playerState.yaw;
     const inFwd = Math.abs(touchState.joyY) > 0.08 ? touchState.joyY : kbFwd;
     const inSide = Math.abs(touchState.joyX) > 0.08 ? touchState.joyX : kbSide;
     const mag = Math.min(1, Math.hypot(inFwd, inSide));
@@ -3417,7 +3440,7 @@ function gameLoop(now) {
       playerState.speed = moveSpeed;
 
       if (playerState.onGround) {
-        playerState.stepTimer += dt * (onStairsNow ? 2.2 : (sprint ? 2.6 : 1.7));
+        playerState.stepTimer += dt * (onStairsNow ? 2.0 : (sprint ? 2.15 : 1.15));
         if (playerState.stepTimer > 0.65) {
           playerState.stepTimer = 0;
           soundEngine.playFootstep();
@@ -3498,10 +3521,16 @@ function gameLoop(now) {
         }
       : null;
 
+    let yawDelta = playerState.yaw - prevPlayerYaw;
+    while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+    while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    const turnRateNorm = THREE.MathUtils.clamp((yawDelta / Math.max(0.008, dt)) / 5.5, -1, 1);
+
     player.animate(dt, {
       speed: playerState.speed,
       sprinting: sprint && mag > 0.4 && !stairAnimData,
       airborne: !playerState.onGround,
+      turnRate: turnRateNorm,
       driving: false,
       stairClimb: stairAnimData,
       shootProgress: playerState.shootTimer > 0 ? (1 - playerState.shootTimer / SHOOT_ANIM_DUR) : 0
