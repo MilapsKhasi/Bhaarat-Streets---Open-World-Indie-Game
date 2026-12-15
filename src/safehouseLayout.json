@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "description": "Data-driven 2BHK Indian Safehouse interior layout. Edit room origins, furniture positions, rotations, and types freely without changing JS code.",
+  "floors": {
+    "groundY": 0.08,
+    "firstY": 3.68,
+    "roofY": 7.28
+  },
+  "rooms": [
+    {
+      "id": "hall",
+      "name": "Living Hall",
+      "floor": 0,
+      "origin": [0, 0.08, 0],
+      "bounds": { "minX": -6.85, "maxX": 1.88, "minZ": -0.08, "maxZ": 5.85 }
+    },
+    {
+      "id": "kitchen",
+      "name": "Kitchen",
+      "floor": 0,
+      "origin": [-4.2, 0.08, -3.1],
+      "bounds": { "minX": -2.65, "maxX": 2.53, "minZ": -2.75, "maxZ": 2.78 }
+    },
+    {
+      "id": "bedroom_1",
+      "name": "Ground Bedroom",
+      "floor": 0,
+      "origin": [4.5, 0.08, -2.5],
+      "bounds": { "minX": -2.38, "maxX": 2.35, "minZ": -3.35, "maxZ": 3.38 }
+    },
+    {
+      "id": "bathroom_1",
+      "name": "Bathroom",
+      "floor": 0,
+      "origin": [4.5, 0.08, 4.5],
+      "bounds": { "minX": -2.38, "maxX": 2.35, "minZ": -1.38, "maxZ": 1.35 }
+    },
+    {
+      "id": "upper_lounge",
+      "name": "Upper Lounge",
+      "floor": 1,
+      "origin": [-3.2, 3.68, 2.8],
+      "bounds": { "minX": -3.65, "maxX": 5.08, "minZ": -3.25, "maxZ": 3.05 }
+    },
+    {
+      "id": "bedroom_2",
+      "name": "Master Bedroom",
+      "floor": 1,
+      "origin": [4.5, 3.68, -2.0],
+      "bounds": { "minX": -2.38, "maxX": 2.35, "minZ": -3.85, "maxZ": 3.88 }
+    },
+    {
+      "id": "front_balcony",
+      "name": "Front Balcony",
+      "floor": 1,
+      "origin": [-3.5, 3.68, 7.3],
+      "bounds": { "minX": -3.3, "maxX": 3.3, "minZ": -1.3, "maxZ": 1.3 }
+    },
+    {
+      "id": "side_terrace",
+      "name": "Side Terrace Balcony",
+      "floor": 1,
+      "origin": [10.8, 3.68, 0.1],
+      "bounds": { "minX": -3.8, "maxX": 3.8, "minZ": -4.7, "maxZ": 4.7 }
+    }
+  ],
+  "furniture": [
+    { "id": "hall_sofa", "room": "hall", "type": "sofa", "pos": [-5.1, 0, 4.95], "rotY": 3.1416, "mount": "floor", "collide": true },
+    { "id": "hall_table", "room": "hall", "type": "center_table", "pos": [-5.1, 0, 3.15], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "hall_tv", "room": "hall", "type": "tv_unit", "pos": [-5.1, 0, 0.28], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "hall_dining", "room": "hall", "type": "dining_table", "pos": [0.35, 0, 4.30], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "hall_chair_1", "room": "hall", "type": "chair", "pos": [-0.04, 0, 3.44], "rotY": 0, "mount": "floor", "collide": false },
+    { "id": "hall_chair_2", "room": "hall", "type": "chair", "pos": [0.74, 0, 3.44], "rotY": 0, "mount": "floor", "collide": false },
+    { "id": "hall_chair_3", "room": "hall", "type": "chair", "pos": [-0.04, 0, 5.16], "rotY": 3.1416, "mount": "floor", "collide": false },
+    { "id": "hall_chair_4", "room": "hall", "type": "chair", "pos": [0.74, 0, 5.16], "rotY": 3.1416, "mount": "floor", "collide": false },
+    { "id": "hall_curtain", "room": "hall", "type": "curtain", "pos": [-5.1, 1.72, 5.78], "rotY": 3.1416, "mount": "wall", "collide": false },
+    { "id": "hall_photo", "room": "hall", "type": "photo_frame", "pos": [-6.80, 1.80, 2.80], "rotY": 1.5708, "mount": "wall", "collide": false },
+    { "id": "hall_fan", "room": "hall", "type": "ceiling_fan", "pos": [-3.1, 3.56, 2.80], "rotY": 0, "mount": "ceiling", "collide": false },
+    { "id": "hall_light", "room": "hall", "type": "tube_light", "pos": [-6.78, 2.95, 2.80], "rotY": 1.5708, "mount": "wall", "collide": false },
+
+    { "id": "kitchen_counter", "room": "kitchen", "type": "kitchen_counter", "pos": [-0.75, 0, -2.35], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "kitchen_stove", "room": "kitchen", "type": "gas_stove", "pos": [-1.25, 0.88, -2.33], "rotY": 0, "mount": "surface", "collide": false },
+    { "id": "kitchen_sink", "room": "kitchen", "type": "sink", "pos": [0.15, 0.88, -2.33], "rotY": 0, "mount": "surface", "collide": false },
+    { "id": "kitchen_fridge", "room": "kitchen", "type": "fridge", "pos": [1.85, 0, -2.28], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "kitchen_cabinet", "room": "kitchen", "type": "wall_cabinet", "pos": [-0.75, 1.88, -2.55], "rotY": 0, "mount": "wall", "collide": false },
+    { "id": "kitchen_light", "room": "kitchen", "type": "tube_light", "pos": [-0.25, 2.95, -2.68], "rotY": 0, "mount": "wall", "collide": false },
+
+    { "id": "bed1_bed", "room": "bedroom_1", "type": "bed", "pos": [0.85, 0, -2.18], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "bed1_side", "room": "bedroom_1", "type": "side_table", "pos": [-0.68, 0, -2.92], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "bed1_almari", "room": "bedroom_1", "type": "almari", "pos": [1.95, 0, 1.75], "rotY": -1.5708, "mount": "floor", "collide": true },
+    { "id": "bed1_mirror", "room": "bedroom_1", "type": "mirror", "pos": [0.0, 1.55, 3.30], "rotY": 3.1416, "mount": "wall", "collide": false },
+    { "id": "bed1_photo", "room": "bedroom_1", "type": "photo_frame", "pos": [0.85, 1.82, -3.30], "rotY": 0, "mount": "wall", "collide": false },
+    { "id": "bed1_fan", "room": "bedroom_1", "type": "ceiling_fan", "pos": [0.0, 3.56, -0.20], "rotY": 0, "mount": "ceiling", "collide": false },
+
+    { "id": "bath1_commode", "room": "bathroom_1", "type": "commode", "pos": [1.55, 0, -0.92], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "bath1_basin", "room": "bathroom_1", "type": "washbasin", "pos": [-0.35, 0, -1.04], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "bath1_mirror", "room": "bathroom_1", "type": "mirror", "pos": [-0.35, 1.52, -1.32], "rotY": 0, "mount": "wall", "collide": false },
+    { "id": "bath1_light", "room": "bathroom_1", "type": "tube_light", "pos": [-0.35, 2.38, -1.32], "rotY": 0, "mount": "wall", "collide": false },
+
+    { "id": "up_sofa", "room": "upper_lounge", "type": "sofa", "pos": [-3.05, 0, 0.25], "rotY": 1.5708, "mount": "floor", "collide": true },
+    { "id": "up_table", "room": "upper_lounge", "type": "center_table", "pos": [-1.35, 0, 0.25], "rotY": 1.5708, "mount": "floor", "collide": true },
+    { "id": "up_curtain", "room": "upper_lounge", "type": "curtain", "pos": [-1.6, 1.72, 2.98], "rotY": 3.1416, "mount": "wall", "collide": false },
+    { "id": "up_photo", "room": "upper_lounge", "type": "photo_frame", "pos": [-3.58, 1.80, 0.25], "rotY": 1.5708, "mount": "wall", "collide": false },
+    { "id": "up_fan", "room": "upper_lounge", "type": "ceiling_fan", "pos": [-0.6, 3.56, 0.40], "rotY": 0, "mount": "ceiling", "collide": false },
+
+    { "id": "bed2_bed", "room": "bedroom_2", "type": "bed", "pos": [0.85, 0, -2.55], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "bed2_desk", "room": "bedroom_2", "type": "study_desk", "pos": [-0.20, 0, 3.35], "rotY": 3.1416, "mount": "floor", "collide": true },
+    { "id": "bed2_chair", "room": "bedroom_2", "type": "chair", "pos": [-0.20, 0, 2.40], "rotY": 0, "mount": "floor", "collide": false },
+    { "id": "bed2_almari", "room": "bedroom_2", "type": "almari", "pos": [1.95, 0, 1.25], "rotY": -1.5708, "mount": "floor", "collide": true },
+    { "id": "bed2_photo", "room": "bedroom_2", "type": "photo_frame", "pos": [0.85, 1.82, -3.78], "rotY": 0, "mount": "wall", "collide": false },
+    { "id": "bed2_fan", "room": "bedroom_2", "type": "ceiling_fan", "pos": [0.0, 3.56, -0.40], "rotY": 0, "mount": "ceiling", "collide": false },
+
+    { "id": "fbalc_table", "room": "front_balcony", "type": "balcony_table", "pos": [-1.50, 0, 0.10], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "fbalc_chair_1", "room": "front_balcony", "type": "chair", "pos": [-2.38, 0, 0.10], "rotY": 1.5708, "mount": "floor", "collide": false },
+    { "id": "fbalc_chair_2", "room": "front_balcony", "type": "chair", "pos": [-0.62, 0, 0.10], "rotY": -1.5708, "mount": "floor", "collide": false },
+    { "id": "fbalc_plant_1", "room": "front_balcony", "type": "potted_plant", "pos": [-2.85, 0, 0.85], "rotY": 0, "mount": "floor", "collide": false },
+    { "id": "fbalc_plant_2", "room": "front_balcony", "type": "potted_plant", "pos": [2.75, 0, 0.85], "rotY": 0, "mount": "floor", "collide": false },
+
+    { "id": "terrace_table", "room": "side_terrace", "type": "balcony_table", "pos": [0.40, 0, -1.60], "rotY": 0, "mount": "floor", "collide": true },
+    { "id": "terrace_chair_1", "room": "side_terrace", "type": "chair", "pos": [-0.55, 0, -1.60], "rotY": 1.5708, "mount": "floor", "collide": false },
+    { "id": "terrace_chair_2", "room": "side_terrace", "type": "chair", "pos": [1.35, 0, -1.60], "rotY": -1.5708, "mount": "floor", "collide": false },
+    { "id": "terrace_plant_1", "room": "side_terrace", "type": "potted_plant", "pos": [3.05, 0, -3.95], "rotY": 0, "mount": "floor", "collide": false },
+    { "id": "terrace_plant_2", "room": "side_terrace", "type": "potted_plant", "pos": [3.05, 0, 3.95], "rotY": 0, "mount": "floor", "collide": false }
+  ]
+}

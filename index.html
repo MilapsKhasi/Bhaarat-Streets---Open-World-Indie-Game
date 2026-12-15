@@ -96,16 +96,19 @@
       </div>
     </div>
 
-    <!-- Bottom-Left: Large Steering (◀ ▶) + Solid Yellow Clutch -->
+    <!-- Bottom-Left: Analog Horizontal Steering Joystick (min 110px base) + Solid Yellow Clutch -->
     <div id="veh-left-cluster">
-      <button class="steer-btn" id="btn-steer-left" aria-label="Turn Left">
-        <span class="btn-ico">◀</span>
-        <span class="btn-lbl">LEFT</span>
-      </button>
-      <button class="steer-btn" id="btn-steer-right" aria-label="Turn Right">
-        <span class="btn-ico">▶</span>
-        <span class="btn-lbl">RIGHT</span>
-      </button>
+      <div id="steer-joy-base" class="steer-joystick" role="slider" aria-label="Steering Joystick" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+        <div class="steer-joy-track">
+          <span class="steer-tick steer-tick-l">◀</span>
+          <span class="steer-center-mark"></span>
+          <span class="steer-tick steer-tick-r">▶</span>
+        </div>
+        <div id="steer-joy-knob" class="steer-joy-knob">
+          <span class="steer-knob-ico">⇄</span>
+        </div>
+        <span class="steer-joy-lbl">STEER</span>
+      </div>
       <button class="clutch-lever" id="btn-clutch" aria-label="Clutch">
         <span class="clutch-rail"><i class="clutch-handle"></i></span>
         <span class="clutch-txt">CLUTCH</span>
@@ -186,6 +189,7 @@
         <button class="menu-item" id="m-time">🌅 Cycle Time of Day</button>
         <button class="menu-item" id="m-range">👁️ View Range</button>
         <button class="menu-item" id="m-quality">⚙️ Graphics Quality: High</button>
+        <button class="menu-item" id="m-debug-bbox">📦 Debug Part Boxes: OFF (B)</button>
         <button class="menu-item" id="m-fullscreen">⛶ Toggle Fullscreen</button>
       </div>
       <div class="menu-section">

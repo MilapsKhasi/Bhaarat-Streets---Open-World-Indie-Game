@@ -224,6 +224,14 @@ export const ROAD_DEFINITIONS = [
     points: [[3320, -4550], [3440, -3650], [3340, -2780], [3220, -1920], [3380, -1280]]
   },
   {
+    name: 'Residency Colony Street',
+    width: 11,
+    closed: false,
+    traffic: false,
+    lamps: true,
+    points: [[3305, -2520], [3410, -2520], [3515, -2520], [3620, -2520], [3720, -2520]]
+  },
+  {
     name: 'Sabzi Mandi Inner Market Road',
     width: 13,
     closed: false,

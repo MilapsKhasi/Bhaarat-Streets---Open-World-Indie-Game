@@ -769,3 +769,247 @@ export function getSoftGlowTexture(r = 255, g = 245, b = 215) {
   textureCache.set(key, tex);
   return tex;
 }
+
+// 19. Lightweight Baked Vehicle Dashboard & Meter Cluster Texture (256x128 — zero extra geometry!)
+export function getDashboardTexture() {
+  if (textureCache.has('veh_dash_color')) return textureCache.get('veh_dash_color');
+  const { canvas, ctx } = makeCanvas(256, 128);
+
+  // Dark textured matte-plastic dashboard face
+  ctx.fillStyle = '#181c22';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Top & bottom subtle plastic molding lines
+  ctx.fillStyle = '#242a33';
+  ctx.fillRect(0, 0, 256, 10);
+  ctx.fillRect(0, 118, 256, 10);
+
+  // Left-side Meter Cluster Binnacle (RHD Driver Side!)
+  ctx.fillStyle = '#090c10';
+  ctx.fillRect(10, 18, 114, 90);
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(10, 18, 114, 90);
+
+  // Helper to draw crisp analog gauge dial (Speedo & Tachometer)
+  const drawDial = (cx, cy, r, accent, label) => {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Tick marks around dial
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * 0.78 + (i / 10) * Math.PI * 1.44;
+      const rIn = i % 2 === 0 ? r - 7 : r - 4;
+      ctx.strokeStyle = i >= 8 ? '#ef4444' : '#e2e8f0';
+      ctx.lineWidth = i % 2 === 0 ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
+      ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+      ctx.stroke();
+    }
+    // Center hub cap
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, cx, cy + 16);
+  };
+
+  drawDial(40, 62, 24, '#ef4444', 'KM/H');
+  drawDial(94, 62, 24, '#f59e0b', 'RPM');
+
+  // Center Console: Twin AC Vents + Car Stereo / Infotainment Screen + Knobs
+  ctx.fillStyle = '#0f1318';
+  ctx.fillRect(134, 22, 54, 26);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.5;
+  for (let y = 26; y <= 44; y += 5) {
+    ctx.beginPath();
+    ctx.moveTo(137, y);
+    ctx.lineTo(185, y);
+    ctx.stroke();
+  }
+
+  // Mini glowing car audio display
+  ctx.fillStyle = '#0c233c';
+  ctx.fillRect(136, 56, 50, 24);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 8px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('FM 98.3', 161, 71);
+
+  // 3 Climate control dials
+  [142, 161, 180].forEach((kx) => {
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(kx, 96, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+
+  // Passenger-side glovebox + vent
+  ctx.fillStyle = '#0f1318';
+  ctx.fillRect(202, 24, 42, 22);
+  ctx.strokeStyle = '#2d3542';
+  ctx.strokeRect(198, 58, 48, 46);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(214, 64, 16, 5);
+
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 2 });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set('veh_dash_color', tex);
+  return tex;
+}
+
+// 20. Lightweight Baked Dashboard Bump/Normal Relief Map (256x128 — creates 3D vent/bezel depth without polygons!)
+export function getDashboardBumpTexture() {
+  if (textureCache.has('veh_dash_bump')) return textureCache.get('veh_dash_bump');
+  const { canvas, ctx } = makeCanvas(256, 128);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Recessed gauge cluster & raised chrome rings
+  ctx.fillStyle = '#3a3a3a';
+  ctx.fillRect(10, 18, 114, 90);
+  ctx.strokeStyle = '#f0f0f0';
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(40, 62, 24, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(94, 62, 24, 0, Math.PI * 2); ctx.stroke();
+
+  // Recessed AC vents & raised knobs
+  ctx.fillStyle = '#303030';
+  ctx.fillRect(134, 22, 54, 26);
+  ctx.fillRect(202, 24, 42, 22);
+  ctx.fillStyle = '#dcdcdc';
+  for (let y = 26; y <= 44; y += 5) ctx.fillRect(137, y, 48, 2);
+  [142, 161, 180].forEach((kx) => {
+    ctx.beginPath();
+    ctx.arc(kx, 96, 7, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.strokeStyle = '#404040';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(198, 58, 48, 46);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  textureCache.set('veh_dash_bump', tex);
+  return tex;
+}
+
+// 21. Weathered Indian Residential Plaster Wall Texture (subtle color patches, rain streaks & bottom dust!)
+export function getWeatheredPlasterTexture(baseHex = '#f1dec9', accentHex = '#d8bfa4', variant = 0) {
+  const key = `weathered_plaster_${baseHex}_${accentHex}_${variant}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const { canvas, ctx } = makeCanvas(256, 256);
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  let s = (variant + 1) * 1337 + baseHex.charCodeAt(1) * 31;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+
+  // Subtle sun-faded & re-plastered tonal patches
+  for (let i = 0; i < 24; i++) {
+    const px = rnd() * 256;
+    const py = rnd() * 220;
+    const rx = 18 + rnd() * 48;
+    const ry = 14 + rnd() * 34;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(92,68,46,0.055)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle vertical monsoon water streaks near top cornice & sills
+  for (let i = 0; i < 18; i++) {
+    const sx = rnd() * 256;
+    const sy = rnd() * 140;
+    const sw = 2 + rnd() * 6;
+    const sh = 24 + rnd() * 75;
+    const grad = ctx.createLinearGradient(0, sy, 0, sy + sh);
+    grad.addColorStop(0, 'rgba(72,58,44,0.12)');
+    grad.addColorStop(1, 'rgba(72,58,44,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx, sy, sw, sh);
+  }
+
+  // Fine sand-plaster speckles
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(40,32,24,0.08)';
+    ctx.fillRect(rnd() * 256, rnd() * 256, 2, 2);
+  }
+
+  // Bottom dust & monsoon splash gradient near ground plinth
+  const dustGrad = ctx.createLinearGradient(0, 188, 0, 256);
+  dustGrad.addColorStop(0, 'rgba(96,76,54,0)');
+  dustGrad.addColorStop(0.55, 'rgba(96,76,54,0.14)');
+  dustGrad.addColorStop(1, 'rgba(72,56,38,0.32)');
+  ctx.fillStyle = dustGrad;
+  ctx.fillRect(0, 188, 256, 68);
+
+  ctx.fillStyle = accentHex;
+  ctx.globalAlpha = 0.22;
+  ctx.fillRect(0, 236, 256, 20);
+  ctx.globalAlpha = 1.0;
+
+  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 1, anisotropy: 4 });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 22. Subtle Fabric & Hoodie Cloth-Fold Bump Map (gives character clothing realistic crease depth!)
+export function getClothFoldBumpTexture() {
+  if (textureCache.has('cloth_fold_bump')) return textureCache.get('cloth_fold_bump');
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 16; i++) {
+    const y0 = (i / 16) * 256;
+    const grad = ctx.createLinearGradient(0, y0, 0, y0 + 22);
+    grad.addColorStop(0, 'rgba(205,205,205,0.22)');
+    grad.addColorStop(0.5, 'rgba(60,60,60,0.24)');
+    grad.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, y0);
+    ctx.quadraticCurveTo(128, y0 + (i % 2 === 0 ? 16 : -14), 256, y0 + 4);
+    ctx.lineTo(256, y0 + 24);
+    ctx.quadraticCurveTo(128, y0 + (i % 2 === 0 ? 34 : 6), 0, y0 + 20);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  for (let y = 0; y < 256; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+    ctx.fillRect(0, y, 256, 1);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.needsUpdate = true;
+  textureCache.set('cloth_fold_bump', tex);
+  return tex;
+}

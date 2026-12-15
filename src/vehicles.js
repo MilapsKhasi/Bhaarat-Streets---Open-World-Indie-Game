@@ -4,27 +4,29 @@ import {
   getTruckSideTexture,
   getLicensePlateTexture,
   getHeadlightPoolTexture,
-  getSoftGlowTexture,
-  getTireTreadTexture
+  getSoftGlowTexture
 } from './textures.js';
 import { createHumanNPC } from './characters.js';
 import { WORLD_HALF } from './cityData.js';
 import { getGroundHeight } from './islandTerrain.js';
+import {
+  VEH_MATS,
+  makeClearcoatPaint,
+  buildDetailedWheel,
+  buildBikeDetailedKit,
+  buildCarExteriorDetails,
+  buildTruckExteriorDetails,
+  buildAutoExteriorDetails,
+  buildMinimalInterior,
+  buildLowDetailProxy
+} from './vehicleDetails.js';
 
-const tireTreadTex = getTireTreadTexture();
-const tireMat = new THREE.MeshStandardMaterial({ color: 0x16171a, bumpMap: tireTreadTex, bumpScale: 0.042, roughness: 0.90, metalness: 0.04 });
-const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.35 });
-const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.09, metalness: 0.96, envMapIntensity: 1.5 });
-const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.36, metalness: 0.72, envMapIntensity: 1.15 });
-const glassMat = new THREE.MeshStandardMaterial({
-  color: 0x172536,
-  transparent: true,
-  opacity: 0.54,
-  roughness: 0.05,
-  metalness: 0.68,
-  envMapIntensity: 1.45
-});
-const seatMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85 });
+const tireMat = VEH_MATS.tire;
+const rimMat = VEH_MATS.rim;
+const chromeMat = VEH_MATS.chrome;
+const darkMetalMat = VEH_MATS.darkMetal;
+const glassMat = VEH_MATS.glass;
+const seatMat = VEH_MATS.seatLeather;
 const indicatorMat = new THREE.MeshStandardMaterial({
   color: 0xf59e0b,
   emissive: 0xd97706,
@@ -274,31 +276,12 @@ const PLATE_CODES = [
   'WB 02 CA 1947', 'PB 10 TR 8055'
 ];
 
-function paintMat(color, roughness = 0.28, metalness = 0.35) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+function paintMat(color, roughness = 0.24, metalness = 0.32) {
+  return makeClearcoatPaint(color, roughness, metalness);
 }
 
-function makeWheel(radius = 0.36, width = 0.24, hubColor = null) {
-  const wg = new THREE.Group();
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 18), tireMat);
-  tire.rotation.z = Math.PI / 2;
-  tire.castShadow = true;
-  wg.add(tire);
-
-  const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.6, radius * 0.6, width + 0.02, 14),
-    hubColor ? paintMat(hubColor, 0.35, 0.5) : rimMat
-  );
-  hub.rotation.z = Math.PI / 2;
-  wg.add(hub);
-
-  // Spokes / lug cross so rotation is visibly crisp!
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(width + 0.03, radius * 1.1, radius * 0.18), darkMetalMat);
-  wg.add(bar);
-  const bar2 = new THREE.Mesh(new THREE.BoxGeometry(width + 0.03, radius * 0.18, radius * 1.1), darkMetalMat);
-  wg.add(bar2);
-
-  return wg;
+function makeWheel(radius = 0.36, width = 0.24, hubColor = null, isBike = false, withBrakeDisc = false, brakeSide = 1) {
+  return buildDetailedWheel({ radius, width, isBike, hubColor, withBrakeDisc, brakeSide });
 }
 
 function makePlate(code, commercial = false, w = 0.56, h = 0.14) {
@@ -459,11 +442,7 @@ function buildIndianCar(variant, colorHex, plateCode, withNpcDriver) {
   driverRearGlass.position.set(-wid * 0.5 + 0.10, cabBaseY + cabH * 0.5, doorBackZ - driverRearWinLen * 0.5 - 0.04);
   bodyGroup.add(driverRearGlass);
 
-  // Interior dashboard, cushioned driver seat & rotatable 3D steering wheel (aligned directly to seated player hands!)
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.26, 0.28, 0.40), darkMetalMat);
-  dash.position.set(0, cabBaseY + 0.12, cabZ + cabLen * 0.34);
-  bodyGroup.add(dash);
-
+  // Minimal-GPU Detailed Interior with Separate LOD (baked dashboard, needles, gear lever, seats, mirror!)
   const driverX = -0.34;
   const seatZ = cabZ - 0.18;
   const steerColumn = new THREE.Group();
@@ -486,11 +465,29 @@ function buildIndianCar(variant, colorHex, plateCode, withNpcDriver) {
 
   const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.36, 0.14, 0.48), seatMat);
   seatCushion.position.set(0, chassisY - bodyH * 0.5 + 0.22, seatZ + 0.06);
+  seatCushion.castShadow = false;
+  seatCushion.receiveShadow = false;
   bodyGroup.add(seatCushion);
 
   const seatBack = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.36, 0.52, 0.14), seatMat);
   seatBack.position.set(0, cabBaseY + 0.14, seatZ - 0.18);
+  seatBack.castShadow = false;
+  seatBack.receiveShadow = false;
   bodyGroup.add(seatBack);
+
+  const interior = buildMinimalInterior(bodyGroup, {
+    category: 'car',
+    wid,
+    cabBaseY,
+    cabH,
+    cabZ,
+    cabLen,
+    driverX,
+    seatZ,
+    dashZ: cabZ + cabLen * 0.34,
+    dashY: cabBaseY + 0.12,
+    steerWheel
+  });
 
   // Front Grille, Bumpers, Headlights, Side Mirrors
   const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.08, 0.22, 0.2), isTaxi ? chromeMat : darkMetalMat);
@@ -575,13 +572,16 @@ function buildIndianCar(variant, colorHex, plateCode, withNpcDriver) {
 
   // 4 Grounded Wheels (Front 2 wrapped in steerable knuckle pivots so tires turn left/right even when stopped!)
   const wheelZ = len * 0.31;
+  // Merged procedural exterior details: flared wheel arches, panel gaps, wipers, slatted grille, door handles & reverse lights!
+  buildCarExteriorDetails(bodyGroup, { len, wid, chassisY, bodyH, cabLen, cabH, cabZ, cabBaseY, wheelR, wheelZ, isSuv });
+
   [
     [-wid * 0.5 - 0.02, wheelY, wheelZ, true],
     [wid * 0.5 + 0.02, wheelY, wheelZ, true],
     [-wid * 0.5 - 0.02, wheelY, -wheelZ, false],
     [wid * 0.5 + 0.02, wheelY, -wheelZ, false]
   ].forEach(([wx, wy, wz, isFront]) => {
-    const w = makeWheel(wheelR, isSuv ? 0.28 : 0.22);
+    const w = makeWheel(wheelR, isSuv ? 0.28 : 0.22, null, false, isFront, wx > 0 ? -1 : 1);
     if (isFront) {
       const pivot = new THREE.Group();
       pivot.position.set(wx, wy, wz);
@@ -607,10 +607,13 @@ function buildIndianCar(variant, colorHex, plateCode, withNpcDriver) {
     group: g,
     bodyGroup,
     wheels,
+    wheelRadius: wheelR,
     frontWheelPivots,
     steerWheel,
     driverDoorPivot,
     carDoorSpec: { wid, doorHingeZ, doorLen, cabBaseY, seatZ, driverX },
+    interior,
+    lodSpec: { len, wid },
     lights,
     npcDriver,
     seatPos: new THREE.Vector3(driverX, cabBaseY - 0.76, seatZ),
@@ -683,7 +686,8 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
   bodyGroup.add(hl);
 
   addHeadlightCorona(bodyGroup, lights, 0, 0.86, 1.40);
-  addHeadlightRoadPool(bodyGroup, lights, 1.34);
+  // Road light pool stays flat on g (unsprung) so it never tilts into ground during brake dive!
+  addHeadlightRoadPool(g, lights, 1.34);
 
   // Rear Red Taillights + Soft Brake Glow Halos on Auto-Rickshaw
   [-0.48, 0.48].forEach((tx) => {
@@ -698,20 +702,23 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
   addIndicatorPair(bodyGroup, lights, { x: 0.48, y: 0.86, z: 1.28, w: 0.13, h: 0.09, d: 0.08, glowScale: 0.72 });
   addIndicatorPair(bodyGroup, lights, { x: 0.58, y: 0.56, z: -1.24, w: 0.14, h: 0.09, d: 0.08, glowScale: 0.72 });
 
-  // Steerable Front Wheel Pivot + Rear Wheels on Auto-Rickshaw
+  // Merged procedural exterior details (mudguards, wiper, chrome bumper guard, wing mirrors!)
+  buildAutoExteriorDetails(bodyGroup);
+
+  // Steerable Front Wheel Pivot + Rear Wheels strictly on g (unsprung) so tires ALWAYS stay glued to the road!
   const frontWheelPivots = [];
   const fWheelPivot = new THREE.Group();
   fWheelPivot.position.set(0, 0.28, 1.05);
-  const fWheel = makeWheel(0.28, 0.16, 0xfacc15);
+  const fWheel = makeWheel(0.28, 0.16, 0xfacc15, false, false);
   fWheelPivot.add(fWheel);
-  bodyGroup.add(fWheelPivot);
+  g.add(fWheelPivot);
   frontWheelPivots.push(fWheelPivot);
   wheels.push(fWheel);
 
   [-0.66, 0.66].forEach((wx) => {
-    const rw = makeWheel(0.28, 0.18, 0xfacc15);
+    const rw = makeWheel(0.28, 0.18, 0xfacc15, false, false);
     rw.position.set(wx, 0.28, -0.82);
-    bodyGroup.add(rw);
+    g.add(rw);
     wheels.push(rw);
   });
 
@@ -731,7 +738,23 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
 
   const rearBench = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.45, 0.48), seatMat);
   rearBench.position.set(0, 0.86, -0.82);
+  rearBench.castShadow = false;
+  rearBench.receiveShadow = false;
   bodyGroup.add(rearBench);
+
+  const interior = buildMinimalInterior(bodyGroup, {
+    category: 'auto',
+    wid: 1.36,
+    cabBaseY: 0.85,
+    cabH: 0.68,
+    cabZ: -0.05,
+    cabLen: 2.05,
+    driverX: 0,
+    seatZ: 0.22,
+    dashZ: 0.84,
+    dashY: 0.96,
+    steerWheel: null
+  });
 
   // Yellow Commercial IND Plates
   const rp = makePlate(plateCode, true, 0.46, 0.13);
@@ -750,8 +773,10 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
     group: g,
     bodyGroup,
     wheels,
+    wheelRadius: 0.28,
     frontWheelPivots,
     steeringAssembly,
+    interior,
     lights,
     npcDriver,
     seatPos: new THREE.Vector3(0, 0.18, 0.25),
@@ -915,6 +940,24 @@ function buildIndianTruck(colorHex, plateCode, withNpcDriver) {
   rPlate.rotation.y = Math.PI;
   bodyGroup.add(rPlate);
 
+  // Merged procedural truck exterior details (slatted grille, wipers, wheel arches, fuel/air tanks, mudflaps!)
+  buildTruckExteriorDetails(bodyGroup);
+
+  // Minimal-GPU Truck Cab Interior with Separate LOD (baked gauges, needles, gear lever, mirror!)
+  const interior = buildMinimalInterior(bodyGroup, {
+    category: 'truck',
+    wid: 2.38,
+    cabBaseY: 2.34,
+    cabH: 0.90,
+    cabZ: 2.45,
+    cabLen: 2.15,
+    driverX: -0.52,
+    seatZ: 2.30,
+    dashZ: 3.16,
+    dashY: 2.46,
+    steerWheel
+  });
+
   // 6 Heavy Grounded Truck Wheels (Front 2 steerable pivots + 4 rear wheels!)
   const wheelSpec = [
     [-1.22, 0.56, 2.85, true],
@@ -925,7 +968,7 @@ function buildIndianTruck(colorHex, plateCode, withNpcDriver) {
     [1.24, 0.56, -2.75, false]
   ];
   wheelSpec.forEach(([wx, wy, wz, isFront]) => {
-    const w = makeWheel(0.56, 0.34, 0xfacc15);
+    const w = makeWheel(0.56, 0.34, 0xfacc15, false, isFront, wx > 0 ? -1 : 1);
     if (isFront) {
       const pivot = new THREE.Group();
       pivot.position.set(wx, wy, wz);
@@ -951,8 +994,10 @@ function buildIndianTruck(colorHex, plateCode, withNpcDriver) {
     group: g,
     bodyGroup,
     wheels,
+    wheelRadius: 0.56,
     frontWheelPivots,
     steerWheel,
+    interior,
     lights,
     npcDriver,
     seatPos: new THREE.Vector3(-0.52, 1.56, 2.30),
@@ -976,36 +1021,15 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
   const lights = createVehicleLightRig('bike');
   const tankPaint = paintMat(colorHex, 0.18, 0.55);
 
-  // Rear Spoked Wheel (remains on bodyGroup so wheelie/stoppie pivots work seamlessly!)
-  const rWheel = makeWheel(0.35, 0.14);
-  rWheel.position.set(0, 0.35, -0.72);
-  bodyGroup.add(rWheel);
+  // Rear Wire-Spoked Wheel with Brake Disc inside ground-locked rearWheelPivot (never sinks during brake suspension dive!)
+  const rearWheelPivot = new THREE.Group();
+  rearWheelPivot.position.set(0, 0.35, -0.72);
+  bodyGroup.add(rearWheelPivot);
 
-  // Frame, Engine Block & Chrome Cooling Fins
-  const engine = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.44), darkMetalMat);
-  engine.position.set(0, 0.48, 0.02);
-  engine.castShadow = true;
-  bodyGroup.add(engine);
+  const rWheel = makeWheel(0.35, 0.14, null, true, true, -1);
+  rearWheelPivot.add(rWheel);
 
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.32, 10), chromeMat);
-  cyl.position.set(0, 0.62, 0.08);
-  cyl.rotation.x = 0.2;
-  bodyGroup.add(cyl);
-
-  // Iconic long Royal Enfield Chrome Silencer Exhaust Pipe on right side!
-  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 1.15, 10), chromeMat);
-  exhaust.rotation.x = Math.PI / 2 - 0.06;
-  exhaust.position.set(0.2, 0.38, -0.35);
-  bodyGroup.add(exhaust);
-
-  // Sculpted Teardrop Fuel Tank + Recessed Fuel Mouth & Hinged Chrome Petrol Cap (opens during refueling!)
-  const tank = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), tankPaint);
-  tank.scale.set(0.95, 0.78, 1.55);
-  tank.position.set(0, 0.88, 0.18);
-  tank.castShadow = true;
-  bodyGroup.add(tank);
-
-  // Dark fuel filler mouth recessed on top of tank
+  // Dark fuel filler mouth recessed on top of sculpted Lathe fuel tank
   const fuelRim = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.022, 14), chromeMat);
   fuelRim.position.set(0, 1.052, 0.21);
   bodyGroup.add(fuelRim);
@@ -1049,16 +1073,12 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
   chokeNozzle.add(nozzleTip);
   bodyGroup.add(chokeNozzle);
 
-  // Stepped Black Leather Seat + Pillion Grab Rail
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.78), seatMat);
-  seat.position.set(0, 0.82, -0.38);
-  seat.castShadow = true;
-  bodyGroup.add(seat);
-
-  const fenderMat = new THREE.MeshStandardMaterial({
+  const fenderMat = new THREE.MeshPhysicalMaterial({
     color: colorHex,
     roughness: 0.22,
-    metalness: 0.45,
+    metalness: 0.42,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.15,
     side: THREE.DoubleSide
   });
   const rGuard = new THREE.Mesh(
@@ -1137,12 +1157,16 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
     frontForkLower.add(lowerFork);
   });
 
-  // Front Spoked Wheel (index 0 in wheels array for wheelie/stoppie spin compatibility!)
-  const fWheel = makeWheel(0.35, 0.12);
+  // Front Wire-Spoked Wheel with Ventilated Brake Disc (index 0 in wheels array for wheelie/stoppie spin compatibility!)
+  const fWheel = makeWheel(0.35, 0.12, null, true, true, 1);
   fWheel.position.set(0, -0.61, 0.30);
   frontForkLower.add(fWheel);
   wheels.push(fWheel);
   wheels.push(rWheel);
+
+  // Highly detailed procedural motorcycle kit (tubular frame, finned engine, dual helical shocks, chain & sprockets,
+  // Lathe teardrop tank, contoured dual seat, swept chrome exhaust, headlight reflector+lens, mirrors & caliper!)
+  buildBikeDetailedKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint);
 
   // Curved Front Mudguard (centered on UPPER side +Y of front wheel!)
   const fGuard = new THREE.Mesh(
@@ -1292,6 +1316,9 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
     group: g,
     bodyGroup,
     wheels,
+    wheelRadius: 0.35,
+    rearWheelPivot,
+    rearWheelBaseY: 0.35,
     steeringAssembly,
     frontForkLower,
     lights,
@@ -1344,7 +1371,12 @@ export function createIndianVehicle(spec) {
   }
 
   built.group.position.set(x, 0, z);
+  built.group.rotation.order = 'YXZ'; // Yaw first, then local pitch, then local roll — prevents slope cross-axis tilt!
   built.group.rotation.y = rotY;
+
+  // Lightweight Far-Distance Exterior LOD Proxy (> 54m away — slashes distant traffic draw calls!)
+  const lowDetailProxy = buildLowDetailProxy(category, color, built.lodSpec || {});
+  built.group.add(lowDetailProxy);
 
   // Authentic per-vehicle Indian gearboxes (Gear 0 = Neutral, Gears 1..N = Drive)
   const gearTables = {
@@ -1423,10 +1455,15 @@ export function createIndianVehicle(spec) {
     name,
     group: built.group,
     bodyGroup: built.bodyGroup,
+    lowDetailProxy,
     wheels: built.wheels,
+    wheelRadius: built.wheelRadius || 0.36,
+    rearWheelPivot: built.rearWheelPivot || null,
+    rearWheelBaseY: built.rearWheelBaseY || 0.35,
     frontWheelPivots: built.frontWheelPivots || [],
     steeringAssembly: built.steeringAssembly || null,
     steerWheel: built.steerWheel || null,
+    interior: built.interior || null,
     driverDoorPivot: built.driverDoorPivot || null,
     carDoorSpec: built.carDoorSpec || null,
     frontForkLower: built.frontForkLower || null,
@@ -1683,22 +1720,53 @@ export function createIndianVehicle(spec) {
       for (let i = 0; i < this.frontWheelPivots.length; i++) {
         this.frontWheelPivots[i].rotation.y = this.steerAngle;
       }
-      if (this.steerWheel) {
+      if (this.steerWheel && this.steerWheel.visible) {
         // Positive steerAngle (Left turn) rotates top of steering wheel counter-clockwise (-Z around forward +Z axis!)
         this.steerWheel.rotation.z = -this.steerAngle * 2.4;
+      }
+    },
+    // Animate interior needles & gear lever ONLY when interior LOD is visible (zero wasted CPU/GPU!)
+    updateInteriorAnim(speedKmh, rpm, gear) {
+      if (this.interior && this.interior.detailedInteriorGroup.visible) {
+        this.interior.updateInteriorAnim(speedKmh, rpm, gear);
+      }
+    },
+    // 2-Tier Exterior Distance LOD (> 54m = lightweight proxy) + Separate Interior LOD (> 22m = dark proxy box)!
+    updateLOD(camDistSq) {
+      const highExterior = this.drivenByPlayer || camDistSq <= 54 * 54;
+      if (this.bodyGroup.visible !== highExterior) {
+        this.bodyGroup.visible = highExterior;
+        if (this.lowDetailProxy) this.lowDetailProxy.visible = !highExterior;
+        for (let i = 0; i < this.wheels.length; i++) {
+          this.wheels[i].visible = highExterior;
+        }
+      }
+      if (this.interior && highExterior) {
+        const highInterior = this.drivenByPlayer || camDistSq <= 22 * 22;
+        if (this.interior.detailedInteriorGroup.visible !== highInterior) {
+          this.interior.detailedInteriorGroup.visible = highInterior;
+          this.interior.lowInteriorMesh.visible = !highInterior;
+          if (this.steerWheel) this.steerWheel.visible = highInterior;
+        }
       }
     }
   };
 
-  // Ensure all solid meshes on every vehicle cast & receive soft shadows + crisp glossy PBR response!
+  // Ensure all solid exterior meshes on every vehicle cast & receive soft shadows + crisp glossy PBR response!
+  // (Skip interior meshes — interior stays shadow-free for maximum 60 FPS GPU efficiency!)
   built.bodyGroup.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
+    if (built.interior && (obj === built.interior.lowInteriorMesh || obj.parent === built.interior.detailedInteriorGroup || (obj.parent && obj.parent.parent === built.interior.detailedInteriorGroup))) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      return;
+    }
     const mat = obj.material;
     if (mat.isMeshBasicMaterial || mat.transparent) return;
     obj.castShadow = true;
     obj.receiveShadow = true;
-    if (mat.isMeshStandardMaterial && mat.metalness >= 0.25 && mat.roughness <= 0.45) {
-      mat.envMapIntensity = Math.max(mat.envMapIntensity || 1.0, 1.3);
+    if ((mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) && mat.metalness >= 0.25 && mat.roughness <= 0.45) {
+      mat.envMapIntensity = Math.max(mat.envMapIntensity || 1.0, 1.35);
     }
   });
 
@@ -1988,7 +2056,7 @@ export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, tr
     } else {
       v.group.position.y = THREE.MathUtils.lerp(v.group.position.y, roadY, Math.min(1, dt * 18));
     }
-    if (v.group.visible) {
+    if (v.group.visible && v.bodyGroup.visible) {
       const span = v.category === 'truck' ? 2.4 : v.category === 'bike' ? 0.75 : 1.3;
       const hf = getGroundHeight(v.group.position.x + fx * span, v.group.position.z + fz * span);
       const hb = getGroundHeight(v.group.position.x - fx * span, v.group.position.z - fz * span);
@@ -2002,10 +2070,14 @@ export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, tr
       v.bodyGroup.rotation.x = v.suspPitch;
       v.bodyGroup.position.y = -v.suspComp;
 
-      const spin = (v.speed * dt) / 0.36;
+      const spin = (v.speed * dt) / (v.wheelRadius || 0.36);
       for (let w = 0; w < v.wheels.length; w++) {
         v.wheels[w].rotation.x += spin;
       }
+      if (v.category === 'bike' && v.rearWheelPivot) {
+        v.rearWheelPivot.position.y = v.rearWheelBaseY + v.suspComp;
+      }
+      v.updateInteriorAnim(v.speed * 3.6, v.speed / Math.max(1, v.maxSpeed), v.speed > 1 ? 2 : 0);
       v.updateIndicators(blinkPhaseOn);
     }
   }

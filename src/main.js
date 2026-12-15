@@ -71,8 +71,9 @@ const vehSpeedMini = document.getElementById('veh-speed-mini');
 const vehGearMini = document.getElementById('veh-gear-mini');
 const vehEngDot = document.getElementById('veh-eng-dot');
 
-const btnSteerLeft = document.getElementById('btn-steer-left');
-const btnSteerRight = document.getElementById('btn-steer-right');
+const steerJoyBase = document.getElementById('steer-joy-base');
+const steerJoyKnob = document.getElementById('steer-joy-knob');
+const menuDebugBboxBtn = document.getElementById('m-debug-bbox');
 const btnClutch = document.getElementById('btn-clutch');
 const btnBrake = document.getElementById('btn-brake');
 const btnAccel = document.getElementById('btn-accel');
@@ -490,8 +491,8 @@ const touchState = {
   joyPointerId: null,
   runToggle: false,
   jumpQueued: false,
-  steerLeft: false,
-  steerRight: false,
+  steerJoyX: 0, // Analog horizontal steering joystick (-1 full left .. +1 full right)
+  steerPointerId: null,
   clutch: false,
   brake: false,
   accel: false,
@@ -501,6 +502,9 @@ const touchState = {
 const playerState = {
   velY: 0,
   onGround: true,
+  lastSafePos: new THREE.Vector3(),
+  lastSafeFloor: 0,
+  hasSafePos: false,
   yaw: Math.PI,
   speed: 0,
   currentVehicle: null,
@@ -512,6 +516,7 @@ const playerState = {
   speechTimer: 0,
   shootTimer: 0,
   shootCooldown: 0,
+  smoothSteerInput: 0, // Unified smoothed analog steering (-1..+1) shared by Joystick & Keyboard A/D!
   // Double-tap W/GAS (Wheelie) & S/BRAKE (Stoppie)
   lastWPress: 0,
   lastSPress: 0,
@@ -771,9 +776,56 @@ ctxActionBtn.addEventListener('pointerdown', (e) => {
   }
 });
 
-// Vehicle Steering, Clutch Lever, Brake, Accelerator, Kick-Start
-bindHoldButton(btnSteerLeft, () => { touchState.steerLeft = true; }, () => { touchState.steerLeft = false; });
-bindHoldButton(btnSteerRight, () => { touchState.steerRight = true; }, () => { touchState.steerRight = false; });
+// Vehicle Analog Horizontal Steering Joystick (Touch + Mouse, -1..+1 proportional, smooth center spring-back!)
+function updateSteerJoyFromEvent(e) {
+  if (!steerJoyBase) return;
+  const r = steerJoyBase.getBoundingClientRect();
+  const cx = r.left + r.width * 0.5;
+  const maxTravel = Math.max(24, r.width * 0.5 - 38);
+  const dx = THREE.MathUtils.clamp(e.clientX - cx, -maxTravel, maxTravel);
+  let norm = dx / maxTravel;
+  // Tiny deadzone (0.04) near center for effortless straight-line driving
+  if (Math.abs(norm) < 0.04) norm = 0;
+  touchState.steerJoyX = THREE.MathUtils.clamp(norm, -1, 1);
+}
+
+function renderSteerJoyKnob(normX) {
+  if (!steerJoyBase || !steerJoyKnob) return;
+  const maxTravel = Math.max(24, steerJoyBase.clientWidth * 0.5 - 38);
+  const px = THREE.MathUtils.clamp(normX, -1, 1) * maxTravel;
+  steerJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, 0, 0)`;
+  steerJoyBase.setAttribute('aria-valuenow', String(Math.round(normX * 100)));
+}
+
+if (steerJoyBase) {
+  steerJoyBase.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    soundEngine.init();
+    triggerHaptic(10);
+    touchState.steerPointerId = e.pointerId;
+    steerJoyBase.classList.add('active');
+    steerJoyBase.setPointerCapture(e.pointerId);
+    updateSteerJoyFromEvent(e);
+    renderSteerJoyKnob(touchState.steerJoyX);
+  });
+  steerJoyBase.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== touchState.steerPointerId) return;
+    e.preventDefault();
+    updateSteerJoyFromEvent(e);
+    renderSteerJoyKnob(touchState.steerJoyX);
+  });
+  const endSteerJoy = (e) => {
+    if (e.pointerId !== touchState.steerPointerId) return;
+    touchState.steerPointerId = null;
+    touchState.steerJoyX = 0;
+    steerJoyBase.classList.remove('active');
+  };
+  steerJoyBase.addEventListener('pointerup', endSteerJoy);
+  steerJoyBase.addEventListener('pointercancel', endSteerJoy);
+}
+
+// Vehicle Clutch Lever, Brake, Accelerator, Kick-Start
 bindHoldButton(btnClutch, () => { touchState.clutch = true; }, () => { touchState.clutch = false; });
 bindHoldButton(btnKick, () => { touchState.kick = true; }, () => { touchState.kick = false; });
 
@@ -1012,6 +1064,8 @@ window.addEventListener('keydown', (e) => {
     cycleCamera();
   } else if (code === 'KeyG' && !isRepeat) {
     applyGraphicsQuality(qualityIdx + 1);
+  } else if (code === 'KeyB' && !isRepeat) {
+    toggleDebugBboxes();
   } else if (code === 'KeyR' && !isRepeat) {
     applyViewRangePreset(viewRangeIdx + 1);
   } else if (code === 'KeyL' && !isRepeat) {
@@ -1060,8 +1114,10 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => {
   for (const k in keys) keys[k] = false;
-  touchState.steerLeft = false;
-  touchState.steerRight = false;
+  touchState.steerJoyX = 0;
+  touchState.steerPointerId = null;
+  playerState.smoothSteerInput = 0;
+  renderSteerJoyKnob(0);
   touchState.clutch = false;
   touchState.brake = false;
   touchState.accel = false;
@@ -1117,10 +1173,13 @@ function respawnAtSafehouse() {
   player.group.rotation.set(0, Math.PI, 0);
   playerState.velY = 0;
   playerState.onGround = true;
+  playerState.lastSafePos.copy(hall);
+  playerState.lastSafeFloor = 0;
+  playerState.hasSafePos = true;
   playerState.camYaw = 0;
   toggleFullMap(false);
   toggleMenu(false);
-  showVendorSpeech('SHARMA NIVAS', '"Welcome home! Your 2BHK Hall & Attached Garage."', 2.8);
+  showVendorSpeech('HOME', '"Welcome home! Your 2BHK Hall & Attached Garage."', 2.8);
 }
 
 function teleportTo(x, z) {
@@ -1157,6 +1216,7 @@ function teleportTo(x, z) {
     v.suspCompVel = 0;
     v.bodyGroup.rotation.x = 0;
     v.bodyGroup.position.set(0, 0, 0);
+    if (v.rearWheelPivot) v.rearWheelPivot.position.y = v.rearWheelBaseY;
     v.group.rotation.z = 0;
     const fx = Math.sin(v.group.rotation.y);
     const fz = Math.cos(v.group.rotation.y);
@@ -1169,6 +1229,9 @@ function teleportTo(x, z) {
     player.group.position.set(x, gy + 0.15, z);
     playerState.velY = 0;
     playerState.onGround = true;
+    playerState.lastSafePos.set(x, gy + 0.15, z);
+    playerState.lastSafeFloor = 0;
+    playerState.hasSafePos = true;
   }
   toggleFullMap(false);
   toggleMenu(false);
@@ -1183,6 +1246,99 @@ document.getElementById('m-cam').addEventListener('click', () => { cycleCamera()
 document.getElementById('m-time').addEventListener('click', () => applyTimePreset(timeIndex + 1));
 document.getElementById('m-range').addEventListener('click', () => applyViewRangePreset(viewRangeIdx + 1));
 if (menuQualityBtn) menuQualityBtn.addEventListener('click', () => applyGraphicsQuality(qualityIdx + 1));
+
+// --- DEBUG PART BOUNDING BOX VISUALIZER (Catches floating/misaligned Vehicle & Safehouse Interior objects live!) ---
+let debugBboxEnabled = false;
+let debugBboxMode = 'none'; // 'vehicle' | 'interior' | 'none'
+let debugBboxTarget = null;
+const debugBboxHelpers = [];
+
+function clearDebugBboxes() {
+  for (let i = 0; i < debugBboxHelpers.length; i++) {
+    const h = debugBboxHelpers[i].helper;
+    scene.remove(h);
+    if (h.geometry) h.geometry.dispose();
+    if (h.material) h.material.dispose();
+  }
+  debugBboxHelpers.length = 0;
+  debugBboxTarget = null;
+  debugBboxMode = 'none';
+}
+
+function attachDebugBboxes(v) {
+  clearDebugBboxes();
+  if (!v || !v.group) return;
+  debugBboxMode = 'vehicle';
+  debugBboxTarget = v;
+  const targets = [];
+  if (v.bodyGroup) targets.push({ obj: v.bodyGroup, color: 0x22c55e });
+  if (v.steeringAssembly) targets.push({ obj: v.steeringAssembly, color: 0xf97316 });
+  if (v.wheels) {
+    v.wheels.forEach((w) => targets.push({ obj: w, color: 0x06b6d4 }));
+  }
+  if (v.driverDoorPivot) targets.push({ obj: v.driverDoorPivot, color: 0xeab308 });
+  if (v.steerWheel) targets.push({ obj: v.steerWheel, color: 0xec4899 });
+  if (v.gearPedal) targets.push({ obj: v.gearPedal, color: 0xfacc15 });
+  if (v.rearBrakePedal) targets.push({ obj: v.rearBrakePedal, color: 0xef4444 });
+  if (v.kickLever) targets.push({ obj: v.kickLever, color: 0xa855f7 });
+  if (v.sideStand) targets.push({ obj: v.sideStand, color: 0x38bdf8 });
+  if (v.bodyGroup) {
+    v.bodyGroup.children.forEach((ch) => {
+      if (ch.isMesh && ch.visible && ch.material && !ch.material.isMeshBasicMaterial) {
+        targets.push({ obj: ch, color: 0xfef08a });
+      }
+    });
+  }
+  if (v.drivenByPlayer && player && player.group) {
+    targets.push({ obj: player.group, color: 0xf43f5e });
+  }
+  const seen = new Set();
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t.obj || seen.has(t.obj)) continue;
+    seen.add(t.obj);
+    const helper = new THREE.BoxHelper(t.obj, t.color);
+    helper.matrixAutoUpdate = false;
+    scene.add(helper);
+    debugBboxHelpers.push({ obj: t.obj, helper });
+  }
+}
+
+function attachSafehouseDebugBboxes(sh) {
+  clearDebugBboxes();
+  if (!sh || !sh.interiorObjects) return;
+  debugBboxMode = 'interior';
+  debugBboxTarget = sh;
+  sh.group.updateMatrixWorld(true);
+  for (let i = 0; i < sh.interiorObjects.length; i++) {
+    const it = sh.interiorObjects[i];
+    const col = it.mount === 'floor' ? 0x22c55e : it.mount === 'surface' ? 0xf97316 : 0x38bdf8;
+    const helper = new THREE.BoxHelper(it.obj, col);
+    helper.matrixAutoUpdate = false;
+    scene.add(helper);
+    debugBboxHelpers.push({ obj: it.obj, helper });
+  }
+  if (player && player.group) {
+    const pHelper = new THREE.BoxHelper(player.group, 0xf43f5e);
+    pHelper.matrixAutoUpdate = false;
+    scene.add(pHelper);
+    debugBboxHelpers.push({ obj: player.group, helper: pHelper });
+  }
+}
+
+function toggleDebugBboxes() {
+  debugBboxEnabled = !debugBboxEnabled;
+  if (!debugBboxEnabled) {
+    clearDebugBboxes();
+  } else if (world && world.safehouse && world.safehouse.validateSafehouseLayout) {
+    world.safehouse.validateSafehouseLayout();
+  }
+  if (menuDebugBboxBtn) {
+    menuDebugBboxBtn.textContent = `📦 Debug Part Boxes: ${debugBboxEnabled ? 'ON' : 'OFF'} (B)`;
+  }
+}
+
+if (menuDebugBboxBtn) menuDebugBboxBtn.addEventListener('click', () => toggleDebugBboxes());
 document.getElementById('m-fullscreen').addEventListener('click', () => {
   if (isInFullscreen()) exitBrowserFullscreen();
   else requestBrowserFullscreen();
@@ -1193,7 +1349,7 @@ document.getElementById('m-tp-shops').addEventListener('click', () => teleportTo
 document.getElementById('m-tp-bazar').addEventListener('click', () => teleportTo(-2150, 232));
 document.getElementById('m-tp-hills').addEventListener('click', () => teleportTo(120, -4680));
 document.getElementById('m-tp-port').addEventListener('click', () => teleportTo(-3100, -2700));
-document.getElementById('m-tp-res').addEventListener('click', () => teleportTo(3250, -2350));
+document.getElementById('m-tp-res').addEventListener('click', () => teleportTo(3420, -2520));
 document.getElementById('m-tp-air').addEventListener('click', () => teleportTo(-1650, 2200));
 document.getElementById('m-tp-beach').addEventListener('click', () => teleportTo(4520, 1350));
 document.getElementById('m-tp-pump').addEventListener('click', () => teleportTo(552, 725));
@@ -2232,8 +2388,10 @@ function enterVehicle(v) {
   playerState.chokeAnimTimer = 0;
   playerState.chokeSoundPlayed = false;
 
-  touchState.steerLeft = false;
-  touchState.steerRight = false;
+  touchState.steerJoyX = 0;
+  touchState.steerPointerId = null;
+  playerState.smoothSteerInput = 0;
+  renderSteerJoyKnob(0);
   touchState.clutch = false;
   touchState.brake = false;
   touchState.accel = false;
@@ -2389,6 +2547,7 @@ function exitVehicle(immediate = false) {
     v.applySteeringVisuals(0);
   }
   if (v.frontForkLower) v.frontForkLower.position.set(0, 0, 0);
+  if (v.rearWheelPivot) v.rearWheelPivot.position.y = v.rearWheelBaseY;
   if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
   v.bodyGroup.rotation.x = 0;
   v.bodyGroup.position.set(0, 0, 0);
@@ -2546,8 +2705,24 @@ function gameLoop(now) {
 
   const vehFwd = (keys['KeyW'] || keys['ArrowUp'] || touchState.accel ? 1 : 0) -
                  (keys['KeyS'] || keys['ArrowDown'] || touchState.brake ? 1 : 0);
-  const vehSide = (keys['KeyD'] || keys['ArrowRight'] || touchState.steerRight ? 1 : 0) -
-                  (keys['KeyA'] || keys['ArrowLeft'] || touchState.steerLeft ? 1 : 0);
+  // Analog horizontal steering input (-1 = full left, +1 = full right): Joystick takes priority when dragged, else Keyboard A/D!
+  const kbSteerTarget = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+  const rawSteerTarget = touchState.steerPointerId !== null ? touchState.steerJoyX : kbSteerTarget;
+  // Smooth steering follow + smooth center return when released (zero jerky snaps for both joystick AND keyboard!)
+  const steerFollowRate = rawSteerTarget !== 0 ? (touchState.steerPointerId !== null ? 14.0 : 8.5) : 7.0;
+  playerState.smoothSteerInput = THREE.MathUtils.lerp(
+    playerState.smoothSteerInput,
+    rawSteerTarget,
+    Math.min(1, dt * steerFollowRate)
+  );
+  if (rawSteerTarget === 0 && Math.abs(playerState.smoothSteerInput) < 0.004) {
+    playerState.smoothSteerInput = 0;
+  }
+  const vehSide = playerState.smoothSteerInput;
+  if (playerState.currentVehicle && touchState.steerPointerId === null) {
+    // Visually mirror smooth return-to-center & keyboard steering right on the on-screen joystick knob!
+    renderSteerJoyKnob(vehSide);
+  }
 
   // 1. UPDATE PLAYER (PETROL CUTSCENE, DOOR OPEN, CAR DOOR ENTRY, BIKE DISMOUNT, DRIVING, OR ON FOOT)
   if (petrolCutscene.active) {
@@ -2996,16 +3171,22 @@ function gameLoop(now) {
     playerBrakeLight.intensity = tailPointIntensity;
     updateVehicleUI(v, blinkPhaseOn);
 
-    // Real-time Steering Angle (turns bike handlebar/fork/front-wheel, car/truck front tires & steering wheel EVEN WHEN STOPPED!)
-    const targetSteer = -vehSide * v.suspProfile.maxSteer;
-    const steerRate = vehSide !== 0 ? 10.5 : (Math.abs(v.speed) > 0.5 ? 11.0 : 7.5);
-    v.applySteeringVisuals(THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * steerRate)));
+    // --- STRICT SINGLE-ORDER VEHICLE UPDATE ---
+    // 1) PHYSICS: Speed-sensitive proportional steering, yaw turning, suspension spring-damper & position
+    const absSpeed = Math.abs(v.speed);
+    const speedKmhForSteer = absSpeed * 3.6;
+    // Speed-sensitive max steering angle: 100% lock at low speed, smoothly tapered down to 36% at highway speed for stability!
+    const highSpeedSteerScale = 1.0 - 0.64 * THREE.MathUtils.clamp((speedKmhForSteer - 14) / 86, 0, 1);
+    const effectiveMaxSteer = v.suspProfile.maxSteer * highSpeedSteerScale;
+    const targetSteer = -vehSide * effectiveMaxSteer;
+    const steerVisualRate = Math.abs(vehSide) > 0.01 ? 13.5 : (absSpeed > 0.5 ? 10.5 : 8.0);
+    const nextSteerAngle = THREE.MathUtils.lerp(v.steerAngle, targetSteer, Math.min(1, dt * steerVisualRate));
 
-    // Vehicle yaw turning when rolling
-    if (Math.abs(v.speed) > 0.35 && vehSide !== 0) {
-      const steerFactor = Math.min(1, Math.abs(v.speed) / 6);
+    // Proportional yaw turning when rolling (uses smooth analog steering & speed-sensitive stability!)
+    if (absSpeed > 0.35 && Math.abs(vehSide) > 0.004) {
+      const lowSpeedFactor = Math.min(1, absSpeed / 6);
       const dirSign = v.speed >= 0 ? 1 : -1;
-      v.group.rotation.y -= vehSide * v.turnRate * steerFactor * dirSign * dt;
+      v.group.rotation.y -= vehSide * v.turnRate * lowSpeedFactor * highSpeedSteerScale * dirSign * dt;
     }
 
     // Real-time Spring-Damper Brake Suspension Physics (scales with brake intensity, hold duration & speed/deceleration!)
@@ -3079,7 +3260,7 @@ function gameLoop(now) {
       resolveCollisions(v.group.position, Math.max(v.halfWidth, v.halfLength * 0.65));
     }
 
-    // Exact 2-axle wheel contact height & slope pitch (keeps BOTH bike tires 100% ground-locked on hills, downhills & garage floor!)
+    // 2) PARENT VEHICLE GROUP TRANSFORM (Exact 2-axle wheel contact height + YXZ slope pitch + bike lean!)
     const sampleVehY = (vx, vz) => {
       const shF = world && world.safehouse ? world.safehouse.getFloorInfo(vx, vz, v.group.position.y) : null;
       const gY = getGroundHeight(vx, vz);
@@ -3091,39 +3272,28 @@ function gameLoop(now) {
     const hCenter = sampleVehY(v.group.position.x, v.group.position.z);
     const terrainSlopePitch = THREE.MathUtils.clamp(-Math.atan2(hFront - hBack, axleSpan * 2), -0.68, 0.68);
 
+    v.group.rotation.order = 'YXZ';
+    const wheelPlaneY = (hFront + hBack) * 0.5;
+    v.group.position.y = Math.max(0.25, Math.max(wheelPlaneY, hCenter - 0.035));
+
     if (v.category === 'bike') {
-      // Bike ALWAYS stays grounded on uphill, downhill & crests — zero airborne floating!
-      v.group.rotation.order = 'YXZ';
-      const wheelPlaneY = (hFront + hBack) * 0.5;
-      // Keep center belly from sinking into sharp hill crests while hugging both uphill & downhill slopes tightly
-      v.group.position.y = Math.max(0.25, Math.max(wheelPlaneY, hCenter - 0.04));
       v.group.rotation.x = terrainSlopePitch;
+      // Smooth proportional bike lean with analog steering & speed (pivots right around ground contact line y=0!)
+      const kickLean = kickProgress > 0 ? 0.08 * Math.sin(kickProgress * Math.PI) : 0;
+      const speedLeanFactor = THREE.MathUtils.clamp(absSpeed / 12.0, 0, 1);
+      const targetLean = -vehSide * speedLeanFactor * 0.34 + kickLean;
+      v.group.rotation.z = THREE.MathUtils.lerp(v.group.rotation.z, targetLean, Math.min(1, dt * 9));
     } else {
-      v.group.rotation.order = 'YXZ';
-      const wheelPlaneY = (hFront + hBack) * 0.5;
-      v.group.position.y = Math.max(0.25, Math.max(wheelPlaneY, hCenter - 0.05));
+      v.group.rotation.x = THREE.MathUtils.lerp(v.group.rotation.x, terrainSlopePitch, Math.min(1, dt * 16));
+      v.group.rotation.z = 0;
     }
 
-    const spin = (totalForwardVel * dt) / 0.36;
-    v.wheels.forEach((w, idx) => {
-      if (v.category === 'bike' && playerState.stuntMode === 'wheelie' && idx === 0) {
-        w.rotation.x += spin * 0.25;
-      } else if (v.category === 'bike' && playerState.stuntMode === 'stoppie' && idx === 1) {
-        w.rotation.x += spin * 0.12;
-      } else {
-        w.rotation.x += spin;
-      }
-    });
-
+    // 3) CHILDREN TRANSFORMS (Sprung bodyGroup, steering pivots, wheels spin & ground-locked bike rear wheel!)
     const combinedEnginePitch = stallPitch + smoothJerkPitch;
     if (v.category === 'bike' || v.category === 'auto') {
       const isBike = v.category === 'bike';
       let targetPitch = combinedEnginePitch;
       let pivotZ = v.stuntPivotZ;
-
-      if (!isBike) {
-        v.group.rotation.x = THREE.MathUtils.lerp(v.group.rotation.x, terrainSlopePitch, Math.min(1, dt * 18));
-      }
 
       if (playerState.stuntMode === 'wheelie') {
         const wobble = Math.sin(now * 0.0085) * 0.045;
@@ -3140,39 +3310,53 @@ function gameLoop(now) {
       v.stuntPitch = THREE.MathUtils.lerp(v.stuntPitch, targetPitch, Math.min(1, dt * lerpRate));
 
       if (playerState.stuntMode !== 'none' || Math.abs(v.stuntPitch) > 0.012) {
-        // Stunt or engine-jerk pitch + real-time suspension brake dive (terrain slope stays cleanly on v.group.rotation.x!)
         const totalPitch = v.stuntPitch + (playerState.stuntMode === 'none' ? v.suspPitch : 0);
         const activePivotZ = totalPitch < 0 ? (isBike ? -0.72 : -0.82) : 0.74;
+        const bodyDrop = playerState.stuntMode === 'none' ? v.suspComp * 0.75 : 0;
         v.bodyGroup.rotation.x = totalPitch;
         v.bodyGroup.position.set(
           0,
-          activePivotZ * Math.sin(totalPitch) - (playerState.stuntMode === 'none' ? v.suspComp * 0.75 : 0),
+          activePivotZ * Math.sin(totalPitch) - bodyDrop,
           activePivotZ * (1 - Math.cos(totalPitch))
         );
+        if (isBike && v.rearWheelPivot) v.rearWheelPivot.position.y = v.rearWheelBaseY;
       } else {
-        // Normal straight/hill riding: crisp real-time suspension brake dive while both wheels stay glued to ground!
         v.stuntPitch = 0;
+        const bodyDrop = v.suspComp * 0.75;
         v.bodyGroup.rotation.x = v.suspPitch;
-        v.bodyGroup.position.set(0, -v.suspComp * 0.75, 0);
+        v.bodyGroup.position.set(0, -bodyDrop, 0);
+        // Keep bike rear tire firmly on the road surface (y = wheelRadius) while sprung frame dips on shocks!
+        if (isBike && v.rearWheelPivot) v.rearWheelPivot.position.y = v.rearWheelBaseY + bodyDrop;
       }
     } else {
-      // Cars, Taxis, SUVs & Trucks: grounded wheels align with terrain slope (`v.group.rotation.x`),
-      // while the sprung chassis (`v.bodyGroup`) dives, compresses & rebounds in real-time on its suspension!
-      v.group.rotation.x = THREE.MathUtils.lerp(v.group.rotation.x, terrainSlopePitch, Math.min(1, dt * 16));
       v.bodyGroup.rotation.x = v.suspPitch + stallPitch * 0.5 + smoothJerkPitch * 0.65;
-      v.bodyGroup.position.y = -v.suspComp;
+      v.bodyGroup.position.set(0, -v.suspComp, 0);
     }
 
-    if (v.category === 'bike') {
-      const kickLean = kickProgress > 0 ? 0.08 * Math.sin(kickProgress * Math.PI) : 0;
-      const targetLean = -vehSide * Math.min(1, Math.abs(v.speed) / 14) * 0.28 + kickLean;
-      v.group.rotation.z = THREE.MathUtils.lerp(v.group.rotation.z, targetLean, dt * 8);
-    }
+    // Apply live steering visuals (front tires, bike fork/handlebar, interior steering wheel)
+    v.applySteeringVisuals(nextSteerAngle);
 
+    // Wheel spin calibrated to exact vehicle wheel radius!
+    const wheelR = v.wheelRadius || 0.36;
+    const spin = (totalForwardVel * dt) / wheelR;
+    v.wheels.forEach((w, idx) => {
+      if (v.category === 'bike' && playerState.stuntMode === 'wheelie' && idx === 0) {
+        w.rotation.x += spin * 0.25;
+      } else if (v.category === 'bike' && playerState.stuntMode === 'stoppie' && idx === 1) {
+        w.rotation.x += spin * 0.12;
+      } else {
+        w.rotation.x += spin;
+      }
+    });
+
+    // Update vehicle world matrices BEFORE animating rider & interior so ZERO lag or part drift occurs!
+    v.group.updateMatrixWorld(true);
+
+    // 4) RIDER & INTERIOR ANIMATIONS (Hands locked to handlebar/steering wheel, feet locked to footrest/pedals!)
     player.animate(dt, {
       driving: true,
       vehicleType: v.category,
-      bikeMoving: Math.abs(v.speed) >= 0.45,
+      bikeMoving: absSpeed >= 0.45,
       clutchHeld,
       clutchPull: playerState.clutchPull,
       frontBrakePull: playerState.frontBrakePull,
@@ -3184,9 +3368,12 @@ function gameLoop(now) {
       steerAngle: v.steerAngle,
       brakeDive: v.suspPitch
     });
+    if (v.updateInteriorAnim) {
+      v.updateInteriorAnim(absSpeed * 3.6, v.rpm, v.gear);
+    }
     playerState.yaw = v.group.rotation.y;
 
-    vehSpeedMini.textContent = Math.round(Math.abs(v.speed) * 3.6);
+    vehSpeedMini.textContent = Math.round(absSpeed * 3.6);
     const effectiveRpm = THREE.MathUtils.clamp(v.rpm + smoothRpmPulse, 0, 1.08);
     soundEngine.updateEngine(v.engineOn, effectiveRpm, v.category);
   } else {
@@ -3242,7 +3429,8 @@ function gameLoop(now) {
 
     resolveCollisions(player.group.position, 0.44);
     const houseFloor = world.safehouse ? world.safehouse.getFloorInfo(player.group.position.x, player.group.position.z, player.group.position.y) : null;
-    const playerFloorY = houseFloor ? houseFloor.y : Math.max(0.25, getGroundHeight(player.group.position.x, player.group.position.z));
+    const groundY = Math.max(0.25, getGroundHeight(player.group.position.x, player.group.position.z));
+    const playerFloorY = houseFloor ? houseFloor.y : groundY;
 
     if (space && playerState.onGround && !(houseFloor && houseFloor.onStairs)) {
       playerState.velY = 6.8;
@@ -3253,8 +3441,8 @@ function gameLoop(now) {
       player.group.position.y = playerFloorY;
       playerState.velY = 0;
       playerState.onGround = true;
-    } else if (playerState.onGround && player.group.position.y >= playerFloorY && player.group.position.y - playerFloorY < 0.55) {
-      // Smooth step-down & step-up road/slider adhesion so walking across ramps never micro-hops or sinks!
+    } else if (playerState.onGround && Math.abs(player.group.position.y - playerFloorY) < 0.55) {
+      // Smooth step-up (entry steps / balcony thresholds) & step-down adhesion with zero micro-hops!
       player.group.position.y = playerFloorY;
       playerState.velY = 0;
     } else {
@@ -3262,6 +3450,39 @@ function gameLoop(now) {
       player.group.position.y += playerState.velY * dt;
       if (player.group.position.y <= playerFloorY) {
         player.group.position.y = playerFloorY;
+        playerState.velY = 0;
+        playerState.onGround = true;
+      }
+    }
+
+    // Balcony / Upper-Floor Safety Recovery: if player ever clips below an upper floor unexpectedly (outside stairs),
+    // restore them cleanly to their last safe upper-floor position!
+    if (world.safehouse) {
+      const shBaseY = world.safehouse.baseY;
+      const inHouseArea = Math.abs(player.group.position.x - (world.safehouse.x + 3.5)) < 14 &&
+                          Math.abs(player.group.position.z - (world.safehouse.z + 1.5)) < 11;
+      if (houseFloor && playerState.onGround && !houseFloor.onStairs) {
+        if (playerState.lastSafeFloor === 1 && houseFloor.floor === 0 && playerState.hasSafePos && inHouseArea) {
+          // Unexpected fall from upper floor / balcony outside staircase -> restore to last safe upper position!
+          player.group.position.copy(playerState.lastSafePos);
+          playerState.velY = 0;
+          playerState.onGround = true;
+        } else {
+          playerState.lastSafePos.copy(player.group.position);
+          playerState.lastSafeFloor = houseFloor.floor;
+          playerState.hasSafePos = true;
+        }
+      } else if (houseFloor && houseFloor.onStairs) {
+        // On staircase -> smoothly update floor state so walking down stairs is 100% allowed!
+        playerState.lastSafePos.copy(player.group.position);
+        playerState.lastSafeFloor = houseFloor.floor;
+        playerState.hasSafePos = true;
+      } else if (!inHouseArea && playerState.onGround) {
+        playerState.lastSafePos.copy(player.group.position);
+        playerState.lastSafeFloor = 0;
+        playerState.hasSafePos = true;
+      } else if (player.group.position.y < shBaseY - 0.5 && playerState.hasSafePos) {
+        player.group.position.copy(playerState.lastSafePos);
         playerState.velY = 0;
         playerState.onGround = true;
       }
@@ -3544,8 +3765,46 @@ function gameLoop(now) {
   camera.lookAt(camTarget);
   }
 
-  // 5.5 RENDER-MASTER STREAMING & 3D FRUSTUM/VIEW-RANGE CULLING
+  // 5.5 RENDER-MASTER STREAMING, 3D VEHICLE LOD + INTERIOR LOD & DEBUG PART BOXES
   world.updateRenderMaster(pPos, camera, vehicles, walkers, dt);
+
+  for (let i = 0; i < vehicles.length; i++) {
+    const v = vehicles[i];
+    if (!v.group.visible) continue;
+    if (v.updateLOD) {
+      const dx = v.group.position.x - camera.position.x;
+      const dy = v.group.position.y - camera.position.y;
+      const dz = v.group.position.z - camera.position.z;
+      v.updateLOD(dx * dx + dy * dy + dz * dz);
+    }
+  }
+
+  if (player && player.updateLOD) {
+    const pdx = pPos.x - camera.position.x;
+    const pdy = pPos.y - camera.position.y;
+    const pdz = pPos.z - camera.position.z;
+    player.updateLOD(pdx * pdx + pdy * pdy + pdz * pdz);
+  }
+
+  if (debugBboxEnabled) {
+    const sh = world && world.safehouse;
+    const nearHome = sh && !playerState.currentVehicle && Math.hypot(pPos.x - (sh.x + 2), pPos.z - sh.z) < 26;
+    if (nearHome) {
+      if (debugBboxMode !== 'interior' || debugBboxTarget !== sh) {
+        attachSafehouseDebugBboxes(sh);
+      }
+      sh.group.updateMatrixWorld(true);
+    } else {
+      const targetV = playerState.currentVehicle || nearestVehicle;
+      if (debugBboxMode !== 'vehicle' || debugBboxTarget !== targetV) {
+        attachDebugBboxes(targetV);
+      }
+      if (targetV && targetV.group) targetV.group.updateMatrixWorld(true);
+    }
+    for (let i = 0; i < debugBboxHelpers.length; i++) {
+      debugBboxHelpers[i].helper.update();
+    }
+  }
 
   // 6. UPDATE MENU STATS & FULL MAP WHEN OPEN
   uiTick += dt;

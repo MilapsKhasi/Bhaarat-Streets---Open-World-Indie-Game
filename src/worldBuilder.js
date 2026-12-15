@@ -28,6 +28,7 @@ import {
 } from './petrolPump.js';
 import {
   buildResidencySafehouse,
+  buildResidencyColony,
   SAFEHOUSE_POS
 } from './safehouse.js';
 
@@ -1088,8 +1089,9 @@ export function buildIndianCityWorld(scene) {
   // 3.5. Iconic Indian Petrol Pumps (Bhaarat Petroleum stations with live meters, hoses & attendants!)
   const petrolStations = spawnPetrolPumps(worldRoot, landmarkColliders);
 
-  // 3.6. Player's 2-Floor 2BHK Residency Safehouse + Attached 2-Vehicle Garage!
+  // 3.6. Player's Road-Aligned 2-Floor 2BHK Residency Safehouse + Attached 2-Vehicle Garage + Indian Colony Street!
   const safehouse = buildResidencySafehouse(worldRoot);
+  const colony = buildResidencyColony(worldRoot, landmarkColliders);
 
   // 4. Streamable 240m × 240m District Content Chunks (Render-Master!)
   const chunks = new Map();
@@ -1126,6 +1128,7 @@ export function buildIndianCityWorld(scene) {
   function inProtectedZone(px, pz) {
     if (px > -3680 && px < -620 && pz > 1880 && pz < 3220) return true; // Airport tarmac
     if (px > -5250 && px < -2820 && pz > -3680 && pz < -2220) return true; // Port yards
+    if (px > 3290 && px < 3740 && pz > -2575 && pz < -2465) return true; // Residency Colony Street & Row Houses!
     for (let i = 0; i < SAFE_ZONES.length; i++) {
       const sz = SAFE_ZONES[i];
       if (Math.hypot(px - sz.x, pz - sz.z) < sz.r) return true;
@@ -1562,6 +1565,17 @@ export function buildIndianCityWorld(scene) {
     }
     const shDistSq = safehouse.sphere.center.distanceToSquared(playerPos);
     safehouse.group.visible = shDistSq < 160 * 160 || (shDistSq < chunkRangeSq && frustum.intersectsSphere(safehouse.sphere));
+
+    const colDistSq = colony.sphere.center.distanceToSquared(playerPos);
+    const colVis = colDistSq < (viewRange + 260) ** 2 && (colDistSq < 260 * 260 || frustum.intersectsSphere(colony.sphere));
+    colony.group.visible = colVis;
+    if (colVis) {
+      for (let i = 0; i < colony.houseSpheres.length; i++) {
+        const hs = colony.houseSpheres[i];
+        const hdSq = hs.sphere.center.distanceToSquared(playerPos);
+        hs.group.visible = hdSq < 130 * 130 || (hdSq < chunkRangeSq && frustum.intersectsSphere(hs.sphere));
+      }
+    }
 
     // Vehicles Render-Master culling
     let visVeh = 0;

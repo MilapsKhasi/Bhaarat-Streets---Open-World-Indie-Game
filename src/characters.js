@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { getWhiteHoodieTexture, getBlueJeansTexture } from './textures.js';
+import { getWhiteHoodieTexture, getBlueJeansTexture, getClothFoldBumpTexture } from './textures.js';
+import { buildMergedMesh } from './vehicleDetails.js';
 
 // Shared geometry cache for NPCs (~20-25% simpler geometry than main player, fully human-shaped)
 const npcGeo = {
@@ -43,20 +44,30 @@ export function createPlayerAvatar() {
   const root = new THREE.Group();
   root.name = 'PlayerAvatar';
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98d5c, roughness: 0.62, metalness: 0.02 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161311, roughness: 0.82, metalness: 0.05 });
+  const clothFoldBump = getClothFoldBumpTexture();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98d5c, roughness: 0.58, metalness: 0.02 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x161311, roughness: 0.80, metalness: 0.06 });
   const hoodieMat = new THREE.MeshStandardMaterial({
     map: getWhiteHoodieTexture(),
+    bumpMap: clothFoldBump,
+    bumpScale: 0.024,
     color: 0xffffff,
-    roughness: 0.85,
+    roughness: 0.84,
     metalness: 0.0
   });
-  const hoodieTrimMat = new THREE.MeshStandardMaterial({ color: 0xe6ebf2, roughness: 0.9 });
+  const hoodieTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xe6ebf2,
+    bumpMap: clothFoldBump,
+    bumpScale: 0.015,
+    roughness: 0.88
+  });
   const hoodInnerMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.95 });
   const jeansMat = new THREE.MeshStandardMaterial({
     map: getBlueJeansTexture(),
+    bumpMap: clothFoldBump,
+    bumpScale: 0.018,
     color: 0xffffff,
-    roughness: 0.88,
+    roughness: 0.86,
     metalness: 0.02
   });
   const beltMat = new THREE.MeshStandardMaterial({ color: 0x271911, roughness: 0.5, metalness: 0.1 });
@@ -93,75 +104,50 @@ export function createPlayerAvatar() {
   buckle.position.set(0, 0.075, 0.13);
   body.add(buckle);
 
-  // --- TORSO (White Hoodie) ---
+  // --- TORSO (White Hoodie / Layered Jacket — static hoodie shell merged for performance!) ---
   const torsoGroup = new THREE.Group();
   torsoGroup.position.y = 0.1;
   body.add(torsoGroup);
 
-  // Ribbed hoodie hem
-  const hoodieHem = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.164, 0.065, 20), hoodieTrimMat);
-  hoodieHem.position.y = 0.03;
-  hoodieHem.scale.set(1.14, 1, 0.82);
-  hoodieHem.castShadow = true;
-  torsoGroup.add(hoodieHem);
+  const hoodieMainParts = [
+    // Sculpted upper hoodie torso (broad chest, natural waist taper)
+    { geo: new THREE.CylinderGeometry(0.205, 0.165, 0.44, 20), pos: [0, 0.275, 0], scale: [1.15, 1, 0.76] },
+    // Rounded upper shoulders / trapezius slope
+    { geo: new THREE.CapsuleGeometry(0.115, 0.27, 8, 14), pos: [0, 0.47, 0], rot: [0, 0, Math.PI / 2], scale: [1, 1, 0.88] },
+    // Collar ring + draped hood behind neck
+    { geo: new THREE.TorusGeometry(0.095, 0.036, 10, 20), pos: [0, 0.535, -0.01], rot: [Math.PI / 2 + 0.15, 0, 0] },
+    { geo: new THREE.SphereGeometry(0.145, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), pos: [0, 0.495, -0.095], rot: [-0.9, 0, 0], scale: [1.15, 0.9, 1.05] },
+    // Front kangaroo pocket top seam
+    { geo: new THREE.BoxGeometry(0.26, 0.018, 0.05), pos: [0, 0.22, 0.126] }
+  ];
+  torsoGroup.add(buildMergedMesh(hoodieMainParts, hoodieMat, { name: 'PlayerHoodieShell' }));
+  hoodieMainParts.forEach((p) => p.geo.dispose());
 
-  // Sculpted upper hoodie torso (broad chest, natural taper)
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.165, 0.44, 20), hoodieMat);
-  chest.position.y = 0.275;
-  chest.scale.set(1.15, 1, 0.76);
-  chest.castShadow = true;
-  chest.receiveShadow = true;
-  torsoGroup.add(chest);
+  // Layered trim parts merged (ribbed hem, kangaroo pocket, drawstrings, inner zipper placket)
+  const hoodieTrimParts = [
+    { geo: new THREE.CylinderGeometry(0.168, 0.164, 0.065, 20), pos: [0, 0.03, 0], scale: [1.14, 1, 0.82] },
+    { geo: new THREE.BoxGeometry(0.25, 0.15, 0.045), pos: [0, 0.145, 0.125] },
+    { geo: new THREE.CylinderGeometry(0.0055, 0.0055, 0.17, 6), pos: [-0.042, 0.425, 0.145], rot: [0, 0, 0.05] },
+    { geo: new THREE.CylinderGeometry(0.0055, 0.0055, 0.17, 6), pos: [0.042, 0.425, 0.145], rot: [0, 0, -0.05] }
+  ];
+  torsoGroup.add(buildMergedMesh(hoodieTrimParts, hoodieTrimMat, { name: 'PlayerHoodieTrim' }));
+  hoodieTrimParts.forEach((p) => p.geo.dispose());
 
-  // Rounded upper shoulders / trapezius slope
-  const shoulderBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.27, 8, 14), hoodieMat);
-  shoulderBridge.rotation.z = Math.PI / 2;
-  shoulderBridge.position.set(0, 0.47, 0);
-  shoulderBridge.scale.set(1, 1, 0.88);
-  shoulderBridge.castShadow = true;
-  torsoGroup.add(shoulderBridge);
-
-  // Front Kangaroo Pocket on White Hoodie
-  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.045), hoodieTrimMat);
-  pocket.position.set(0, 0.145, 0.125);
-  pocket.castShadow = true;
-  torsoGroup.add(pocket);
-  // Pocket top hem seam
-  const pocketRim = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.018, 0.05), hoodieMat);
-  pocketRim.position.set(0, 0.22, 0.126);
-  torsoGroup.add(pocketRim);
-
-  // Draped White Hood behind neck & collar
-  const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.036, 10, 20), hoodieMat);
-  collarRing.rotation.x = Math.PI / 2 + 0.15;
-  collarRing.position.set(0, 0.535, -0.01);
-  collarRing.castShadow = true;
-  torsoGroup.add(collarRing);
-
-  const drapedHood = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65), hoodieMat);
-  drapedHood.position.set(0, 0.495, -0.095);
-  drapedHood.rotation.x = -0.9;
-  drapedHood.scale.set(1.15, 0.9, 1.05);
-  drapedHood.castShadow = true;
-  torsoGroup.add(drapedHood);
-
+  // Hood inner fold & metallic drawstring aglets + center jacket zip pull
   const hoodFold = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.028, 8, 16, Math.PI * 1.25), hoodInnerMat);
   hoodFold.position.set(0, 0.50, -0.11);
   hoodFold.rotation.set(0.45, 0, Math.PI * 0.88);
   torsoGroup.add(hoodFold);
 
-  // Hanging White Drawstrings with metal aglets
-  [-0.042, 0.042].forEach((xPos) => {
-    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.17, 6), hoodieTrimMat);
-    cord.position.set(xPos, 0.425, 0.145);
-    cord.rotation.z = xPos > 0 ? -0.05 : 0.05;
-    torsoGroup.add(cord);
-    const aglet = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.006, 0.022, 6), metalMat);
-    aglet.position.set(xPos * 1.08, 0.335, 0.147);
-    torsoGroup.add(aglet);
-  });
+  const agletParts = [
+    { geo: new THREE.CylinderGeometry(0.0065, 0.006, 0.022, 6), pos: [-0.045, 0.335, 0.147] },
+    { geo: new THREE.CylinderGeometry(0.0065, 0.006, 0.022, 6), pos: [0.045, 0.335, 0.147] },
+    { geo: new THREE.BoxGeometry(0.012, 0.44, 0.012), pos: [0, 0.28, 0.148] } // Center metal jacket zipper strip
+  ];
+  torsoGroup.add(buildMergedMesh(agletParts, metalMat, { castShadow: false, name: 'PlayerHoodieMetal' }));
+  agletParts.forEach((p) => p.geo.dispose());
 
-  // --- NECK & SCULPTED HEAD + SUNGLASSES ---
+  // --- NECK & HIGH-DETAIL SCULPTED HEAD (Jawline, Chin, Nose Bridge/Tip, Ears, Eyebrows, Layered Hair & Sunglasses!) ---
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.11, 14), skinMat);
   neck.position.set(0, 0.57, 0.005);
   neck.castShadow = true;
@@ -171,91 +157,58 @@ export function createPlayerAvatar() {
   headGroup.position.set(0, 0.695, 0.01);
   torsoGroup.add(headGroup);
 
-  // Cranium + tapered jawline
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 16), skinMat);
-  cranium.scale.set(0.94, 1.08, 1.02);
-  cranium.castShadow = true;
-  headGroup.add(cranium);
+  // Merged sculpted head skin anatomy (cranium, angular jawline, rounded chin, nose bridge+tip, detailed ears!)
+  const headSkinParts = [
+    { geo: new THREE.SphereGeometry(0.118, 20, 16), scale: [0.94, 1.08, 1.02] },
+    { geo: new THREE.CylinderGeometry(0.088, 0.054, 0.092, 14), pos: [0, -0.082, 0.014], scale: [1.02, 1, 0.96] },
+    { geo: new THREE.SphereGeometry(0.036, 10, 8), pos: [0, -0.118, 0.042], scale: [1.05, 0.72, 0.90] }, // Sculpted chin
+    { geo: new THREE.BoxGeometry(0.020, 0.042, 0.024), pos: [0, 0.004, 0.114], rot: [-0.14, 0, 0] }, // Nose bridge
+    { geo: new THREE.SphereGeometry(0.016, 10, 8), pos: [0, -0.018, 0.125], scale: [1.05, 0.82, 0.95] }, // Nose tip
+    { geo: new THREE.SphereGeometry(0.025, 10, 8), pos: [-0.109, -0.008, -0.005], scale: [0.42, 1.18, 0.80] }, // Right ear
+    { geo: new THREE.SphereGeometry(0.025, 10, 8), pos: [0.109, -0.008, -0.005], scale: [0.42, 1.18, 0.80] }   // Left ear
+  ];
+  headGroup.add(buildMergedMesh(headSkinParts, skinMat, { name: 'PlayerHeadSkin' }));
+  headSkinParts.forEach((p) => p.geo.dispose());
 
-  const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.052, 0.09, 14), skinMat);
-  jaw.position.set(0, -0.082, 0.015);
-  jaw.scale.set(1.0, 1, 0.95);
-  headGroup.add(jaw);
-
-  // Nose
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.048, 8), skinMat);
-  nose.position.set(0, -0.012, 0.122);
-  nose.rotation.x = Math.PI * 0.42;
-  headGroup.add(nose);
-
-  // Ears
-  [-0.108, 0.108].forEach((ex) => {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skinMat);
-    ear.position.set(ex, -0.01, -0.005);
-    ear.scale.set(0.45, 1.15, 0.78);
-    headGroup.add(ear);
-  });
-
-  // Subtle mouth & eyebrows
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.008, 0.01), mat(0x7c4632, 0.8));
-  mouth.position.set(0, -0.064, 0.102);
+  // Subtle lips
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.009, 0.012), mat(0x7c4632, 0.78));
+  mouth.position.set(0, -0.064, 0.103);
   headGroup.add(mouth);
 
-  // Styled modern dark Indian hair (layered volume + quiff + back taper)
-  const hairBase = new THREE.Mesh(
-    new THREE.SphereGeometry(0.124, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    hairMat
-  );
-  hairBase.position.set(0, 0.014, -0.008);
-  hairBase.scale.set(0.96, 1.06, 1.05);
-  hairBase.castShadow = true;
-  headGroup.add(hairBase);
+  // Merged sculpted dark Indian hair (layered volume + quiff + side fades + nape taper + expressive eyebrows!)
+  const headHairParts = [
+    { geo: new THREE.SphereGeometry(0.124, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), pos: [0, 0.014, -0.008], scale: [0.96, 1.06, 1.05] },
+    { geo: new THREE.CapsuleGeometry(0.046, 0.095, 6, 10), pos: [0.005, 0.108, 0.055], rot: [0, 0, Math.PI / 2 - 0.14], scale: [1, 1, 0.85] },
+    { geo: new THREE.SphereGeometry(0.112, 14, 10), pos: [0, -0.012, -0.032], scale: [0.95, 0.92, 0.86] },
+    // Expressive eyebrows above sunglasses brow bar
+    { geo: new THREE.BoxGeometry(0.042, 0.009, 0.012), pos: [-0.044, 0.040, 0.106], rot: [0, 0.12, -0.08] },
+    { geo: new THREE.BoxGeometry(0.042, 0.009, 0.012), pos: [0.044, 0.040, 0.106], rot: [0, -0.12, 0.08] }
+  ];
+  headGroup.add(buildMergedMesh(headHairParts, hairMat, { name: 'PlayerHairAndBrows' }));
+  headHairParts.forEach((p) => p.geo.dispose());
 
-  const hairQuiff = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.095, 6, 10), hairMat);
-  hairQuiff.rotation.z = Math.PI / 2 - 0.14;
-  hairQuiff.position.set(0.005, 0.108, 0.055);
-  hairQuiff.scale.set(1, 1, 0.85);
-  headGroup.add(hairQuiff);
-
-  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.112, 14, 10), hairMat);
-  hairBack.position.set(0, -0.012, -0.032);
-  hairBack.scale.set(0.95, 0.92, 0.86);
-  headGroup.add(hairBack);
-
-  // --- SLEEK BLACK SUNGLASSES ---
+  // --- SLEEK BLACK SUNGLASSES (Merged Frame + Reflective Lenses!) ---
   const sunglasses = new THREE.Group();
   sunglasses.position.set(0, 0.012, 0.106);
   headGroup.add(sunglasses);
 
-  // Left & Right Framed Lenses
-  [-0.046, 0.046].forEach((lx) => {
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.014), frameMat);
-    rim.position.set(lx, 0, 0);
-    rim.rotation.y = lx > 0 ? -0.14 : 0.14;
-    sunglasses.add(rim);
+  const sgFrameParts = [
+    { geo: new THREE.BoxGeometry(0.068, 0.042, 0.014), pos: [-0.046, 0, 0], rot: [0, 0.14, 0] },
+    { geo: new THREE.BoxGeometry(0.068, 0.042, 0.014), pos: [0.046, 0, 0], rot: [0, -0.14, 0] },
+    { geo: new THREE.BoxGeometry(0.165, 0.010, 0.014), pos: [0, 0.018, 0.002] },
+    { geo: new THREE.BoxGeometry(0.032, 0.010, 0.012), pos: [0, 0.006, 0.004] },
+    { geo: new THREE.BoxGeometry(0.010, 0.012, 0.125), pos: [-0.088, 0.008, -0.062], rot: [0, -0.14, 0] },
+    { geo: new THREE.BoxGeometry(0.010, 0.012, 0.125), pos: [0.088, 0.008, -0.062], rot: [0, 0.14, 0] }
+  ];
+  sunglasses.add(buildMergedMesh(sgFrameParts, frameMat, { castShadow: false, name: 'SunglassesFrame' }));
+  sgFrameParts.forEach((p) => p.geo.dispose());
 
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.032, 0.016), lensMat);
-    lens.position.set(lx, 0, 0.002);
-    lens.rotation.y = lx > 0 ? -0.14 : 0.14;
-    sunglasses.add(lens);
-  });
-
-  // Top brow bar & nose bridge
-  const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.01, 0.014), frameMat);
-  topBar.position.set(0, 0.018, 0.002);
-  sunglasses.add(topBar);
-
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.01, 0.012), frameMat);
-  bridge.position.set(0, 0.006, 0.004);
-  sunglasses.add(bridge);
-
-  // Side temple arms going back to ears
-  [-0.088, 0.088].forEach((tx) => {
-    const temple = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.012, 0.125), frameMat);
-    temple.position.set(tx, 0.008, -0.062);
-    temple.rotation.y = tx > 0 ? 0.14 : -0.14;
-    sunglasses.add(temple);
-  });
+  const sgLensParts = [
+    { geo: new THREE.BoxGeometry(0.056, 0.032, 0.016), pos: [-0.046, 0, 0.002], rot: [0, 0.14, 0] },
+    { geo: new THREE.BoxGeometry(0.056, 0.032, 0.016), pos: [0.046, 0, 0.002], rot: [0, -0.14, 0] }
+  ];
+  sunglasses.add(buildMergedMesh(sgLensParts, lensMat, { castShadow: false, name: 'SunglassesLenses' }));
+  sgLensParts.forEach((p) => p.geo.dispose());
 
   // --- ARTICULATED ARMS (White Hoodie Sleeves + Ribbed Cuffs + Sculpted Hands) ---
   function buildArm(side) {
@@ -497,7 +450,35 @@ export function createPlayerAvatar() {
     sideStripe.position.set(0, 0.025, -0.01);
     shoeGroup.add(sideStripe);
 
+    // Sculpted sneaker laces & toe guard (layered athletic shoe detail!)
+    const laceParts = [
+      { geo: new THREE.BoxGeometry(0.052, 0.008, 0.012), pos: [0, 0.062, 0.045] },
+      { geo: new THREE.BoxGeometry(0.052, 0.008, 0.012), pos: [0, 0.056, 0.072] },
+      { geo: new THREE.BoxGeometry(0.050, 0.008, 0.012), pos: [0, 0.048, 0.098] }
+    ];
+    shoeGroup.add(buildMergedMesh(laceParts, hoodieTrimMat, { castShadow: false }));
+    laceParts.forEach((p) => p.geo.dispose());
+
     return { hip, knee, shoe: shoeGroup };
+  }
+
+  // Lightweight Distant LOD Proxy (switches in seamlessly when camera is > 46m away, e.g. wide/aerial views!)
+  const lowLodParts = [
+    { geo: new THREE.CylinderGeometry(0.17, 0.15, 0.72, 8), pos: [0, 1.18, 0] },
+    { geo: new THREE.SphereGeometry(0.125, 8, 6), pos: [0, 1.66, 0] },
+    { geo: new THREE.CylinderGeometry(0.14, 0.12, 0.84, 8), pos: [0, 0.44, 0] }
+  ];
+  const lowLodMesh = buildMergedMesh(lowLodParts, hoodieMat, { castShadow: false, receiveShadow: false, name: 'PlayerLowLOD' });
+  lowLodParts.forEach((p) => p.geo.dispose());
+  lowLodMesh.visible = false;
+  root.add(lowLodMesh);
+
+  function updateLOD(camDistSq) {
+    const useHigh = camDistSq <= 46 * 46;
+    if (body.visible !== useHigh) {
+      body.visible = useHigh;
+      lowLodMesh.visible = !useHigh;
+    }
   }
 
   const leftLeg = buildLeg(-1);  // Character's anatomical RIGHT leg (-X when facing +Z)
@@ -949,9 +930,11 @@ export function createPlayerAvatar() {
         let targetTorsoX = 0.44;
         let targetTorsoZ = 0;
 
-        // Default riding posture (both sneaker soles resting flat & hard-touched on top of footpegs!)
-        let lHipX = -0.92, lHipZ = 0.28, lKneeX = 1.15, lShoeX = -0.23;
-        let rHipX = -0.92, rHipZ = -0.28, rKneeX = 1.15, rShoeX = -0.23;
+        // Default riding posture: BOTH sneaker soles HARD-TOUCHED to top of left & right footrests via exact 2-bone IK (zero floating!)
+        const restPegL = solveBikeFootOnPedal(1, 0.275, 0.276, 0.05, -0.036, 0.0, 0, body.position.y);
+        const restPegR = solveBikeFootOnPedal(-1, -0.275, 0.276, 0.05, -0.036, 0.0, 0, body.position.y);
+        let lHipX = restPegL.hipX, lHipZ = restPegL.hipZ, lKneeX = restPegL.kneeX, lShoeX = restPegL.shoeX;
+        let rHipX = restPegR.hipX, rHipZ = restPegR.hipZ, rKneeX = restPegR.kneeX, rShoeX = restPegR.shoeX;
 
         if (kickProgress > 0) {
           // --- KICK-START ANIMATION (Shift + Hold K) ---
@@ -996,10 +979,10 @@ export function createPlayerAvatar() {
           // Bike is stationary -> feet rest on the ground unless actively using pedals!
           if (rearBrakePull > 0.02) {
             // Holding Spacebar rear brake -> lift right foot onto right footrest / rear brake pedal!
-            rHipX = -0.92;
-            rHipZ = -0.28;
-            rKneeX = 1.15;
-            rShoeX = -0.23;
+            rHipX = restPegR.hipX;
+            rHipZ = restPegR.hipZ;
+            rKneeX = restPegR.kneeX;
+            rShoeX = restPegR.shoeX;
           } else {
             rHipX = -0.22;
             rHipZ = -0.36;
@@ -1009,10 +992,10 @@ export function createPlayerAvatar() {
 
           if (clutchHeld || gearShiftProgress > 0) {
             // Pressing Shift (clutch) or shifting gear -> place LEFT leg up onto left footrest!
-            lHipX = -0.92;
-            lHipZ = 0.28;
-            lKneeX = 1.15;
-            lShoeX = -0.23;
+            lHipX = restPegL.hipX;
+            lHipZ = restPegL.hipZ;
+            lKneeX = restPegL.kneeX;
+            lShoeX = restPegL.shoeX;
           } else {
             // Left leg also firmly planted on the ground!
             lHipX = -0.22;
@@ -1577,7 +1560,7 @@ export function createPlayerAvatar() {
     }
   }
 
-  return { group: root, animate };
+  return { group: root, animate, updateLOD };
 }
 
 /**
