@@ -8,7 +8,7 @@ import {
   registerRoadSurfaceSegment,
   registerRoadPad
 } from './islandTerrain.js';
-import { getRoadTexture, getCurbTexture } from './textures.js';
+import { getRoadTexture, getCurbTexture, getAsphaltBumpTexture } from './textures.js';
 
 /**
  * BHAARAT STREETS — CURVED 3D ROAD NETWORK, ARCHITECTURAL BRIDGES,
@@ -316,17 +316,22 @@ export function buildCurvedRoadNetwork(scene) {
   const mapRoadPolylines = [];
 
   const baseRoadTex = getRoadTexture();
+  const asphaltBumpTex = getAsphaltBumpTexture();
   const curbTex = getCurbTexture();
   const roadMat = new THREE.MeshStandardMaterial({
     map: baseRoadTex,
-    roughness: 0.84,
-    metalness: 0.04,
+    bumpMap: asphaltBumpTex,
+    bumpScale: 0.09,
+    roughness: 0.82,
+    metalness: 0.05,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
   });
   const shoulderMat = new THREE.MeshStandardMaterial({
     color: 0x6f757e,
+    bumpMap: asphaltBumpTex,
+    bumpScale: 0.07,
     roughness: 0.88,
     metalness: 0.04,
     polygonOffset: true,

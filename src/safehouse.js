@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './islandTerrain.js';
+import { getPlasterBumpTexture } from './textures.js';
 
 // Player Safehouse location on a dead-flat plot inside the Residency district!
 export const SAFEHOUSE_POS = { x: 3260, z: -2280, rotY: 0 };
@@ -74,8 +75,9 @@ export function buildResidencySafehouse(parentGroup) {
   parentGroup.add(group);
 
   // Materials
-  const extWallMat = new THREE.MeshStandardMaterial({ color: 0xf5e6d3, roughness: 0.85 });
-  const intWallMat = new THREE.MeshStandardMaterial({ color: 0xfbf7f0, roughness: 0.88 });
+  const plasterBump = getPlasterBumpTexture();
+  const extWallMat = new THREE.MeshStandardMaterial({ color: 0xf5e6d3, bumpMap: plasterBump, bumpScale: 0.055, roughness: 0.84 });
+  const intWallMat = new THREE.MeshStandardMaterial({ color: 0xfbf7f0, bumpMap: plasterBump, bumpScale: 0.035, roughness: 0.86 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 });
   const marbleTex = makeFloorTileTexture('#efeae0', '#e3dcd0');
   const floorMat = new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.42 });

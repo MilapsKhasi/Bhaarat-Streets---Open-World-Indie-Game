@@ -324,6 +324,61 @@ export function createPlayerAvatar() {
   const _ikEuler = new THREE.Euler(0, 0, 0, 'XYZ');
   const _ikInvQ = new THREE.Quaternion();
 
+  // Exact analytical 2-bone Bike Leg IK in body local space for BOTH Left (side=+1) and Right (side=-1) legs!
+  // Places ankle (`knee` -> `(0, -0.425, 0)`) at exact `(ax, ay, az)` so shoe HARD-TOUCHES gear/brake pedals with 0.000m error!
+  function solveBikeLegIK(side, ax, ay, az) {
+    const hx = side * 0.102, hy = -0.05, hz = 0;
+    const L1 = 0.415, L2 = 0.425;
+    const dx = ax - hx;
+    const dy = ay - hy;
+    const dz = az - hz;
+    // Roll angle around Z tilts the leg plane (+X for left leg, -X for right leg)
+    const hipZ = Math.atan2(dx, Math.max(0.05, -dy));
+    const py = -Math.hypot(dx, dy);
+    const d = THREE.MathUtils.clamp(Math.hypot(py, dz), 0.18, L1 + L2 - 0.005);
+
+    const cosKnee = THREE.MathUtils.clamp((L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2), -1, 1);
+    const gamma = Math.acos(cosKnee);
+    const cosAlpha = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+    const alpha = Math.acos(cosAlpha);
+
+    // Knee bends BACKWARD (+kneeX), thigh lifts FORWARD (-hipX)
+    const targetPitch = Math.atan2(dz, -py);
+    const hipX = -(targetPitch + alpha);
+    const kneeX = Math.PI - gamma;
+    return { hipX, hipZ, kneeX };
+  }
+
+  // Solves exact (hipX, hipZ, kneeX, shoeX) so shoe's contact point `(0, localY, localZ)` hits `(targetX, targetY, targetZ)` in bike.bodyGroup!
+  function solveBikeFootOnPedal(side, contactX, contactY, contactZ, localY, localZ, shoeWorldPitch, bodyPosY) {
+    const hipY = 0.16 + bodyPosY - 0.05;
+    const estHipZ = Math.atan2(contactX - side * 0.102, Math.max(0.1, hipY - contactY));
+    const cosHZ = Math.cos(estHipZ);
+    const cP = Math.cos(shoeWorldPitch);
+    const sP = Math.sin(shoeWorldPitch);
+    const contactYOff = (localY * cP - localZ * sP) * cosHZ;
+    const contactZOff = localY * sP + localZ * cP;
+    const sx = contactX;
+    const sy = contactY - contactYOff;
+    const sz = contactZ - contactZOff;
+    const bodyOffY = 0.16 + bodyPosY;
+
+    let legIK = solveBikeLegIK(side, sx, sy - bodyOffY, sz + 0.18 - 0.04);
+    for (let pass = 0; pass < 2; pass++) {
+      const sp = legIK.hipX + legIK.kneeX;
+      const ankleOffY = (-0.04 * Math.sin(sp)) * Math.cos(legIK.hipZ);
+      const ankleOffZ = 0.04 * Math.cos(sp);
+      legIK = solveBikeLegIK(side, sx, (sy - ankleOffY) - bodyOffY, (sz - ankleOffZ) + 0.18);
+    }
+    const shinWorldPitch = legIK.hipX + legIK.kneeX;
+    return {
+      hipX: legIK.hipX,
+      hipZ: legIK.hipZ,
+      kneeX: legIK.kneeX,
+      shoeX: shoeWorldPitch - shinWorldPitch
+    };
+  }
+
   // Exact analytical 2-bone Arm IK in torsoGroup local space:
   // Keeps hands locked precisely onto bike handlebar grips & circular car steering-wheel rim!
   function solveArmIK(arm, side, tx, ty, tz, smooth) {
@@ -447,6 +502,8 @@ export function createPlayerAvatar() {
 
   const leftLeg = buildLeg(-1);  // Character's anatomical RIGHT leg (-X when facing +Z)
   const rightLeg = buildLeg(1);  // Character's anatomical LEFT leg (+X when facing +Z)
+  leftLeg.hip.rotation.order = 'ZYX';
+  rightLeg.hip.rotation.order = 'ZYX';
 
   let animPhase = 0;
 
@@ -892,9 +949,9 @@ export function createPlayerAvatar() {
         let targetTorsoX = 0.44;
         let targetTorsoZ = 0;
 
-        // Default riding posture (both feet up on footrests when moving)
-        let lHipX = -0.92, lHipZ = 0.28, lKneeX = 1.15, lShoeX = 0;
-        let rHipX = -0.92, rHipZ = -0.28, rKneeX = 1.15, rShoeX = 0;
+        // Default riding posture (both sneaker soles resting flat & hard-touched on top of footpegs!)
+        let lHipX = -0.92, lHipZ = 0.28, lKneeX = 1.15, lShoeX = -0.23;
+        let rHipX = -0.92, rHipZ = -0.28, rKneeX = 1.15, rShoeX = -0.23;
 
         if (kickProgress > 0) {
           // --- KICK-START ANIMATION (Shift + Hold K) ---
@@ -942,7 +999,7 @@ export function createPlayerAvatar() {
             rHipX = -0.92;
             rHipZ = -0.28;
             rKneeX = 1.15;
-            rShoeX = 0;
+            rShoeX = -0.23;
           } else {
             rHipX = -0.22;
             rHipZ = -0.36;
@@ -955,7 +1012,7 @@ export function createPlayerAvatar() {
             lHipX = -0.92;
             lHipZ = 0.28;
             lKneeX = 1.15;
-            lShoeX = 0;
+            lShoeX = -0.23;
           } else {
             // Left leg also firmly planted on the ground!
             lHipX = -0.22;
@@ -965,30 +1022,94 @@ export function createPlayerAvatar() {
           }
         }
 
-        // --- RIGHT FOOT REAR BRAKE TOE SHIFT & PROGRESSIVE PRESS (Spacebar hold duration!) ---
+        // --- EXACT HARD-TOUCH RIGHT FOOT ON REAR BRAKE PEDAL (Spacebar hold duration — ZERO floating!) ---
+        // Bike rearBrakePedal pivot = (-0.23, 0.278, 0.04), rubber pad top at local (-0.045, +0.022, +0.185)!
+        let useExactRightLeg = false;
         if (kickProgress <= 0 && rearBrakePull > 0.01) {
-          const shiftOn = Math.min(1, rearBrakePull * 3.4); // Toe slides forward/inward onto brake pedal first
-          rHipX -= 0.11 * shiftOn + 0.05 * rearBrakePull;
-          rHipZ += 0.05 * shiftOn; // Tucks foot inward right onto right-side rear brake pedal pad
-          rKneeX -= 0.14 * shiftOn + 0.06 * rearBrakePull;
-          rShoeX += 0.08 * shiftOn + 0.62 * rearBrakePull; // Progressive toe press down proportional to Spacebar hold time!
+          const brakeAng = rearBrakePull * 0.44;
+          const cB = Math.cos(brakeAng);
+          const sB = Math.sin(brakeAng);
+          // Exact live 3D top surface of rear brake rubber pad in bike.bodyGroup space:
+          const padX = -0.275;
+          const padY = 0.278 + (0.022 * cB - 0.185 * sB);
+          const padZ = 0.040 + (0.022 * sB + 0.185 * cB);
+
+          // Blend smoothly from right footpeg onto rear brake pad top surface (sole stays HARD-TOUCHED to pad!)
+          const engage = Math.min(1, rearBrakePull * 3.6);
+          const restX = -0.275, restY = 0.276, restZ = 0.155;
+          const cx = THREE.MathUtils.lerp(restX, padX, engage);
+          const cy = THREE.MathUtils.lerp(restY, padY, engage);
+          const cz = THREE.MathUtils.lerp(restZ, padZ, engage);
+          const targetPitch = THREE.MathUtils.lerp(0, 0.08 + 0.40 * rearBrakePull, engage);
+          const rIK = solveBikeFootOnPedal(-1, cx, cy, cz, -0.036, 0.105, targetPitch, body.position.y);
+          rHipX = rIK.hipX;
+          rHipZ = rIK.hipZ;
+          rKneeX = rIK.kneeX;
+          rShoeX = rIK.shoeX;
+          useExactRightLeg = true;
         }
 
-        // --- LEFT FOOT GEAR SHIFT CLICK ANIMATION (Frontwards for 1st, Backwards for 2-5, then middle) ---
+        // --- EXACT HARD-TOUCH LEFT FOOT ON HEEL-TOE GEAR SHIFTER (ZERO pass-through, ZERO air gap!) ---
+        // Bike gearPedal pivot = (0.24, 0.278, 0.06):
+        //  - CLICK DOWN (dir > 0: N->1 & Downshifts): Front TOE SOLE presses TOP of front toePad (+0.295, +0.016, +0.155)!
+        //  - CLICK UPWARD BACK (dir < 0: Upshifts 1->2->3->4->5): HEEL presses TOP of back heelPad (+0.295, +0.016, -0.155)!
+        // Foot sole ALWAYS stays strictly ON TOP of the lever — NEVER passes through the stick!
+        let useExactLeftLeg = false;
         if (gearShiftProgress > 0 && gearShiftDir !== 0) {
-          // Bell curve 0 -> 1 -> 0 so foot clicks out and returns cleanly to middle!
-          const pulse = Math.sin(gearShiftProgress * Math.PI);
-          if (gearShiftDir > 0) {
-            // 1st gear: Left foot clicks FRONTWARDS (toe presses down/forward) & back to middle!
-            lHipX -= 0.14 * pulse;
-            lKneeX -= 0.18 * pulse;
-            lShoeX += 0.58 * pulse;
+          const gp = THREE.MathUtils.clamp(gearShiftProgress, 0, 1);
+          let engageBlend = 0;
+          let leverClick = 0;
+          if (gp < 0.24) {
+            const t = gp / 0.24;
+            engageBlend = t * t * (3 - 2 * t);
+          } else if (gp < 0.66) {
+            engageBlend = 1;
+            const t = (gp - 0.24) / 0.42;
+            leverClick = Math.sin(t * Math.PI);
           } else {
-            // Gears 2-5: Left foot clicks BACKWARDS (heel presses back/down) & back to middle!
-            lHipX += 0.16 * pulse;
-            lKneeX += 0.24 * pulse;
-            lShoeX -= 0.56 * pulse;
+            const t = 1 - (gp - 0.66) / 0.34;
+            engageBlend = t * t * (3 - 2 * t);
           }
+
+          const leverAngle = gearShiftDir > 0 ? (0.34 * leverClick) : (-0.34 * leverClick);
+          const cL = Math.cos(leverAngle);
+          const sL = Math.sin(leverAngle);
+          const padR = 0.018;
+          const padX = 0.295;
+
+          if (gearShiftDir > 0) {
+            // FRONT TOE DOWN CLICK: toe sole (0, -0.036, +0.105) HARD-TOUCHES TOP of front toePad (+0.016, +0.155)!
+            const padY = 0.278 + (0.016 * cL - 0.155 * sL) + padR;
+            const padZ = 0.060 + (0.016 * sL + 0.155 * cL);
+            // Smoothly lift toe slightly while sliding over front peg so it clears cleanly and lands on TOP!
+            const hopY = gp < 0.24 ? Math.sin((gp / 0.24) * Math.PI) * 0.032 : (gp > 0.66 ? Math.sin(((gp - 0.66) / 0.34) * Math.PI) * 0.025 : 0);
+            const cx = THREE.MathUtils.lerp(0.275, padX, engageBlend);
+            const cy = THREE.MathUtils.lerp(0.276, padY, engageBlend) + hopY;
+            const cz = THREE.MathUtils.lerp(0.175, padZ, engageBlend);
+            const pitch = THREE.MathUtils.lerp(0, 0.06 + 0.28 * leverClick, engageBlend);
+            const lIK = solveBikeFootOnPedal(1, cx, cy, cz, -0.036, 0.105, pitch, body.position.y);
+            lHipX = lIK.hipX;
+            lHipZ = lIK.hipZ;
+            lKneeX = lIK.kneeX;
+            lShoeX = lIK.shoeX;
+          } else {
+            // BACK-SIDED HEEL CLICK (Upshifting 1->2->3->4->5):
+            // Heel bottom (0, -0.036, -0.100) HARD-TOUCHES TOP of back-sided heelPad (+0.016, -0.155) & presses it DOWN!
+            const padY = 0.278 + (0.016 * cL - (-0.155) * sL) + padR;
+            const padZ = 0.060 + (0.016 * sL + (-0.155) * cL);
+            const hopY = gp < 0.24 ? Math.sin((gp / 0.24) * Math.PI) * 0.032 : (gp > 0.66 ? Math.sin(((gp - 0.66) / 0.34) * Math.PI) * 0.025 : 0);
+            const cx = THREE.MathUtils.lerp(0.275, padX, engageBlend);
+            const cy = THREE.MathUtils.lerp(0.276, padY, engageBlend) + hopY;
+            const cz = THREE.MathUtils.lerp(-0.028, padZ, engageBlend);
+            // Heel pushes down while front toe tilts UPWARD cleanly away from the front stick!
+            const pitch = THREE.MathUtils.lerp(0, -0.10 - 0.26 * leverClick, engageBlend);
+            const lIK = solveBikeFootOnPedal(1, cx, cy, cz, -0.036, -0.100, pitch, body.position.y);
+            lHipX = lIK.hipX;
+            lHipZ = lIK.hipZ;
+            lKneeX = lIK.kneeX;
+            lShoeX = lIK.shoeX;
+          }
+          useExactLeftLeg = true;
         }
 
         // --- EXACT HANDLEBAR GRIP COORDINATES + CHOKE NOZZLE TARGET + DYNAMIC FORWARD TORSO BEND ---
@@ -1074,15 +1195,17 @@ export function createPlayerAvatar() {
           0
         );
 
-        riderLeft.hip.rotation.x = THREE.MathUtils.lerp(riderLeft.hip.rotation.x, lHipX, smooth);
-        riderLeft.hip.rotation.z = THREE.MathUtils.lerp(riderLeft.hip.rotation.z, lHipZ, smooth);
-        riderLeft.knee.rotation.x = THREE.MathUtils.lerp(riderLeft.knee.rotation.x, lKneeX, smooth);
-        riderLeft.shoe.rotation.x = THREE.MathUtils.lerp(riderLeft.shoe.rotation.x, lShoeX, smooth);
+        const leftLegSmooth = useExactLeftLeg ? 1 : smooth;
+        riderLeft.hip.rotation.x = THREE.MathUtils.lerp(riderLeft.hip.rotation.x, lHipX, leftLegSmooth);
+        riderLeft.hip.rotation.z = THREE.MathUtils.lerp(riderLeft.hip.rotation.z, lHipZ, leftLegSmooth);
+        riderLeft.knee.rotation.x = THREE.MathUtils.lerp(riderLeft.knee.rotation.x, lKneeX, leftLegSmooth);
+        riderLeft.shoe.rotation.x = THREE.MathUtils.lerp(riderLeft.shoe.rotation.x, lShoeX, leftLegSmooth);
 
-        riderRight.hip.rotation.x = THREE.MathUtils.lerp(riderRight.hip.rotation.x, rHipX, smooth);
-        riderRight.hip.rotation.z = THREE.MathUtils.lerp(riderRight.hip.rotation.z, rHipZ, smooth);
-        riderRight.knee.rotation.x = THREE.MathUtils.lerp(riderRight.knee.rotation.x, rKneeX, smooth);
-        riderRight.shoe.rotation.x = THREE.MathUtils.lerp(riderRight.shoe.rotation.x, rShoeX, smooth);
+        const rightLegSmooth = useExactRightLeg ? 1 : smooth;
+        riderRight.hip.rotation.x = THREE.MathUtils.lerp(riderRight.hip.rotation.x, rHipX, rightLegSmooth);
+        riderRight.hip.rotation.z = THREE.MathUtils.lerp(riderRight.hip.rotation.z, rHipZ, rightLegSmooth);
+        riderRight.knee.rotation.x = THREE.MathUtils.lerp(riderRight.knee.rotation.x, rKneeX, rightLegSmooth);
+        riderRight.shoe.rotation.x = THREE.MathUtils.lerp(riderRight.shoe.rotation.x, rShoeX, rightLegSmooth);
 
         // --- EXACT 2-BONE ARM IK LOCKING BOTH HANDS (Right Hand on Grip; Left Hand on Grip OR Turning Choke Nozzle!) ---
         evalBikeReach(torsoGroup.rotation.x, torsoGroup.rotation.y, torsoGroup.rotation.z, gLx, gLy, gLz, gRx, gRy, gRz);

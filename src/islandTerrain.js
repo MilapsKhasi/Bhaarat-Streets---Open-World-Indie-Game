@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_HALF, SEA_LEVEL } from './cityData.js';
+import { getTerrainBumpTexture } from './textures.js';
 
 /**
  * BHAARAT STREETS — 12.4 km × 12.4 km ORGANIC 3D ISLAND GEOGRAPHY & HEIGHTFIELD ENGINE
@@ -883,7 +884,9 @@ export function buildIslandTerrainAndOcean(scene) {
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: createTerrainDetailTexture(),
-    roughness: 0.93,
+    bumpMap: getTerrainBumpTexture(),
+    bumpScale: 0.16,
+    roughness: 0.91,
     metalness: 0.02
   });
 

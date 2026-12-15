@@ -4,22 +4,25 @@ import {
   getTruckSideTexture,
   getLicensePlateTexture,
   getHeadlightPoolTexture,
-  getSoftGlowTexture
+  getSoftGlowTexture,
+  getTireTreadTexture
 } from './textures.js';
 import { createHumanNPC } from './characters.js';
 import { WORLD_HALF } from './cityData.js';
 import { getGroundHeight } from './islandTerrain.js';
 
-const tireMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.92 });
-const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d8de, roughness: 0.28, metalness: 0.85 });
-const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.14, metalness: 0.95 });
-const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
+const tireTreadTex = getTireTreadTexture();
+const tireMat = new THREE.MeshStandardMaterial({ color: 0x16171a, bumpMap: tireTreadTex, bumpScale: 0.042, roughness: 0.90, metalness: 0.04 });
+const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.20, metalness: 0.88, envMapIntensity: 1.35 });
+const chromeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.09, metalness: 0.96, envMapIntensity: 1.5 });
+const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.36, metalness: 0.72, envMapIntensity: 1.15 });
 const glassMat = new THREE.MeshStandardMaterial({
-  color: 0x1e293b,
+  color: 0x172536,
   transparent: true,
-  opacity: 0.52,
-  roughness: 0.08,
-  metalness: 0.55
+  opacity: 0.54,
+  roughness: 0.05,
+  metalness: 0.68,
+  envMapIntensity: 1.45
 });
 const seatMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.85 });
 const indicatorMat = new THREE.MeshStandardMaterial({
@@ -1182,11 +1185,11 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
   // Left & Right Footrests (Footpegs), Left Gear Shifter Pedal (+X), & Right Chrome Kick-Start Lever (-X)!
   const rubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
 
-  // Left & Right rider footpegs + Rear Pillion Passenger Footrests (Footpegs) & Grab Rail!
-  [0.26, -0.26].forEach((px) => {
+  // Left & Right rider footpegs (aligned directly under flat sneaker soles!) + Rear Pillion Footrests & Grab Rail
+  [0.27, -0.27].forEach((px) => {
     const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.16, 8), rubberMat);
     peg.rotation.z = Math.PI / 2;
-    peg.position.set(px, 0.36, -0.02);
+    peg.position.set(px, 0.252, 0.05);
     bodyGroup.add(peg);
 
     // Pillion passenger rear footpeg on BOTH left (+X) & right (-X) sides!
@@ -1208,28 +1211,32 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
   grabBar.position.set(0, 0.85, -0.74);
   bodyGroup.add(grabBar);
 
-  // Left side (+X): Heel-Toe Gear Shifter Pedal Pivot (tips forward for 1st, backward for 2-5!)
+  // Left side (+X): Indian Heel-Toe Gear Shift Lever (Front toe pad = DOWN for N->1 & downshifts; Back heel pad = UP shifts!)
+  // Pivot at (0.24, 0.278, 0.06); front toePad at (+0.295, 0.294, +0.215), back heelPad at (+0.295, 0.294, -0.095), radius 0.018!
   const gearPedal = new THREE.Group();
-  gearPedal.position.set(0.24, 0.36, 0.04);
-  const pedalBar = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.024, 0.34), chromeMat);
+  gearPedal.position.set(0.24, 0.278, 0.06);
+  const pedalBar = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.020, 0.32), chromeMat);
+  pedalBar.position.set(0, 0.010, 0);
   gearPedal.add(pedalBar);
-  const toePad = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.09, 8), rubberMat);
+  const toePad = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.095, 10), rubberMat);
   toePad.rotation.z = Math.PI / 2;
-  toePad.position.set(0.04, 0.01, 0.16);
+  toePad.position.set(0.055, 0.016, 0.155);
   gearPedal.add(toePad);
-  const heelPad = toePad.clone();
-  heelPad.position.set(0.04, 0.02, -0.15);
+  const heelPad = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.095, 10), rubberMat);
+  heelPad.rotation.z = Math.PI / 2;
+  heelPad.position.set(0.055, 0.016, -0.155);
   gearPedal.add(heelPad);
   bodyGroup.add(gearPedal);
 
-  // Right side (-X): Chrome Rear Brake Foot Pedal (presses downward smoothly while holding Spacebar!)
+  // Right side (-X): Chrome Rear Brake Foot Pedal (hard-touched by right foot toe via 2-bone IK!)
+  // Pivot at (-0.23, 0.278, 0.04); rubber brake pad top at local (-0.045, +0.022, +0.185)!
   const rearBrakePedal = new THREE.Group();
-  rearBrakePedal.position.set(-0.23, 0.36, -0.02);
-  const rbBar = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.022, 0.24), chromeMat);
-  rbBar.position.set(0, 0, 0.10);
+  rearBrakePedal.position.set(-0.23, 0.278, 0.04);
+  const rbBar = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.020, 0.20), chromeMat);
+  rbBar.position.set(0, 0.008, 0.09);
   rearBrakePedal.add(rbBar);
-  const rbPad = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.016, 0.048), rubberMat);
-  rbPad.position.set(-0.032, 0.014, 0.21);
+  const rbPad = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.016, 0.052), rubberMat);
+  rbPad.position.set(-0.045, 0.014, 0.185);
   rearBrakePedal.add(rbPad);
   bodyGroup.add(rearBrakePedal);
 
@@ -1682,6 +1689,18 @@ export function createIndianVehicle(spec) {
       }
     }
   };
+
+  // Ensure all solid meshes on every vehicle cast & receive soft shadows + crisp glossy PBR response!
+  built.bodyGroup.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mat = obj.material;
+    if (mat.isMeshBasicMaterial || mat.transparent) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    if (mat.isMeshStandardMaterial && mat.metalness >= 0.25 && mat.roughness <= 0.45) {
+      mat.envMapIntensity = Math.max(mat.envMapIntensity || 1.0, 1.3);
+    }
+  });
 
   // Start traffic vehicles with crisp headlights ON (and brake lights OFF until they brake!)
   if (isTraffic) {

@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { WORLD_HALF, getDistrictAt, DISTRICTS } from './cityData.js';
 import { getGroundHeight } from './islandTerrain.js';
 import { buildIndianCityWorld } from './worldBuilder.js';
@@ -23,6 +28,7 @@ const menuDistrictEl = document.getElementById('menu-district');
 const menuTimeEl = document.getElementById('menu-time');
 const menuRmEl = document.getElementById('menu-rm');
 const menuFpsEl = document.getElementById('menu-fps');
+const menuQualityBtn = document.getElementById('m-quality');
 const fullmapModal = document.getElementById('fullmap-modal');
 
 // Petrol Pump Litre Selector & Cutscene HUD
@@ -87,46 +93,193 @@ function setProgress(pct, msg) {
   loadingStatus.textContent = msg;
 }
 
-// --- SCENE, RENDERER & CAMERA ---
+// --- SCENE, RENDERER & CAMERA (Realistic PBR + SRGB + ACESFilmic + Soft Shadows) ---
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x88c5f0);
-scene.fog = new THREE.FogExp2(0xc7dff0, 0.0021);
+scene.fog = new THREE.FogExp2(0xc7dff0, 0.0018);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 520);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
 
+// Procedural Sky/Ground PMREM Environment Map (gives metallic chrome, mirrors & glossy bike/car paint true PBR reflections!)
+(function buildProceduralEnvironment() {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const envDome = new THREE.Mesh(
+    new THREE.SphereGeometry(50, 24, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x3b82c4) },
+        uHoriz: { value: new THREE.Color(0xe6f2ff) },
+        uGround: { value: new THREE.Color(0x6d6354) }
+      },
+      vertexShader: `
+        varying vec3 vPos;
+        void main() {
+          vPos = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uHoriz;
+        uniform vec3 uGround;
+        varying vec3 vPos;
+        void main() {
+          float h = vPos.y;
+          vec3 col = h >= 0.0
+            ? mix(uHoriz, uTop, pow(clamp(h, 0.0, 1.0), 0.55))
+            : mix(uHoriz, uGround, pow(clamp(-h, 0.0, 1.0), 0.45));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    })
+  );
+  envScene.add(envDome);
+  const envRT = pmrem.fromScene(envScene, 0.04);
+  scene.environment = envRT.texture;
+  pmrem.dispose();
+  envDome.geometry.dispose();
+  envDome.material.dispose();
+})();
+
+// --- REALISTIC GRADIENT ATMOSPHERIC SKY DOME SHADER ---
+const skyUniforms = {
+  uTopColor: { value: new THREE.Color(0x2d74c4) },
+  uHorizonColor: { value: new THREE.Color(0xcde6f9) },
+  uGroundColor: { value: new THREE.Color(0x9fb3c2) },
+  uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
+  uSunColor: { value: new THREE.Color(0xfff4cf) },
+  uSunStrength: { value: 1.0 }
+};
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(4200, 32, 20),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: skyUniforms,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uSunStrength;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = d.y;
+        vec3 sky = h >= 0.0
+          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.52))
+          : mix(uHorizonColor, uGroundColor, pow(clamp(-h, 0.0, 1.0), 0.42));
+        float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+        // Soft atmospheric sun halo + crisp solar core
+        sky += uSunColor * (pow(sunAmt, 12.0) * 0.24 + pow(sunAmt, 220.0) * 1.15) * uSunStrength;
+        gl_FragColor = vec4(sky, 1.0);
+      }
+    `
+  })
+);
+skyDome.frustumCulled = false;
+scene.add(skyDome);
+
 // --- LIGHTING & TIME-OF-DAY PRESETS ---
-const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0x8b7355, 0.85);
+const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0x8b7355, 0.92);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.9);
+const sunLight = new THREE.DirectionalLight(0xfff4d6, 2.05);
 sunLight.position.set(70, 115, 65);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
 sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 280;
-const shadowBounds = 75;
+sunLight.shadow.camera.far = 290;
+let shadowBounds = 80;
 sunLight.shadow.camera.left = -shadowBounds;
 sunLight.shadow.camera.right = shadowBounds;
 sunLight.shadow.camera.top = shadowBounds;
 sunLight.shadow.camera.bottom = -shadowBounds;
-sunLight.shadow.bias = -0.0005;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.032;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
 const sunDisc = new THREE.Mesh(
-  new THREE.SphereGeometry(18, 16, 16),
+  new THREE.SphereGeometry(14, 16, 16),
   new THREE.MeshBasicMaterial({ color: 0xfff3b0 })
 );
+sunDisc.visible = false; // Rendered cleanly inside the atmospheric Sky Dome shader!
 scene.add(sunDisc);
+
+// --- LIGHTWEIGHT POST-PROCESSING (Soft Bloom + Subtle Vignette with Auto-FPS Disable!) ---
+const VignetteShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uDarkness: { value: 0.26 },
+    uOffset: { value: 1.15 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uDarkness;
+    uniform float uOffset;
+    varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec2 uv = (vUv - vec2(0.5)) * vec2(uOffset);
+      float vig = clamp(1.0 - dot(uv, uv) * uDarkness, 0.72, 1.0);
+      gl_FragColor = vec4(texel.rgb * vig, texel.a);
+    }
+  `
+};
+
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.22, // Subtle, clean bloom strength (highlights headlights/sun without washing out sky)
+  0.42, // Soft radius
+  0.90  // High threshold so only bright lights/reflections bloom
+);
+const vignettePass = new ShaderPass(VignetteShader);
+const outputPass = new OutputPass();
+composer.addPass(renderPass);
+composer.addPass(bloomPass);
+composer.addPass(vignettePass);
+composer.addPass(outputPass);
+
+// Graphics Quality Presets (Low / Medium / High) for smooth ~60 FPS on any PC or mobile!
+const QUALITY_PRESETS = [
+  { id: 'low', label: 'Low', maxDpr: 1.0, shadows: false, shadowSize: 512, shadowSpan: 45, postFx: false, rangeIdx: 0 },
+  { id: 'medium', label: 'Medium', maxDpr: 1.5, shadows: true, shadowSize: 1024, shadowSpan: 65, postFx: false, rangeIdx: 1 },
+  { id: 'high', label: 'High', maxDpr: 2.0, shadows: true, shadowSize: 2048, shadowSpan: 85, postFx: true, rangeIdx: 1 }
+];
+let qualityIdx = 2; // Default: High (auto-disables postFx if FPS drops!)
+let postFxEnabled = true;
+let lowFpsStreak = 0;
 
 // Dynamic Real-Time Headlight SpotLight & Rear Red Brake/Tail PointLight on active vehicle
 // Physically accurate inverse-square falloff (decay = 2.0) & soft penumbra prevent harsh polygon edges or white blowout!
@@ -149,27 +302,35 @@ const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: tr
 const TIME_PRESETS = [
   {
     name: 'Afternoon', icon: '☀️',
-    sky: 0x7ec2f2, fog: 0xc2ddf0, fogDensity: 0.0019,
-    sunColor: 0xfff5dc, sunInt: 1.95, hemiSky: 0xdff2ff, hemiGnd: 0x8c7758, hemiInt: 0.88,
-    sunDir: [80, 120, 60], lampGlow: 0.15, exposure: 1.12
+    sky: 0x7ec2f2, skyTop: 0x2a6fc2, skyHorizon: 0xd0e8fa, skyGround: 0xa2b3be,
+    fog: 0xc8e0f2, fogDensity: 0.0016,
+    sunColor: 0xfff4d9, sunInt: 2.05, sunStrength: 1.0,
+    hemiSky: 0xdff2ff, hemiGnd: 0x8c7758, hemiInt: 0.92,
+    sunDir: [80, 120, 60], lampGlow: 0.15, exposure: 1.08
   },
   {
     name: 'Indian Sunset', icon: '🌇',
-    sky: 0xe8834a, fog: 0xe08f5c, fogDensity: 0.0024,
-    sunColor: 0xff8c42, sunInt: 1.75, hemiSky: 0xffb380, hemiGnd: 0x5c3e30, hemiInt: 0.72,
-    sunDir: [-140, 38, -80], lampGlow: 1.6, exposure: 1.05
+    sky: 0xe8834a, skyTop: 0x3b4d82, skyHorizon: 0xf69a5c, skyGround: 0x6e4b3a,
+    fog: 0xe49664, fogDensity: 0.0021,
+    sunColor: 0xff934d, sunInt: 1.85, sunStrength: 1.25,
+    hemiSky: 0xffb380, hemiGnd: 0x5c3e30, hemiInt: 0.76,
+    sunDir: [-140, 38, -80], lampGlow: 1.6, exposure: 1.04
   },
   {
     name: 'Bazaar Night', icon: '🌙',
-    sky: 0x091024, fog: 0x0e1730, fogDensity: 0.0026,
-    sunColor: 0x8ea8d8, sunInt: 0.48, hemiSky: 0x354b7a, hemiGnd: 0x1c2436, hemiInt: 0.48,
-    sunDir: [-70, 105, -90], lampGlow: 2.25, exposure: 0.96
+    sky: 0x091024, skyTop: 0x050914, skyHorizon: 0x15223e, skyGround: 0x0a101d,
+    fog: 0x0e1730, fogDensity: 0.0023,
+    sunColor: 0x8ea8d8, sunInt: 0.52, sunStrength: 0.35,
+    hemiSky: 0x354b7a, hemiGnd: 0x1c2436, hemiInt: 0.52,
+    sunDir: [-70, 105, -90], lampGlow: 2.25, exposure: 0.98
   },
   {
     name: 'Fresh Morning', icon: '🌤️',
-    sky: 0x99d6ff, fog: 0xd8eefc, fogDensity: 0.0021,
-    sunColor: 0xfff8e7, sunInt: 1.65, hemiSky: 0xe8f6ff, hemiGnd: 0x8a816b, hemiInt: 0.92,
-    sunDir: [130, 68, -45], lampGlow: 0.1, exposure: 1.1
+    sky: 0x99d6ff, skyTop: 0x3e88d6, skyHorizon: 0xe4f2fc, skyGround: 0xb0b8b0,
+    fog: 0xdcedfa, fogDensity: 0.0018,
+    sunColor: 0xfff8e7, sunInt: 1.75, sunStrength: 0.95,
+    hemiSky: 0xe8f6ff, hemiGnd: 0x8a816b, hemiInt: 0.95,
+    sunDir: [130, 68, -45], lampGlow: 0.1, exposure: 1.08
   }
 ];
 let timeIndex = 0;
@@ -217,7 +378,7 @@ async function initGame() {
   mapRenderer = createMapRenderer({ mapRoadPolylines: world.mapRoadPolylines });
 
   applyTimePreset(0);
-  applyViewRangePreset(1);
+  applyGraphicsQuality(2); // High quality default (auto-disables bloom/vignette if FPS drops!)
 
   setProgress(100, 'Ready!');
   await new Promise((r) => setTimeout(r, 180));
@@ -245,6 +406,13 @@ function applyTimePreset(idx) {
   hemiLight.groundColor.setHex(t.hemiGnd);
   hemiLight.intensity = t.hemiInt;
   renderer.toneMappingExposure = t.exposure;
+  skyUniforms.uTopColor.value.setHex(t.skyTop);
+  skyUniforms.uHorizonColor.value.setHex(t.skyHorizon);
+  skyUniforms.uGroundColor.value.setHex(t.skyGround);
+  skyUniforms.uSunColor.value.setHex(t.sunColor);
+  skyUniforms.uSunDir.value.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]).normalize();
+  skyUniforms.uSunStrength.value = t.sunStrength;
+  bloomPass.strength = timeIndex === 2 ? 0.34 : 0.18;
   sunDisc.material.color.setHex(timeIndex === 2 ? 0xdbeafe : 0xfff0b3);
   if (world) {
     world.streetLights.forEach((m) => { m.emissiveIntensity = t.lampGlow; });
@@ -276,6 +444,42 @@ function applyViewRangePreset(idx) {
   camera.updateProjectionMatrix();
   scene.fog.density = TIME_PRESETS[timeIndex].fogDensity * p.fogScale * (playerState.camMode === 4 ? 0.12 : 1.0);
   menuRmEl.textContent = `👁️ ${p.label}`;
+}
+
+function applyGraphicsQuality(idx) {
+  qualityIdx = idx % QUALITY_PRESETS.length;
+  const q = QUALITY_PRESETS[qualityIdx];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxDpr));
+  renderer.shadowMap.enabled = q.shadows;
+  sunLight.castShadow = q.shadows;
+  if (q.shadows) {
+    shadowBounds = q.shadowSpan;
+    sunLight.shadow.camera.left = -shadowBounds;
+    sunLight.shadow.camera.right = shadowBounds;
+    sunLight.shadow.camera.top = shadowBounds;
+    sunLight.shadow.camera.bottom = -shadowBounds;
+    sunLight.shadow.camera.updateProjectionMatrix();
+    if (sunLight.shadow.mapSize.width !== q.shadowSize) {
+      sunLight.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+    }
+  }
+  postFxEnabled = q.postFx;
+  lowFpsStreak = 0;
+  applyViewRangePreset(q.rangeIdx);
+  syncRendererViewport();
+  if (menuQualityBtn) {
+    menuQualityBtn.textContent = `⚙️ Graphics Quality: ${q.label}`;
+  }
+}
+
+function triggerHaptic(ms = 12) {
+  if (navigator.vibrate) {
+    try { navigator.vibrate(ms); } catch { /* ignore */ }
+  }
 }
 
 // --- UNIFIED KEYBOARD + MOBILE TOUCH INPUT STATE ---
@@ -343,7 +547,7 @@ const playerState = {
 const DOUBLE_TAP_MS = 380;
 const KICK_DURATION = 0.82;
 const CHOKE_ANIM_DUR = 1.20;
-const GEAR_SHIFT_DUR = 0.34;
+const GEAR_SHIFT_DUR = 0.44;
 const DISMOUNT_DURATION = 1.48;
 const CAR_ENTER_DURATION = 2.35;
 const SHOOT_ANIM_DUR = 0.28;
@@ -510,6 +714,7 @@ function bindHoldButton(el, onDown, onUp) {
     activeId = e.pointerId;
     el.setPointerCapture(e.pointerId);
     el.classList.add('pressed');
+    triggerHaptic(10);
     onDown();
   });
   const end = (e) => {
@@ -526,6 +731,7 @@ function bindHoldButton(el, onDown, onUp) {
 btnRun.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   soundEngine.init();
+  triggerHaptic(12);
   touchState.runToggle = !touchState.runToggle;
   btnRun.classList.toggle('active', touchState.runToggle);
 });
@@ -533,18 +739,27 @@ btnRun.addEventListener('pointerdown', (e) => {
 btnJump.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   soundEngine.init();
+  triggerHaptic(12);
+  btnJump.classList.add('pressed');
   touchState.jumpQueued = true;
 });
+btnJump.addEventListener('pointerup', () => btnJump.classList.remove('pressed'));
+btnJump.addEventListener('pointercancel', () => btnJump.classList.remove('pressed'));
 
 btnShoot.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  triggerHaptic(14);
+  btnShoot.classList.add('pressed');
   firePlayerShot();
 });
+btnShoot.addEventListener('pointerup', () => btnShoot.classList.remove('pressed'));
+btnShoot.addEventListener('pointercancel', () => btnShoot.classList.remove('pressed'));
 
 ctxActionBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   soundEngine.init();
+  triggerHaptic(14);
   if (ctxMode === 'petrol_pump') {
     openPetrolModal();
   } else if (ctxMode === 'door_open' && nearestClosedDoor) {
@@ -710,6 +925,8 @@ btnBikeUp.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   soundEngine.init();
+  triggerHaptic(14);
+  btnBikeUp.classList.add('pressed');
   const v = playerState.currentVehicle;
   if (!v || v.category !== 'bike') return;
   animateBikeStick(1);
@@ -718,12 +935,16 @@ btnBikeUp.addEventListener('pointerdown', (e) => {
     shiftGear(v, nextGear, isClutchHeld(false));
   }
 });
+btnBikeUp.addEventListener('pointerup', () => btnBikeUp.classList.remove('pressed'));
+btnBikeUp.addEventListener('pointercancel', () => btnBikeUp.classList.remove('pressed'));
 
 // Left side [-] button => Gear DOWN (5 -> 4 -> 3 -> 2 -> 1 -> N)
 btnBikeDown.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   soundEngine.init();
+  triggerHaptic(14);
+  btnBikeDown.classList.add('pressed');
   const v = playerState.currentVehicle;
   if (!v || v.category !== 'bike') return;
   animateBikeStick(-1);
@@ -732,6 +953,8 @@ btnBikeDown.addEventListener('pointerdown', (e) => {
     shiftGear(v, nextGear, isClutchHeld(false));
   }
 });
+btnBikeDown.addEventListener('pointerup', () => btnBikeDown.classList.remove('pressed'));
+btnBikeDown.addEventListener('pointercancel', () => btnBikeDown.classList.remove('pressed'));
 
 // --- KEYBOARD SHORTCUTS (Fully Preserved for Desktop Alongside Mobile Controls!) ---
 window.addEventListener('keydown', (e) => {
@@ -787,6 +1010,8 @@ window.addEventListener('keydown', (e) => {
     applyTimePreset(timeIndex + 1);
   } else if (code === 'KeyV') {
     cycleCamera();
+  } else if (code === 'KeyG' && !isRepeat) {
+    applyGraphicsQuality(qualityIdx + 1);
   } else if (code === 'KeyR' && !isRepeat) {
     applyViewRangePreset(viewRangeIdx + 1);
   } else if (code === 'KeyL' && !isRepeat) {
@@ -957,6 +1182,7 @@ document.getElementById('m-open-map').addEventListener('click', () => toggleFull
 document.getElementById('m-cam').addEventListener('click', () => { cycleCamera(); toggleMenu(false); });
 document.getElementById('m-time').addEventListener('click', () => applyTimePreset(timeIndex + 1));
 document.getElementById('m-range').addEventListener('click', () => applyViewRangePreset(viewRangeIdx + 1));
+if (menuQualityBtn) menuQualityBtn.addEventListener('click', () => applyGraphicsQuality(qualityIdx + 1));
 document.getElementById('m-fullscreen').addEventListener('click', () => {
   if (isInFullscreen()) exitBrowserFullscreen();
   else requestBrowserFullscreen();
@@ -1040,6 +1266,8 @@ function syncRendererViewport() {
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  composer.setSize(w, h);
+  bloomPass.resolution.set(w, h);
 }
 
 function handleMobileRotationFullscreen() {
@@ -1920,18 +2148,14 @@ function shiftGear(v, targetGear, shiftHeld = false) {
   if (!v) return;
   if (targetGear > v.maxGear) return;
 
-  // Bike left-foot animation: 1st gear clicks FRONTWARDS & middle (+1), 2-5 click BACKWARDS & middle (-1)
-  if (v.category === 'bike') {
-    if (targetGear === 1) {
-      playerState.gearShiftDir = 1;
-      playerState.gearShiftTimer = GEAR_SHIFT_DUR;
-    } else if (targetGear >= 2) {
-      playerState.gearShiftDir = -1;
-      playerState.gearShiftTimer = GEAR_SHIFT_DUR;
-    } else if (targetGear === 0) {
-      playerState.gearShiftDir = -1;
-      playerState.gearShiftTimer = GEAR_SHIFT_DUR * 0.85;
-    }
+  // Authentic 1-Down / 4-Up bike foot shift animation:
+  //  - Click DOWN (+1): ONLY when shifting into 1st gear from Neutral (0 -> 1) OR downshifting from a higher gear (targetGear < prevGear)!
+  //  - Click UPWARD BACK (-1): All other upshifts (1 -> 2 -> 3 -> 4 -> 5)!
+  const prevGear = v.gear;
+  if (v.category === 'bike' && targetGear !== prevGear) {
+    const clickDown = (prevGear === 0 && targetGear === 1) || (targetGear < prevGear);
+    playerState.gearShiftDir = clickDown ? 1 : -1;
+    playerState.gearShiftTimer = GEAR_SHIFT_DUR;
   }
 
   // Applying 1st Gear requires HOLDING Clutch (Shift / Clutch Lever)!
@@ -1949,7 +2173,6 @@ function shiftGear(v, targetGear, shiftHeld = false) {
   }
 
   if (v.gear === targetGear) return;
-  const prevGear = v.gear;
   const currentKmh = Math.abs(v.speed) * 3.6;
 
   v.gear = targetGear;
@@ -2280,11 +2503,24 @@ function gameLoop(now) {
     }
   }
 
-  // FPS tracking (shown inside Menu)
+  // FPS tracking + automatic post-processing disable if FPS drops below 42 for 3s!
   fpsFrames++;
   fpsAcc += dt;
   if (fpsAcc >= 0.5) {
-    menuFpsEl.textContent = `${Math.round(fpsFrames / fpsAcc)} FPS`;
+    const curFps = Math.round(fpsFrames / fpsAcc);
+    menuFpsEl.textContent = `${curFps} FPS`;
+    if (postFxEnabled) {
+      if (curFps < 42) {
+        lowFpsStreak += fpsAcc;
+        if (lowFpsStreak >= 3.0) {
+          postFxEnabled = false;
+          lowFpsStreak = 0;
+          if (menuQualityBtn) menuQualityBtn.textContent = `⚙️ Graphics Quality: ${QUALITY_PRESETS[qualityIdx].label} (FX Auto-Off)`;
+        }
+      } else {
+        lowFpsStreak = Math.max(0, lowFpsStreak - fpsAcc);
+      }
+    }
     fpsFrames = 0;
     fpsAcc = 0;
   }
@@ -2587,9 +2823,14 @@ function gameLoop(now) {
       }
     }
     if (v.gearPedal) {
-      const pedalPulse = gearShiftProgress > 0 ? Math.sin(gearShiftProgress * Math.PI) : 0;
-      const targetPedalX = playerState.gearShiftDir > 0 ? 0.42 * pedalPulse : -0.42 * pedalPulse;
-      v.gearPedal.rotation.x = THREE.MathUtils.lerp(v.gearPedal.rotation.x, targetPedalX, Math.min(1, dt * 22));
+      // Exact 1:1 synchronized heel-toe gear lever angle matching rider's left-foot IK (zero lag, zero pass-through!)
+      let targetPedalX = 0;
+      if (gearShiftProgress >= 0.24 && gearShiftProgress <= 0.66 && playerState.gearShiftDir !== 0) {
+        const clickT = (gearShiftProgress - 0.24) / 0.42;
+        const clickWave = Math.sin(clickT * Math.PI);
+        targetPedalX = playerState.gearShiftDir > 0 ? (0.34 * clickWave) : (-0.34 * clickWave);
+      }
+      v.gearPedal.rotation.x = targetPedalX;
     }
 
     // Bike Left-Hand Clutch Lever, Right-Hand Front Brake Lever & Spacebar Hold-Duration Right-Foot Rear Brake!
@@ -2615,7 +2856,7 @@ function gameLoop(now) {
     }
     if (v.clutchLever) v.clutchLever.rotation.y = playerState.clutchPull * 0.42;
     if (v.frontBrakeLever) v.frontBrakeLever.rotation.y = -playerState.frontBrakePull * 0.42;
-    if (v.rearBrakePedal) v.rearBrakePedal.rotation.x = playerState.rearBrakePull * 0.48;
+    if (v.rearBrakePedal) v.rearBrakePedal.rotation.x = playerState.rearBrakePull * 0.44;
 
     const pressingBrake = rearBrakeHeld || frontBrakeHeld;
     const gearSpec = v.gear > 0 ? v.gears[v.gear] : v.gears[0];
@@ -3234,11 +3475,15 @@ function gameLoop(now) {
     }
   }
 
-  // 4. FOLLOW SHADOW LIGHT WITH PLAYER (relative to terrain elevation!)
+  // 4. FOLLOW SHADOW LIGHT WITH PLAYER (texel-snapped around player so 12.4 km map stays sharp & fast!)
   const sunDir = TIME_PRESETS[timeIndex].sunDir;
-  sunLight.position.set(pPos.x + sunDir[0], pPos.y + sunDir[1], pPos.z + sunDir[2]);
-  sunLight.target.position.set(pPos.x, pPos.y, pPos.z);
-  sunDisc.position.set(pPos.x + sunDir[0] * 3.8, pPos.y + sunDir[1] * 3.8, pPos.z + sunDir[2] * 3.8);
+  const snapStep = sunLight.castShadow ? (shadowBounds * 2) / Math.max(512, sunLight.shadow.mapSize.width) : 1;
+  const snapX = Math.round(pPos.x / snapStep) * snapStep;
+  const snapZ = Math.round(pPos.z / snapStep) * snapStep;
+  sunLight.position.set(snapX + sunDir[0], pPos.y + sunDir[1], snapZ + sunDir[2]);
+  sunLight.target.position.set(snapX, pPos.y, snapZ);
+  sunLight.target.updateMatrixWorld();
+  skyDome.position.copy(camera.position);
 
   // 5. UPDATE SMOOTH CAMERA (Cinematic Cutscene Camera during Petrol Refueling!)
   if (petrolCutscene.active) {
@@ -3313,7 +3558,11 @@ function gameLoop(now) {
     if (mapOpen) mapRenderer.drawFullMap(pPos, vehicles, rm.viewRange);
   }
 
-  renderer.render(scene, camera);
+  if (postFxEnabled) {
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 initGame();

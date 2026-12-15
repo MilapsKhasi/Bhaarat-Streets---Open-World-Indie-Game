@@ -54,15 +54,24 @@
 
     <!-- Bottom-Right: Jump, Shoot, Run Action Buttons -->
     <div id="onfoot-right">
-      <button class="act-btn act-run" id="btn-run">RUN</button>
-      <button class="act-btn act-jump" id="btn-jump">JUMP</button>
-      <button class="act-btn act-shoot" id="btn-shoot">SHOOT</button>
+      <button class="act-btn act-run" id="btn-run">
+        <span class="btn-ico">🏃</span>
+        <span class="btn-lbl">RUN</span>
+      </button>
+      <button class="act-btn act-jump" id="btn-jump">
+        <span class="btn-ico">⬆</span>
+        <span class="btn-lbl">JUMP</span>
+      </button>
+      <button class="act-btn act-shoot" id="btn-shoot">
+        <span class="btn-ico">🎯</span>
+        <span class="btn-lbl">SHOOT</span>
+      </button>
     </div>
   </div>
 
   <!-- ==================== VEHICLE MOBILE CONTROLS ==================== -->
   <div id="vehicle-controls" class="hidden">
-    <!-- Compact Floating Vehicle Action Icons (Exit, Kick-Start, Lights, Indicators, Horn) -->
+    <!-- Top-Right Action Icons + Big Readable Speedometer & Gear Indicator -->
     <div id="veh-top-strip">
       <div class="veh-mini-row">
         <button class="mini-icon-btn" id="btn-ind-left" title="Left Indicator">◀</button>
@@ -70,29 +79,40 @@
         <button class="mini-icon-btn" id="btn-ind-right" title="Right Indicator">▶</button>
         <button class="mini-icon-btn on" id="btn-lights" title="Headlights">💡</button>
         <button class="mini-icon-btn" id="btn-horn" title="Horn">📯</button>
-        <button class="mini-icon-btn choke-btn hidden" id="btn-choke" title="Shift + C: Choke Start (Reserve)">CHOKE</button>
+        <button class="mini-icon-btn choke-btn hidden" id="btn-choke" title="Shift + C: Choke Start">CHOKE</button>
         <button class="mini-icon-btn kick-btn hidden" id="btn-kick" title="Hold with Clutch to Kick-Start">KICK</button>
         <button class="mini-icon-btn exit-btn" id="btn-exit-veh" title="Exit Vehicle">EXIT</button>
       </div>
       <div class="veh-mini-readout">
-        <span id="veh-speed-mini">0</span><small>KM/H</small>
-        <span class="mini-sep">•</span>
-        <span id="veh-gear-mini">N</span>
-        <span class="mini-eng-dot" id="veh-eng-dot"></span>
+        <div class="speed-col">
+          <span id="veh-speed-mini">0</span>
+          <small>KM/H</small>
+        </div>
+        <div class="gear-badge-box">
+          <span class="gear-badge-lbl">GEAR</span>
+          <span id="veh-gear-mini">N</span>
+        </div>
+        <span class="mini-eng-dot" id="veh-eng-dot" title="Engine Status"></span>
       </div>
     </div>
 
-    <!-- Bottom-Left: Left Turn, Right Turn, and Clutch Lever beside them -->
+    <!-- Bottom-Left: Large Steering (◀ ▶) + Solid Yellow Clutch -->
     <div id="veh-left-cluster">
-      <button class="steer-btn" id="btn-steer-left">◀</button>
-      <button class="steer-btn" id="btn-steer-right">▶</button>
-      <button class="clutch-lever" id="btn-clutch">
+      <button class="steer-btn" id="btn-steer-left" aria-label="Turn Left">
+        <span class="btn-ico">◀</span>
+        <span class="btn-lbl">LEFT</span>
+      </button>
+      <button class="steer-btn" id="btn-steer-right" aria-label="Turn Right">
+        <span class="btn-ico">▶</span>
+        <span class="btn-lbl">RIGHT</span>
+      </button>
+      <button class="clutch-lever" id="btn-clutch" aria-label="Clutch">
         <span class="clutch-rail"><i class="clutch-handle"></i></span>
         <span class="clutch-txt">CLUTCH</span>
       </button>
     </div>
 
-    <!-- Bottom-Right: Gearbox (H-Gate for Cars OR +/- Lever for Bike) BESIDE Brake on its LEFT + Brake & Accelerator on RIGHT -->
+    <!-- Bottom-Right: Gear Selector + Red Brake + Green Gas -->
     <div id="veh-right-cluster">
       <!-- CAR / TRUCK / AUTO: H-Format Gearbox -->
       <div id="car-h-shifter" class="h-shifter hidden">
@@ -114,23 +134,31 @@
         <div id="h-knob" class="h-knob">N</div>
       </div>
 
-      <!-- BIKE: Gear Stick Lever with Left [-] Down button & Right [+] Up button -->
+      <!-- BIKE: Chunky Neutral-Dark Gear Selector with [-] Down & [+] Up -->
       <div id="bike-gear-lever" class="bike-shifter hidden">
-        <button class="bike-gear-btn bike-gear-down" id="btn-bike-down" aria-label="Gear Down">−</button>
+        <button class="bike-gear-btn bike-gear-down" id="btn-bike-down" aria-label="Gear Down">
+          <span class="btn-ico">−</span>
+          <span class="btn-lbl">DOWN</span>
+        </button>
         <div class="bike-lever-center">
           <div class="bike-stick" id="bike-stick"></div>
           <div class="bike-gear-readout" id="bike-gear-readout">N</div>
         </div>
-        <button class="bike-gear-btn bike-gear-up" id="btn-bike-up" aria-label="Gear Up">+</button>
+        <button class="bike-gear-btn bike-gear-up" id="btn-bike-up" aria-label="Gear Up">
+          <span class="btn-ico">+</span>
+          <span class="btn-lbl">UP</span>
+        </button>
       </div>
 
-      <!-- Brake & Accelerator Pedals on the Far Right -->
+      <!-- High-Contrast Solid Red Brake & Solid Green Gas Pedals -->
       <div class="pedal-pair">
-        <button class="pedal-btn pedal-brake" id="btn-brake">
-          <span>BRAKE</span>
+        <button class="pedal-btn pedal-brake" id="btn-brake" aria-label="Brake">
+          <span class="btn-ico">■</span>
+          <span class="btn-lbl">BRAKE</span>
         </button>
-        <button class="pedal-btn pedal-accel" id="btn-accel">
-          <span>GAS</span>
+        <button class="pedal-btn pedal-accel" id="btn-accel" aria-label="Gas">
+          <span class="btn-ico">▲</span>
+          <span class="btn-lbl">GAS</span>
         </button>
       </div>
     </div>
@@ -157,6 +185,7 @@
         <button class="menu-item" id="m-cam">📷 Switch Camera</button>
         <button class="menu-item" id="m-time">🌅 Cycle Time of Day</button>
         <button class="menu-item" id="m-range">👁️ View Range</button>
+        <button class="menu-item" id="m-quality">⚙️ Graphics Quality: High</button>
         <button class="menu-item" id="m-fullscreen">⛶ Toggle Fullscreen</button>
       </div>
       <div class="menu-section">

@@ -14,7 +14,8 @@ import {
   getBuildingFacadeTexture,
   getCorporateFacadeTexture,
   getShopSignTexture,
-  getTarpaulinTexture
+  getTarpaulinTexture,
+  getPlasterBumpTexture
 } from './textures.js';
 import {
   createIndianShopUnit,
@@ -54,7 +55,8 @@ const CORP_PLAZA_MAT = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughne
 const PLINTH_MAT = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
 const TANK_MAT = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 });
 const IRON_MAT = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
-const COMPOUND_WALL_MAT = new THREE.MeshStandardMaterial({ color: 0xe7dcc8, roughness: 0.9 });
+const PLASTER_BUMP_TEX = getPlasterBumpTexture();
+const COMPOUND_WALL_MAT = new THREE.MeshStandardMaterial({ color: 0xe7dcc8, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.06, roughness: 0.88 });
 const SHED_ROOF_MAT = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.45 });
 
 // --- SHARED INSTANCED NATURE GEOMETRIES & MATERIALS (Massive vegetation density, tiny draw calls!) ---
@@ -153,10 +155,12 @@ function seededRandom(seed) {
   };
 }
 
-// Helper to create an InstancedMesh cleanly with optional per-instance tinting!
-function makeInstanced(geo, mat, items, colorPalette = null) {
+// Helper to create an InstancedMesh cleanly with optional per-instance tinting + shadows!
+function makeInstanced(geo, mat, items, colorPalette = null, castSh = true) {
   if (!items.length) return null;
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  mesh.castShadow = castSh;
+  mesh.receiveShadow = true;
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   for (let i = 0; i < items.length; i++) {
@@ -405,8 +409,8 @@ function createIndianBuilding({
   const totalH = groundH + upperH;
 
   const facadeTex = getBuildingFacadeTexture(pal.base, pal.accent, upperFloors);
-  const upperMat = new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.85 });
-  const solidWallMat = new THREE.MeshStandardMaterial({ color: pal.base, roughness: 0.88 });
+  const upperMat = new THREE.MeshStandardMaterial({ map: facadeTex, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.055, roughness: 0.84 });
+  const solidWallMat = new THREE.MeshStandardMaterial({ color: pal.base, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.055, roughness: 0.87 });
   const accentMat = new THREE.MeshStandardMaterial({ color: pal.accent, roughness: 0.78 });
 
   if (withShops) {
@@ -448,12 +452,14 @@ function createIndianBuilding({
     );
     groundMesh.position.y = groundH * 0.5;
     groundMesh.castShadow = true;
+    groundMesh.receiveShadow = true;
     group.add(groundMesh);
   }
 
   const upperMesh = new THREE.Mesh(new THREE.BoxGeometry(width, upperH, depth), upperMat);
   upperMesh.position.y = groundH + upperH * 0.5;
   upperMesh.castShadow = true;
+  upperMesh.receiveShadow = true;
   group.add(upperMesh);
 
   // Rooftop parapet trim + balconies + iconic Indian black Sintex water tank!
@@ -1439,8 +1445,8 @@ export function buildIndianCityWorld(scene) {
       makeInstanced(pineConeTopGeo, pineFoliageMat, pineItems, PINE_COLORS),
       makeInstanced(palmTrunkGeo, palmBarkMat, palmItems),
       makeInstanced(palmCrownGeo, palmLeafMat, palmItems),
-      makeInstanced(bushGeo, bushMat, bushItems, BUSH_COLORS),
-      makeInstanced(rockGeo, rockMat, rockItems, ROCK_COLORS)
+      makeInstanced(bushGeo, bushMat, bushItems, BUSH_COLORS, false),
+      makeInstanced(rockGeo, rockMat, rockItems, ROCK_COLORS, true)
     ];
     for (let i = 0; i < instList.length; i++) {
       if (instList[i]) group.add(instList[i]);

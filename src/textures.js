@@ -65,6 +65,93 @@ export function getRoadTexture() {
   return tex;
 }
 
+// 1b. Tileable Asphalt Micro-Grain Bump Map (for realistic road light specular & surface grit)
+export function getAsphaltBumpTexture() {
+  if (textureCache.has('asphalt_bump')) return textureCache.get('asphalt_bump');
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 6500; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const v = 90 + Math.floor(Math.random() * 76);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 2, srgb: false, anisotropy: 4 });
+  textureCache.set('asphalt_bump', tex);
+  return tex;
+}
+
+// 1c. Tileable Indian Brick & Weathered Plaster Wall Bump Map (for buildings & safehouse)
+export function getPlasterBumpTexture() {
+  if (textureCache.has('plaster_bump')) return textureCache.get('plaster_bump');
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#888888';
+  ctx.fillRect(0, 0, 256, 256);
+  // Subtle brick courses underneath plaster
+  ctx.strokeStyle = 'rgba(95, 95, 95, 0.45)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < 256; y += 24) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+    const off = (y / 24) % 2 === 0 ? 0 : 24;
+    for (let x = off; x < 256; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 24);
+      ctx.stroke();
+    }
+  }
+  // Fine stucco sand grain
+  for (let i = 0; i < 4200; i++) {
+    const v = 105 + Math.floor(Math.random() * 55);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 3, repeatY: 3, srgb: false, anisotropy: 4 });
+  textureCache.set('plaster_bump', tex);
+  return tex;
+}
+
+// 1d. Tileable Rubber Tyre Tread Bump Texture (for bikes, cars, autos & trucks)
+export function getTireTreadTexture() {
+  if (textureCache.has('tire_tread')) return textureCache.get('tire_tread');
+  const { canvas, ctx } = makeCanvas(128, 128);
+  ctx.fillStyle = '#686868';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#d4d4d4';
+  ctx.lineWidth = 5;
+  for (let y = 0; y < 128; y += 16) {
+    ctx.beginPath();
+    ctx.moveTo(8, y);
+    ctx.lineTo(64, y + 10);
+    ctx.lineTo(120, y);
+    ctx.stroke();
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 6, srgb: false, anisotropy: 4 });
+  textureCache.set('tire_tread', tex);
+  return tex;
+}
+
+// 1e. Tileable Mitti/Grass Soil Relief Bump Map (for island terrain PBR depth)
+export function getTerrainBumpTexture() {
+  if (textureCache.has('terrain_bump')) return textureCache.get('terrain_bump');
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5500; i++) {
+    const v = 86 + Math.floor(Math.random() * 88);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 160, repeatY: 160, srgb: false, anisotropy: 4 });
+  textureCache.set('terrain_bump', tex);
+  return tex;
+}
+
 // 2. Indian Yellow-Black Painted Curb Texture
 export function getCurbTexture() {
   if (textureCache.has('curb')) return textureCache.get('curb');
