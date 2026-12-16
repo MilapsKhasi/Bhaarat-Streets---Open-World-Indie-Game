@@ -1367,26 +1367,210 @@ html, body {
   height: auto;
 }
 
-/* Responsive layout preserving >= 72px touch-friendly buttons on smaller mobile phones */
-@media (max-width: 780px) {
-  #joystick-zone { width: 136px; height: 136px; }
-  #joystick-base { width: 124px; height: 124px; }
-  #joystick-knob { width: 54px; height: 54px; }
-  .steer-joystick { width: 142px; min-width: 118px; height: 88px; padding: 6px 10px 18px; }
-  .steer-joy-knob { width: 54px; height: 54px; margin-left: -27px; top: 10px; }
-  .steer-knob-ico { font-size: 1.35rem; }
-  .clutch-lever { width: 72px; height: 88px; }
-  .clutch-rail { height: 44px; }
-  .clutch-lever.pressed .clutch-handle { transform: translateY(20px); }
-  .h-shifter { width: 136px; height: 112px; padding: 6px; }
-  .h-slot { width: 32px; height: 32px; font-size: 0.8rem; }
-  .bike-shifter { padding: 6px; gap: 5px; }
-  .bike-gear-btn { width: 64px; height: 72px; }
-  .pedal-brake { width: 72px; height: 80px; }
-  .pedal-accel { width: 74px; height: 96px; }
-  #veh-right-cluster { gap: 8px; }
-  #veh-left-cluster { gap: 8px; }
-  #veh-speed-mini { font-size: 1.85rem; }
-  .gear-badge-box { width: 46px; height: 46px; }
-  #veh-gear-mini { font-size: 1.45rem; }
+/* ==================== 60-70% TRANSPARENT CONTROLS & COMPACT MOBILE LAYOUT (20-30% SCREEN FOOTPRINT) ==================== */
+/* Keeps the bike, car, rider & Indian streets clearly visible RIGHT THROUGH all on-screen controls! */
+#menu-btn,
+#onfoot-controls,
+#vehicle-controls {
+  --ctrl-alpha: 0.36; /* ~64% transparent at rest */
+}
+
+#menu-btn {
+  opacity: 0.42;
+  transition: opacity 0.12s ease, transform 0.08s ease, box-shadow 0.08s ease;
+}
+#menu-btn:active {
+  opacity: 0.82;
+}
+
+#joystick-zone,
+#onfoot-right,
+#veh-left-cluster,
+#veh-right-cluster,
+#veh-top-strip {
+  opacity: 0.38; /* ~62% transparent so bike/vehicle is clearly visible underneath! */
+  transition: opacity 0.14s ease;
+}
+
+#joystick-zone:active,
+#veh-left-cluster:active,
+#veh-right-cluster:active,
+#onfoot-right:active,
+#veh-top-strip:active {
+  opacity: 0.72;
+}
+
+.steer-joystick.active,
+.clutch-lever.pressed,
+.pedal-btn.pressed,
+.bike-gear-btn.pressed,
+.act-btn.pressed,
+.mini-icon-btn:active {
+  filter: brightness(1.08);
+}
+
+/* Compact Mobile & Landscape Phone Layout — Controls hug corners cleanly taking ONLY ~20-26% of screen! */
+@media (max-width: 920px), (max-height: 540px) {
+  #menu-btn {
+    width: 38px;
+    height: 38px;
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    border-radius: 10px;
+    gap: 4px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 #94a3b8;
+  }
+  #menu-btn span { width: 18px; height: 2.5px; }
+
+  #ctx-action-btn {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    padding: 7px 14px;
+    font-size: 0.76rem;
+    border-radius: 10px;
+    border-width: 2px;
+    opacity: 0.76;
+  }
+
+  /* Compact On-Foot Controls */
+  #joystick-zone {
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: 98px;
+    height: 98px;
+  }
+  #joystick-base { width: 90px; height: 90px; border-width: 2px; box-shadow: 0 3px 0 #94a3b8; }
+  #joystick-knob { width: 38px; height: 38px; border-width: 2px; box-shadow: 0 2px 0 #111113; }
+
+  #onfoot-right {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: 124px;
+    height: 118px;
+  }
+  .act-btn { border-radius: 13px; border-width: 2px; }
+  .act-btn .btn-ico { font-size: 1.05rem; }
+  .act-btn .btn-lbl { font-size: 0.52rem; margin-top: 2px; }
+  .act-shoot { width: 52px; height: 52px; right: 0; bottom: 0; box-shadow: 0 3px 0 #991b1b; }
+  .act-jump { width: 48px; height: 48px; right: 62px; bottom: 4px; box-shadow: 0 3px 0 #1e40af; }
+  .act-run { width: 48px; height: 48px; right: 4px; bottom: 60px; box-shadow: 0 3px 0 #1e293b; }
+
+  /* Compact Top-Right Action Strip & Speedometer */
+  #veh-top-strip {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    gap: 5px;
+  }
+  .veh-mini-row { gap: 4px; }
+  .mini-icon-btn {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 7px;
+    border-radius: 8px;
+    font-size: 0.68rem;
+    border-width: 1.5px;
+    box-shadow: 0 2px 0 #94a3b8;
+  }
+  .veh-mini-readout {
+    gap: 8px;
+    padding: 4px 9px;
+    border-radius: 10px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 #94a3b8;
+  }
+  #veh-speed-mini { font-size: 1.25rem; }
+  .speed-col small { font-size: 0.5rem; }
+  .gear-badge-box { width: 32px; height: 32px; border-radius: 8px; border-width: 1.5px; }
+  .gear-badge-lbl { font-size: 0.42rem; }
+  #veh-gear-mini { font-size: 1.02rem; }
+  .mini-eng-dot { width: 9px; height: 9px; border-width: 1.5px; }
+
+  /* Compact Bottom-Left: Analog Steering Joystick + Clutch */
+  #veh-left-cluster {
+    left: max(8px, env(safe-area-inset-left));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 7px;
+  }
+  .steer-joystick {
+    width: 112px;
+    min-width: 104px;
+    height: 58px;
+    border-radius: 14px;
+    border-width: 2px;
+    padding: 4px 8px 13px;
+    box-shadow: 0 3px 0 #1e293b;
+  }
+  .steer-joy-track { height: 22px; padding: 0 7px; border-width: 1.5px; }
+  .steer-tick { font-size: 0.65rem; }
+  .steer-center-mark { height: 9px; width: 2px; }
+  .steer-joy-knob {
+    width: 36px;
+    height: 36px;
+    margin-left: -18px;
+    top: 6px;
+    border-width: 2px;
+    box-shadow: 0 2px 0 #1e40af;
+  }
+  .steer-knob-ico { font-size: 0.95rem; }
+  .steer-joy-lbl { font-size: 0.5rem; bottom: 2px; }
+
+  .clutch-lever {
+    width: 48px;
+    height: 58px;
+    border-radius: 12px;
+    border-width: 2px;
+    padding: 5px 4px 4px;
+    box-shadow: 0 3px 0 #b45309;
+  }
+  .clutch-rail { width: 10px; height: 30px; }
+  .clutch-handle { width: 20px; height: 13px; border-radius: 5px; border-width: 1.5px; }
+  .clutch-lever.pressed .clutch-handle { transform: translateY(14px); }
+  .clutch-txt { font-size: 0.48rem; }
+
+  /* Compact Bottom-Right: Gear Selector + Red Brake + Green Gas */
+  #veh-right-cluster {
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  .h-shifter {
+    width: 102px;
+    height: 80px;
+    border-radius: 12px;
+    border-width: 2px;
+    padding: 4px;
+    box-shadow: 0 3px 0 #94a3b8;
+  }
+  .h-tracks { inset: 15px 18px; }
+  .h-grid { grid-template-rows: 1fr 16px 1fr; }
+  .h-slot { width: 23px; height: 22px; font-size: 0.66rem; border-width: 1.5px; border-radius: 6px; }
+  .h-slot.h-neutral { width: 38px; height: 16px; font-size: 0.58rem; }
+  .h-knob { width: 17px; height: 17px; font-size: 0.54rem; border-width: 1.5px; }
+
+  .bike-shifter {
+    padding: 4px;
+    gap: 4px;
+    border-radius: 12px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 #94a3b8;
+  }
+  .bike-gear-btn {
+    width: 40px;
+    height: 46px;
+    border-radius: 9px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 #111113;
+  }
+  .bike-gear-btn .btn-ico { font-size: 1.25rem; }
+  .bike-gear-btn .btn-lbl { font-size: 0.44rem; margin-top: 2px; }
+  .bike-lever-center { width: 24px; height: 46px; gap: 3px; }
+  .bike-stick { width: 6px; height: 16px; }
+  .bike-gear-readout { font-size: 0.95rem; }
+
+  .pedal-pair { gap: 6px; }
+  .pedal-btn { border-radius: 12px; border-width: 2px; gap: 2px; }
+  .pedal-btn .btn-ico { font-size: 1.02rem; }
+  .pedal-btn .btn-lbl { font-size: 0.52rem; margin-top: 1px; }
+  .pedal-brake { width: 50px; height: 54px; box-shadow: 0 3px 0 #991b1b; }
+  .pedal-accel { width: 52px; height: 66px; box-shadow: 0 3px 0 #14532d; }
 }

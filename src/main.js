@@ -551,13 +551,16 @@ const playerState = {
   kickCooldown: 0,
   gearShiftDir: 0,
   gearShiftTimer: 0,
-  // Bike Hand Levers (Clutch / Front Brake), Spacebar Rear Brake & Choke Start ("Chalk") Animation
+  // Bike Hand Levers (Clutch / Front Brake), Spacebar Rear Brake, Choke & Manual Reverse State
   clutchPull: 0,
   frontBrakePull: 0,
   rearBrakeHoldTime: 0,
   rearBrakePull: 0,
   chokeAnimTimer: 0,
   chokeSoundPlayed: false,
+  reverseHoldTimer: 0,
+  bikeReversePhase: 0,
+  bikeReverseStepSign: 1,
   // Bike Dismount Side-Stand Animation
   dismounting: false,
   dismountTimer: 0,
@@ -799,11 +802,17 @@ ctxActionBtn.addEventListener('pointerdown', (e) => {
 });
 
 // Vehicle Analog Horizontal Steering Joystick (Touch + Mouse, -1..+1 proportional, smooth center spring-back!)
+function getSteerJoyMaxTravel() {
+  if (!steerJoyBase) return 44;
+  const knobHalf = steerJoyKnob ? steerJoyKnob.offsetWidth * 0.5 : 24;
+  return Math.max(18, steerJoyBase.clientWidth * 0.5 - knobHalf - 6);
+}
+
 function updateSteerJoyFromEvent(e) {
   if (!steerJoyBase) return;
   const r = steerJoyBase.getBoundingClientRect();
   const cx = r.left + r.width * 0.5;
-  const maxTravel = Math.max(24, r.width * 0.5 - 38);
+  const maxTravel = getSteerJoyMaxTravel();
   const dx = THREE.MathUtils.clamp(e.clientX - cx, -maxTravel, maxTravel);
   let norm = dx / maxTravel;
   // Tiny deadzone (0.04) near center for effortless straight-line driving
@@ -813,7 +822,7 @@ function updateSteerJoyFromEvent(e) {
 
 function renderSteerJoyKnob(normX) {
   if (!steerJoyBase || !steerJoyKnob) return;
-  const maxTravel = Math.max(24, steerJoyBase.clientWidth * 0.5 - 38);
+  const maxTravel = getSteerJoyMaxTravel();
   const px = THREE.MathUtils.clamp(normX, -1, 1) * maxTravel;
   steerJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, 0, 0)`;
   steerJoyBase.setAttribute('aria-valuenow', String(Math.round(normX * 100)));
@@ -2409,6 +2418,9 @@ function enterVehicle(v) {
   playerState.rearBrakePull = 0;
   playerState.chokeAnimTimer = 0;
   playerState.chokeSoundPlayed = false;
+  playerState.reverseHoldTimer = 0;
+  playerState.bikeReversePhase = 0;
+  playerState.bikeReverseStepSign = 1;
 
   touchState.steerJoyX = 0;
   touchState.steerPointerId = null;
@@ -2597,6 +2609,8 @@ function exitVehicle(immediate = false) {
   playerState.kickTimer = 0;
   playerState.chokeAnimTimer = 0;
   playerState.chokeSoundPlayed = false;
+  playerState.reverseHoldTimer = 0;
+  playerState.bikeReversePhase = 0;
   vehicleControls.classList.add('hidden');
   soundEngine.updateEngine(false, 0);
 
@@ -3030,8 +3044,27 @@ function gameLoop(now) {
       v.gearPedal.rotation.x = targetPedalX;
     }
 
+    // --- SMART BRAKE -> FULL STOP -> 1.0s PAUSE -> MANUAL FOOT REVERSE (BIKE <= 3 KM/H) / REVERSE (CAR) ---
+    const isBikeVeh = v.category === 'bike';
+    const holdingS = vehFwd < 0 && !keys['Space'] && playerState.stuntMode !== 'stoppie';
+    if (holdingS) {
+      if (v.speed > 0.12) {
+        // Still moving forward: S ONLY brakes — never starts reverse countdown until completely stopped!
+        playerState.reverseHoldTimer = 0;
+      } else {
+        // Completely stopped (or already reversing): count up 1.0 full second before reversing!
+        playerState.reverseHoldTimer = Math.min(2.0, playerState.reverseHoldTimer + dt);
+      }
+    } else {
+      playerState.reverseHoldTimer = 0;
+    }
+
+    const canReverseNow = holdingS && playerState.reverseHoldTimer >= 1.0;
+    const bikeManualReversing = isBikeVeh && canReverseNow && !playerState.kickActive && playerState.chokeAnimTimer <= 0;
+
     // Bike Left-Hand Clutch Lever, Right-Hand Front Brake Lever & Spacebar Hold-Duration Right-Foot Rear Brake!
-    const frontBrakeHeld = vehFwd < 0 || playerState.stuntMode === 'stoppie';
+    // Release front brake visually once rider starts manually paddling the bike backward with feet!
+    const frontBrakeHeld = (vehFwd < 0 && !bikeManualReversing) || playerState.stuntMode === 'stoppie';
     const rearBrakeHeld = !!keys['Space'];
     playerState.clutchPull = THREE.MathUtils.lerp(
       playerState.clutchPull,
@@ -3058,8 +3091,23 @@ function gameLoop(now) {
     const pressingBrake = rearBrakeHeld || frontBrakeHeld;
     const gearSpec = v.gear > 0 ? v.gears[v.gear] : v.gears[0];
 
-    if (!v.engineOn) {
-      v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * (pressingBrake ? 6.5 : 1.8));
+    if (bikeManualReversing) {
+      // Manual Foot-Walk Reverse on Bike: rider paddles backward up to 3 km/h (0.833 m/s) synced to alternating footsteps!
+      playerState.stuntMode = 'none';
+      playerState.bikeReversePhase = (playerState.bikeReversePhase + dt * 3.15) % (Math.PI * 2);
+      const stepSin = Math.sin(playerState.bikeReversePhase);
+      const curSign = stepSin >= 0 ? 1 : -1;
+      if (curSign !== playerState.bikeReverseStepSign) {
+        playerState.bikeReverseStepSign = curSign;
+        soundEngine.playFootstep();
+      }
+      // Realistic rhythmic push pulse peaking cleanly at 3.0 km/h (0.833 m/s)!
+      const pushPulse = 0.64 + 0.36 * Math.abs(stepSin);
+      const targetRevSpeed = -(3.0 / 3.6) * pushPulse;
+      v.speed = THREE.MathUtils.lerp(v.speed, targetRevSpeed, Math.min(1, dt * 6.5));
+    } else if (!v.engineOn) {
+      v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * (pressingBrake ? 6.5 : 2.4));
+      if (Math.abs(v.speed) < 0.03) v.speed = 0;
       playerState.stuntMode = 'none';
     } else if (playerState.stuntMode === 'stoppie') {
       v.speed = Math.max(0, v.speed - v.brake * 0.58 * dt);
@@ -3069,13 +3117,17 @@ function gameLoop(now) {
     } else if (v.gear === 0 || bikeClutchHeld || (v.category !== 'bike' && clutchHeld)) {
       // NEUTRAL (N) OR CLUTCH HELD: Disengages engine from wheels completely!
       if (vehFwd < 0) {
-        if (v.speed > 0.25) {
+        if (v.speed > 0.12) {
           v.speed = Math.max(0, v.speed - v.brake * dt);
-        } else if (!clutchHeld) {
+        } else if (!isBikeVeh && !clutchHeld && canReverseNow) {
           v.speed = Math.max(-7.5, v.speed - v.accel * 0.55 * dt);
+        } else {
+          // Hold stopped cleanly during the 1-second pause!
+          v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 12));
+          if (Math.abs(v.speed) < 0.03) v.speed = 0;
         }
       } else {
-        v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * 0.75);
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * (v.speed < 0 ? 6.0 : 0.75));
         if (Math.abs(v.speed) < 0.02) v.speed = 0;
       }
     } else if (v.gear === -1) {
@@ -3102,14 +3154,21 @@ function gameLoop(now) {
           v.speed = THREE.MathUtils.lerp(v.speed, gearCap, dt * 3.8);
         }
       } else if (vehFwd < 0) {
-        if (v.speed > 0.25) {
+        if (v.speed > 0.12) {
+          // S ONLY presses brakes while moving forward!
           v.speed = Math.max(0, v.speed - v.brake * dt);
-        } else {
+        } else if (!isBikeVeh && canReverseNow) {
+          // Cars/Trucks/Autos reverse only AFTER stopping completely and holding S for 1 full second!
           v.speed = Math.max(-8.5, v.speed - v.accel * 0.65 * dt);
+        } else {
+          // Complete stop pause (1 full second before reversing!)
+          v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 12));
+          if (Math.abs(v.speed) < 0.03) v.speed = 0;
         }
       } else {
-        const drag = v.speed > gearCap ? 3.8 : 1.65;
+        const drag = v.speed < 0 ? 6.0 : (v.speed > gearCap ? 3.8 : 1.65);
         v.speed = THREE.MathUtils.lerp(v.speed, 0, dt * drag);
+        if (Math.abs(v.speed) < 0.02) v.speed = 0;
       }
     }
 
@@ -3214,7 +3273,7 @@ function gameLoop(now) {
     // Real-time Spring-Damper Brake Suspension Physics (scales with brake intensity, hold duration & speed/deceleration!)
     let brakeForce = 0;
     if (keys['Space']) brakeForce += 1.3;
-    if (vehFwd < 0 && (v.speed >= -0.35 || v.gear !== -1)) brakeForce = Math.max(brakeForce, keys['Space'] ? 1.45 : 1.0);
+    if (vehFwd < 0 && !bikeManualReversing && (v.speed >= -0.35 || v.gear !== -1)) brakeForce = Math.max(brakeForce, keys['Space'] ? 1.45 : 1.0);
     if (vehFwd > 0 && v.speed < -0.5) brakeForce = Math.max(brakeForce, 0.9);
     const throttleForce = (vehFwd > 0 && v.engineOn && v.gear > 0 && !clutchHeld && !keys['Space']) ? 1.0 : 0;
     v.updateSuspensionPhysics(dt, {
@@ -3378,7 +3437,9 @@ function gameLoop(now) {
     player.animate(dt, {
       driving: true,
       vehicleType: v.category,
-      bikeMoving: absSpeed >= 0.45,
+      bikeMoving: !bikeManualReversing && absSpeed >= 0.45,
+      bikeReversing: bikeManualReversing,
+      bikeReversePhase: playerState.bikeReversePhase,
       clutchHeld,
       clutchPull: playerState.clutchPull,
       frontBrakePull: playerState.frontBrakePull,

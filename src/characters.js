@@ -557,6 +557,8 @@ export function createPlayerAvatar() {
     vehicleType = 'car',
     // Bike realistic leg/kick/gear/lever animation parameters
     bikeMoving = false,
+    bikeReversing = false,
+    bikeReversePhase = 0,
     clutchHeld = false,
     clutchPull = 0, // 0..1 smooth left-hand clutch lever squeeze
     frontBrakePull = 0, // 0..1 smooth right-hand front brake lever squeeze
@@ -994,7 +996,7 @@ export function createPlayerAvatar() {
 
         const targetBodyY = 0.86 - 0.055 * chokeBlend;
         body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
-        let targetTorsoX = 0.44;
+        let targetTorsoX = bikeReversing ? 0.34 : 0.44;
         let targetTorsoZ = 0;
 
         // Default riding posture: BOTH sneaker soles HARD-TOUCHED to top of left & right footrests via exact 2-bone IK (zero floating!)
@@ -1003,7 +1005,26 @@ export function createPlayerAvatar() {
         let lHipX = restPegL.hipX, lHipZ = restPegL.hipZ, lKneeX = restPegL.kneeX, lShoeX = restPegL.shoeX;
         let rHipX = restPegR.hipX, rHipZ = restPegR.hipZ, rKneeX = restPegR.kneeX, rShoeX = restPegR.shoeX;
 
-        if (kickProgress > 0) {
+        if (bikeReversing && kickProgress <= 0) {
+          // --- MANUAL FOOT-WALK REVERSE ON BIKE (up to 3 km/h) ---
+          // Both legs straddle the bike on the ground and alternate pushing backward slowly!
+          // Cycle: step forward off ground -> plant heel forward -> push sole smoothly backward propelling bike!
+          const evalBikeBackWalk = (ph) => {
+            const s = Math.sin(ph);        // +1 = leg reaching forward to plant, -1 = leg finished pushing backward
+            const lift = Math.max(0, Math.cos(ph)); // Foot lifts slightly while repositioning forward
+            return {
+              hipX: -0.26 - s * 0.30,                // -0.56 (forward plant) -> +0.04 (backward push-off)
+              kneeX: 0.26 + lift * 0.40 + Math.max(0, s) * 0.14, // Bends cleanly when stepping forward, extends on push!
+              shoeX: 0.06 - s * 0.14 + lift * 0.08
+            };
+          };
+          const revL = evalBikeBackWalk(bikeReversePhase);
+          const revR = evalBikeBackWalk(bikeReversePhase + Math.PI);
+          lHipX = revL.hipX; lHipZ = 0.38; lKneeX = revL.kneeX; lShoeX = revL.shoeX;
+          rHipX = revR.hipX; rHipZ = -0.38; rKneeX = revR.kneeX; rShoeX = revR.shoeX;
+          // Subtle natural weight sway as rider pushes off alternating left/right feet
+          targetTorsoZ = Math.sin(bikeReversePhase) * 0.045;
+        } else if (kickProgress > 0) {
           // --- KICK-START ANIMATION (Shift + Hold K) ---
           // Left leg planted firmly on the ground for balance!
           lHipX = -0.22;
@@ -1204,6 +1225,10 @@ export function createPlayerAvatar() {
           desiredTorsoX = THREE.MathUtils.lerp(desiredTorsoX, 0.72 + 0.08 * closeCapPush, closeCapBlend);
         }
         let desiredTorsoY = THREE.MathUtils.lerp(steerAngle * 0.58, 0.22, chokeBlend);
+        if (bikeReversing) {
+          // Subtle natural right-shoulder torso twist (-Y = right) while both hands stay locked on handlebar grips!
+          desiredTorsoY = THREE.MathUtils.clamp(steerAngle * 0.35 - 0.26, -0.52, 0.42);
+        }
         const desiredTorsoZ = THREE.MathUtils.lerp(targetTorsoZ, -0.22, chokeBlend); // -Z tilts torso toward LEFT (+X)!
         const COMFORT_REACH = 0.535;
         const HARD_MAX_REACH = 0.566; // Strictly below arm length L1+L2 = 0.580m!
@@ -1229,20 +1254,27 @@ export function createPlayerAvatar() {
           torsoGroup.rotation.y = THREE.MathUtils.clamp(torsoGroup.rotation.y + (curR.dR - curR.dL) * 0.9, -0.72, 0.72);
         }
 
-        // Lift head slightly as torso bends forward (or look down-left toward choke / down at tank cap / toward pump meter!)
+        // Lift head slightly as torso bends forward (or human-style right look-back tilt during manual bike reverse!)
         let targetHeadX = THREE.MathUtils.lerp(-torsoGroup.rotation.x * 0.62, -0.22, chokeBlend);
         let targetHeadY = THREE.MathUtils.lerp(steerNorm * 0.24 - torsoGroup.rotation.y * 0.35, 0.36, chokeBlend);
-        if (closeCapBlend > 0.001) {
+        let targetHeadZ = 0;
+        if (bikeReversing) {
+          // Authentic human-style right shoulder glance back (~52° head yaw + ~15° torso twist, subtle chin tilt — NOT 180°!)
+          targetHeadX = -torsoGroup.rotation.x * 0.52 + 0.06;
+          targetHeadY = -0.92; // -Y looks to rider's RIGHT (-X) over his right shoulder!
+          targetHeadZ = 0.14;  // Natural slight head tilt while looking behind!
+        } else if (closeCapBlend > 0.001) {
           targetHeadX = THREE.MathUtils.lerp(targetHeadX, 0.16, closeCapBlend);
           targetHeadY = THREE.MathUtils.lerp(targetHeadY, 0.0, closeCapBlend);
         } else if (refuelWaiting) {
           targetHeadX = -0.24;
           targetHeadY = 0.42; // Watch the petrol pump meter & attendant!
         }
+        const headSmooth = Math.min(1, dt * 8.5);
         headGroup.rotation.set(
-          THREE.MathUtils.lerp(headGroup.rotation.x, targetHeadX, smooth),
-          THREE.MathUtils.lerp(headGroup.rotation.y, targetHeadY, smooth),
-          0
+          THREE.MathUtils.lerp(headGroup.rotation.x, targetHeadX, headSmooth),
+          THREE.MathUtils.lerp(headGroup.rotation.y, targetHeadY, headSmooth),
+          THREE.MathUtils.lerp(headGroup.rotation.z, targetHeadZ, headSmooth)
         );
 
         const leftLegSmooth = useExactLeftLeg ? 1 : smooth;
