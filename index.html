@@ -30,10 +30,16 @@
     </div>
   </div>
 
-  <!-- TOP-LEFT: Clean Menu Icon Button ONLY -->
+  <!-- TOP-LEFT: Clean Menu Icon Button + Minimal Health Pill (appears when injured!) -->
   <button id="menu-btn" class="hud-hidden" aria-label="Menu">
     <span></span><span></span><span></span>
   </button>
+  <div id="health-hud" class="hidden" aria-label="Player Health">
+    <span class="hp-ico">♥</span>
+    <div class="hp-track"><div id="hp-fill"></div></div>
+    <span id="hp-text">100</span>
+  </div>
+  <div id="damage-flash" aria-hidden="true"></div>
 
   <!-- Subtle Vendor Speech Bubble (only appears briefly when talking to a shop/thela vendor) -->
   <div id="vendor-speech" class="hidden">

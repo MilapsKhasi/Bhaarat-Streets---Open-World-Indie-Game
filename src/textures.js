@@ -21,170 +21,366 @@ function finalizeTexture(canvas, { repeatX = 1, repeatY = 1, srgb = true, anisot
   return tex;
 }
 
-// 1. Road Asphalt with Indian road markings
+// 1. Ultra-Detailed Indian Road Asphalt (multi-scale aggregate, worn dual tire tracks, tar cracks, roadside dust & thermoplastic markings!)
 export function getRoadTexture() {
   if (textureCache.has('road')) return textureCache.get('road');
-  const { canvas, ctx } = makeCanvas(512, 512);
-  ctx.fillStyle = '#2d3138';
-  ctx.fillRect(0, 0, 512, 512);
+  const { canvas, ctx } = makeCanvas(1024, 1024);
 
-  // Subtle aggregate grain & dust near edges
-  for (let i = 0; i < 6000; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const v = 35 + Math.floor(Math.random() * 28);
-    ctx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
-    ctx.fillRect(x, y, 2, 2);
+  // Base dark weathered bitumen
+  ctx.fillStyle = '#292d34';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Subtle macro tonal variation (repaired asphalt patches & heat weathering)
+  for (let i = 0; i < 45; i++) {
+    const px = Math.random() * 1024;
+    const py = Math.random() * 1024;
+    const rw = 60 + Math.random() * 160;
+    const rh = 80 + Math.random() * 220;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 20, 24, 0.14)' : 'rgba(66, 70, 78, 0.12)';
+    ctx.fillRect(px, py, rw, rh);
   }
-  // Dusty Indian roadside edges
-  const leftDust = ctx.createLinearGradient(0, 0, 42, 0);
-  leftDust.addColorStop(0, 'rgba(155, 134, 102, 0.45)');
+
+  // Polished darker dual wheel-track lanes (where tires & engine oil darken the tarmac!)
+  [185, 340, 684, 839].forEach((tx) => {
+    const trk = ctx.createLinearGradient(tx - 54, 0, tx + 54, 0);
+    trk.addColorStop(0, 'rgba(12, 14, 18, 0)');
+    trk.addColorStop(0.5, 'rgba(12, 14, 18, 0.24)');
+    trk.addColorStop(1, 'rgba(12, 14, 18, 0)');
+    ctx.fillStyle = trk;
+    ctx.fillRect(tx - 54, 0, 108, 1024);
+  });
+
+  // Fine multi-scale stone aggregate (crushed basalt + subtle light quartz grit)
+  for (let i = 0; i < 26000; i++) {
+    const x = Math.random() * 1024;
+    const y = Math.random() * 1024;
+    const r = Math.random();
+    if (r < 0.08) {
+      const v = 95 + Math.floor(Math.random() * 35);
+      ctx.fillStyle = `rgba(${v},${v},${v - 2},0.55)`;
+      ctx.fillRect(x, y, 2, 2);
+    } else {
+      const v = 26 + Math.floor(Math.random() * 34);
+      ctx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
+      ctx.fillRect(x, y, r > 0.7 ? 3 : 2, 2);
+    }
+  }
+
+  // Subtle hairline tar-sealed cracks
+  ctx.strokeStyle = 'rgba(14, 15, 18, 0.65)';
+  ctx.lineWidth = 2;
+  for (let c = 0; c < 8; c++) {
+    let cx = 80 + Math.random() * 860;
+    let cy = Math.random() * 1024;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 6; s++) {
+      cx += (Math.random() - 0.5) * 45;
+      cy += 18 + Math.random() * 38;
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+  }
+
+  // Realistic sandy Indian roadside dust & fine grit along both curbs
+  const leftDust = ctx.createLinearGradient(0, 0, 96, 0);
+  leftDust.addColorStop(0, 'rgba(166, 144, 110, 0.58)');
+  leftDust.addColorStop(0.45, 'rgba(155, 134, 102, 0.24)');
   leftDust.addColorStop(1, 'rgba(155, 134, 102, 0)');
   ctx.fillStyle = leftDust;
-  ctx.fillRect(0, 0, 42, 512);
+  ctx.fillRect(0, 0, 96, 1024);
 
-  const rightDust = ctx.createLinearGradient(512, 0, 470, 0);
-  rightDust.addColorStop(0, 'rgba(155, 134, 102, 0.45)');
+  const rightDust = ctx.createLinearGradient(1024, 0, 928, 0);
+  rightDust.addColorStop(0, 'rgba(166, 144, 110, 0.58)');
+  rightDust.addColorStop(0.45, 'rgba(155, 134, 102, 0.24)');
   rightDust.addColorStop(1, 'rgba(155, 134, 102, 0)');
   ctx.fillStyle = rightDust;
-  ctx.fillRect(470, 0, 42, 512);
+  ctx.fillRect(928, 0, 96, 1024);
 
-  // White edge lines
-  ctx.fillStyle = 'rgba(240, 240, 235, 0.85)';
-  ctx.fillRect(20, 0, 6, 512);
-  ctx.fillRect(486, 0, 6, 512);
+  // Crisp weathered white edge lines
+  ctx.fillStyle = 'rgba(238, 238, 232, 0.88)';
+  ctx.fillRect(42, 0, 12, 1024);
+  ctx.fillRect(970, 0, 12, 1024);
 
-  // Dashed yellow center divider lines
+  // Dashed yellow thermoplastic center divider lines (with micro aggregate scuffing)
   ctx.fillStyle = '#facc15';
-  for (let y = 16; y < 512; y += 96) {
-    ctx.fillRect(251, y, 10, 52);
+  for (let y = 32; y < 1024; y += 192) {
+    ctx.fillRect(502, y, 20, 106);
+  }
+  // Light asphalt speckles over paint lines so paint looks genuinely bonded to tarmac!
+  for (let i = 0; i < 600; i++) {
+    ctx.fillStyle = 'rgba(38, 42, 48, 0.45)';
+    ctx.fillRect(500 + Math.random() * 24, Math.random() * 1024, 2, 2);
   }
 
-  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1 });
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 16 });
   textureCache.set('road', tex);
   return tex;
 }
 
-// 1b. Tileable Asphalt Micro-Grain Bump Map (for realistic road light specular & surface grit)
+// 1b. Ultra-Crisp Tileable Asphalt Aggregate Bump Map (512x512)
 export function getAsphaltBumpTexture() {
   if (textureCache.has('asphalt_bump')) return textureCache.get('asphalt_bump');
-  const { canvas, ctx } = makeCanvas(256, 256);
+  const { canvas, ctx } = makeCanvas(512, 512);
   ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 6500; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const v = 90 + Math.floor(Math.random() * 76);
+  ctx.fillRect(0, 0, 512, 512);
+  // Medium bitumen bumps
+  for (let i = 0; i < 4000; i++) {
+    const v = 96 + Math.floor(Math.random() * 64);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(x, y, 2, 2);
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
   }
-  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 2, srgb: false, anisotropy: 4 });
+  // Sharp fine crushed-stone grit
+  for (let i = 0; i < 18000; i++) {
+    const v = 64 + Math.floor(Math.random() * 128);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 3, repeatY: 3, srgb: false, anisotropy: 8 });
   textureCache.set('asphalt_bump', tex);
   return tex;
 }
 
-// 1c. Tileable Indian Brick & Weathered Plaster Wall Bump Map (for buildings & safehouse)
+// 1b2. Road Asphalt Roughness Map (tire tracks subtly glossier, dusty shoulders bone-dry matte!)
+export function getAsphaltRoughnessTexture() {
+  if (textureCache.has('asphalt_rough')) return textureCache.get('asphalt_rough');
+  const { canvas, ctx } = makeCanvas(512, 512);
+  ctx.fillStyle = '#d4d4d4'; // ~0.83 base roughness
+  ctx.fillRect(0, 0, 512, 512);
+  // Slightly smoother polished tire tracks (~0.64 roughness catches subtle sky/headlight sheen!)
+  [92, 170, 342, 420].forEach((tx) => {
+    const g = ctx.createLinearGradient(tx - 28, 0, tx + 28, 0);
+    g.addColorStop(0, 'rgba(155,155,155,0)');
+    g.addColorStop(0.5, 'rgba(155,155,155,0.85)');
+    g.addColorStop(1, 'rgba(155,155,155,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(tx - 28, 0, 56, 512);
+  });
+  // Dry dusty edges (~0.96 roughness)
+  ctx.fillStyle = '#f5f5f5';
+  ctx.fillRect(0, 0, 38, 512);
+  ctx.fillRect(474, 0, 38, 512);
+  for (let i = 0; i < 5000; i++) {
+    const v = 180 + Math.floor(Math.random() * 60);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, srgb: false, anisotropy: 4 });
+  textureCache.set('asphalt_rough', tex);
+  return tex;
+}
+
+// 1c. Ultra-Detailed Tileable Brick & Stucco Plaster Wall Bump Map (512x512)
 export function getPlasterBumpTexture() {
   if (textureCache.has('plaster_bump')) return textureCache.get('plaster_bump');
-  const { canvas, ctx } = makeCanvas(256, 256);
-  ctx.fillStyle = '#888888';
-  ctx.fillRect(0, 0, 256, 256);
-  // Subtle brick courses underneath plaster
-  ctx.strokeStyle = 'rgba(95, 95, 95, 0.45)';
+  const { canvas, ctx } = makeCanvas(512, 512);
+  ctx.fillStyle = '#868686';
+  ctx.fillRect(0, 0, 512, 512);
+  // Subtle trowel sweep bands
+  for (let i = 0; i < 90; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(210,210,210,0.12)' : 'rgba(65,65,65,0.12)';
+    ctx.lineWidth = 6 + Math.random() * 14;
+    ctx.beginPath();
+    ctx.arc(x, y, 22 + Math.random() * 40, 0, Math.PI * 0.85);
+    ctx.stroke();
+  }
+  // Subtle brick courses showing slightly under lime plaster
+  ctx.strokeStyle = 'rgba(82, 82, 82, 0.36)';
   ctx.lineWidth = 2;
-  for (let y = 0; y < 256; y += 24) {
+  for (let y = 0; y < 512; y += 32) {
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(256, y);
+    ctx.lineTo(512, y);
     ctx.stroke();
-    const off = (y / 24) % 2 === 0 ? 0 : 24;
-    for (let x = off; x < 256; x += 48) {
+    const off = (y / 32) % 2 === 0 ? 0 : 32;
+    for (let x = off; x < 512; x += 64) {
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x, y + 24);
+      ctx.lineTo(x, y + 32);
       ctx.stroke();
     }
   }
-  // Fine stucco sand grain
-  for (let i = 0; i < 4200; i++) {
-    const v = 105 + Math.floor(Math.random() * 55);
+  // Fine sand-stucco grain
+  for (let i = 0; i < 14000; i++) {
+    const v = 92 + Math.floor(Math.random() * 78);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
-  const tex = finalizeTexture(canvas, { repeatX: 3, repeatY: 3, srgb: false, anisotropy: 4 });
+  const tex = finalizeTexture(canvas, { repeatX: 3, repeatY: 3, srgb: false, anisotropy: 8 });
   textureCache.set('plaster_bump', tex);
   return tex;
 }
 
-// 1d. Tileable Rubber Tyre Tread Bump Texture (for bikes, cars, autos & trucks)
+// 1d. Ultra-Crisp Multi-Ribbed Rubber Tyre Tread Bump Texture (256x256 with sipes & shoulder lugs!)
 export function getTireTreadTexture() {
   if (textureCache.has('tire_tread')) return textureCache.get('tire_tread');
-  const { canvas, ctx } = makeCanvas(128, 128);
-  ctx.fillStyle = '#686868';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.strokeStyle = '#d4d4d4';
-  ctx.lineWidth = 5;
-  for (let y = 0; y < 128; y += 16) {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#383838'; // Deep water grooves
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Raised rubber tread blocks + directional chevron sipes
+  ctx.fillStyle = '#d8d8d8';
+  for (let y = 0; y < 256; y += 24) {
+    // Center directional blocks
     ctx.beginPath();
-    ctx.moveTo(8, y);
-    ctx.lineTo(64, y + 10);
-    ctx.lineTo(120, y);
-    ctx.stroke();
+    ctx.moveTo(64, y + 3);
+    ctx.lineTo(120, y + 12);
+    ctx.lineTo(120, y + 22);
+    ctx.lineTo(64, y + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(192, y + 3);
+    ctx.lineTo(136, y + 12);
+    ctx.lineTo(136, y + 22);
+    ctx.lineTo(192, y + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Heavy shoulder lugs
+    ctx.fillRect(8, y + 2, 44, 16);
+    ctx.fillRect(204, y + 2, 44, 16);
   }
-  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 6, srgb: false, anisotropy: 4 });
+  // Longitudinal water drainage channels
+  ctx.fillStyle = '#242424';
+  ctx.fillRect(54, 0, 8, 256);
+  ctx.fillRect(123, 0, 10, 256);
+  ctx.fillRect(194, 0, 8, 256);
+
+  // Rubber micro-texture
+  for (let i = 0; i < 3000; i++) {
+    const v = 95 + Math.floor(Math.random() * 60);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+
+  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 8, srgb: false, anisotropy: 8 });
   textureCache.set('tire_tread', tex);
   return tex;
 }
 
-// 1e. Tileable Mitti/Grass Soil Relief Bump Map (for island terrain PBR depth)
+// 1e. Ultra-Detailed Organic Mitti / Grass / Rock Relief Bump Map (512x512)
 export function getTerrainBumpTexture() {
   if (textureCache.has('terrain_bump')) return textureCache.get('terrain_bump');
-  const { canvas, ctx } = makeCanvas(256, 256);
+  const { canvas, ctx } = makeCanvas(512, 512);
   ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 5500; i++) {
-    const v = 86 + Math.floor(Math.random() * 88);
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 2);
+  ctx.fillRect(0, 0, 512, 512);
+  // Organic earth clumps & grass tuft clusters
+  for (let i = 0; i < 240; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 8 + Math.random() * 24;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+    const bright = i % 2 === 0;
+    g.addColorStop(0, bright ? 'rgba(200,200,200,0.28)' : 'rgba(55,55,55,0.28)');
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
-  const tex = finalizeTexture(canvas, { repeatX: 160, repeatY: 160, srgb: false, anisotropy: 4 });
+  // Fine soil pebbles & grass blade grain
+  for (let i = 0; i < 18000; i++) {
+    const v = 72 + Math.floor(Math.random() * 112);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 3);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 190, repeatY: 190, srgb: false, anisotropy: 8 });
   textureCache.set('terrain_bump', tex);
   return tex;
 }
 
-// 2. Indian Yellow-Black Painted Curb Texture
+// 1f. Neutral High-Frequency Terrain Micro-Detail Albedo Overlay (multiplies cleanly with vertex colors!)
+export function getTerrainDetailTexture() {
+  if (textureCache.has('terrain_detail')) return textureCache.get('terrain_detail');
+  const { canvas, ctx } = makeCanvas(512, 512);
+  ctx.fillStyle = '#e8e8e4';
+  ctx.fillRect(0, 0, 512, 512);
+  // Natural patchy ground mottling (stays near neutral white so vertex-colored grass/sand/rock keep true hue!)
+  for (let i = 0; i < 160; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 14 + Math.random() * 44;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,252,0.22)' : 'rgba(150,145,134,0.22)');
+    g.addColorStop(1, 'rgba(232,232,228,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Crisp grass-blade & sand-grain speckles
+  for (let i = 0; i < 20000; i++) {
+    const v = 192 + Math.floor(Math.random() * 62);
+    ctx.fillStyle = `rgb(${v},${v},${Math.max(185, v - 4)})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 3);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 190, repeatY: 190, anisotropy: 8 });
+  textureCache.set('terrain_detail', tex);
+  return tex;
+}
+
+// 2. Refined Weathered Indian Yellow-Black Concrete Curb Texture (512x128)
 export function getCurbTexture() {
   if (textureCache.has('curb')) return textureCache.get('curb');
-  const { canvas, ctx } = makeCanvas(256, 64);
+  const { canvas, ctx } = makeCanvas(512, 128);
   for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#eab308' : '#18181b';
-    ctx.fillRect(i * 64, 0, 64, 64);
+    ctx.fillStyle = i % 2 === 0 ? '#e5b20d' : '#1b1d22';
+    ctx.fillRect(i * 128, 0, 128, 128);
+    // Concrete block vertical joint shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(i * 128, 0, 3, 128);
   }
-  // Light wear
-  ctx.fillStyle = 'rgba(180,160,130,0.16)';
-  ctx.fillRect(0, 44, 256, 20);
-  const tex = finalizeTexture(canvas, { repeatX: 8, repeatY: 1 });
+  // Concrete pores, paint chips & tire rub marks
+  for (let i = 0; i < 2800; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(25,22,18,0.14)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 128, 3, 2);
+  }
+  // Ground-level roadside dust splash
+  const dust = ctx.createLinearGradient(0, 74, 0, 128);
+  dust.addColorStop(0, 'rgba(164, 144, 114, 0)');
+  dust.addColorStop(1, 'rgba(148, 128, 98, 0.42)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, 74, 512, 54);
+
+  const tex = finalizeTexture(canvas, { repeatX: 8, repeatY: 1, anisotropy: 8 });
   textureCache.set('curb', tex);
   return tex;
 }
 
-// 3. Interlocking Footpath Paver Tiles (classic Indian hexagonal/brick tiles)
+// 3. Ultra-Detailed Interlocking Indian Footpath Paver Blocks (512x512 with beveled joints & subtle sand!)
 export function getFootpathTexture() {
   if (textureCache.has('footpath')) return textureCache.get('footpath');
-  const { canvas, ctx } = makeCanvas(256, 256);
-  ctx.fillStyle = '#9e9589';
-  ctx.fillRect(0, 0, 256, 256);
-  const tile = 32;
-  for (let y = 0; y < 256; y += tile) {
-    for (let x = 0; x < 256; x += tile) {
-      const alt = ((x / tile) + (y / tile)) % 2 === 0;
-      ctx.fillStyle = alt ? '#b3a392' : '#9b8d7e';
-      ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
-      ctx.strokeStyle = 'rgba(60,52,44,0.35)';
-      ctx.strokeRect(x + 2, y + 2, tile - 4, tile - 4);
+  const { canvas, ctx } = makeCanvas(512, 512);
+  ctx.fillStyle = '#756d63'; // Sandy joint mortar
+  ctx.fillRect(0, 0, 512, 512);
+  const w = 64, h = 32;
+  const tones = ['#b5a594', '#a79888', '#ba9986', '#9d9184', '#b0a292'];
+  for (let row = 0; row < 16; row++) {
+    const off = (row % 2) * (w * 0.5);
+    for (let col = -1; col <= 8; col++) {
+      const x = col * w + off;
+      const y = row * h;
+      const idx = Math.abs((row * 7 + col * 13)) % tones.length;
+      ctx.fillStyle = tones[idx];
+      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      // Top-left bevel highlight & bottom-right bevel shadow
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(x + 2, y + 2, w - 4, 2);
+      ctx.fillRect(x + 2, y + 2, 2, h - 4);
+      ctx.fillStyle = 'rgba(30,25,20,0.22)';
+      ctx.fillRect(x + 2, y + h - 4, w - 4, 2);
+      ctx.fillRect(x + w - 4, y + 2, 2, h - 4);
     }
   }
-  const tex = finalizeTexture(canvas, { repeatX: 6, repeatY: 6 });
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(35,30,24,0.09)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 6, repeatY: 6, anisotropy: 8 });
   textureCache.set('footpath', tex);
   return tex;
 }
@@ -226,129 +422,207 @@ export function getGrassTexture() {
   return tex;
 }
 
-// 6. Player White Hoodie Cotton Fabric Texture (with subtle knit grain & seam shading)
+// 6. Player White Hoodie Heavy Cotton Fleece Texture (512x512 knit weave, double-stitching & soft drapery depth!)
 export function getWhiteHoodieTexture() {
   if (textureCache.has('white_hoodie')) return textureCache.get('white_hoodie');
-  const { canvas, ctx } = makeCanvas(256, 256);
-  ctx.fillStyle = '#f4f6f9';
-  ctx.fillRect(0, 0, 256, 256);
-  // Fine cotton fleece weave
-  for (let y = 0; y < 256; y += 3) {
-    ctx.fillStyle = y % 6 === 0 ? 'rgba(215, 222, 232, 0.25)' : 'rgba(255, 255, 255, 0.4)';
-    ctx.fillRect(0, y, 256, 1);
+  const { canvas, ctx } = makeCanvas(512, 512);
+  const base = ctx.createLinearGradient(0, 0, 0, 512);
+  base.addColorStop(0, '#f7f8fa');
+  base.addColorStop(0.55, '#eef1f5');
+  base.addColorStop(1, '#e5e9ef');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle French-terry knit horizontal ribbing & micro cotton slub
+  for (let y = 0; y < 512; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(202, 210, 222, 0.24)' : 'rgba(255, 255, 255, 0.45)';
+    ctx.fillRect(0, y, 512, 1);
   }
-  for (let i = 0; i < 2000; i++) {
-    ctx.fillStyle = 'rgba(180, 190, 205, 0.12)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  for (let x = 0; x < 512; x += 4) {
+    ctx.fillStyle = 'rgba(188, 198, 212, 0.10)';
+    ctx.fillRect(x, 0, 1, 512);
   }
-  // Subtle vertical stitching lines & kangaroo pocket outline
-  ctx.strokeStyle = 'rgba(165, 175, 190, 0.45)';
+  // Soft fabric crease shadows
+  for (let i = 0; i < 12; i++) {
+    const gy = 30 + i * 40;
+    const g = ctx.createLinearGradient(0, gy, 0, gy + 24);
+    g.addColorStop(0, 'rgba(150, 162, 178, 0.10)');
+    g.addColorStop(1, 'rgba(150, 162, 178, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, gy, 512, 24);
+  }
+  // Fine double-needle hem & seam topstitching
+  ctx.strokeStyle = 'rgba(152, 164, 180, 0.55)';
   ctx.lineWidth = 2;
-  ctx.strokeRect(8, 8, 240, 240);
-  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1 });
+  ctx.setLineDash([6, 4]);
+  ctx.strokeRect(14, 14, 484, 484);
+  ctx.strokeRect(20, 20, 472, 472);
+  ctx.setLineDash([]);
+
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 8 });
   textureCache.set('white_hoodie', tex);
   return tex;
 }
 
-// 7. Player Blue Jeans Authentic Denim Texture (diagonal twill + subtle fade + orange topstitch)
+// 7. Player Blue Jeans Authentic Indigo Selvedge Denim Texture (512x512 twill yarns, thigh fade & golden topstitch!)
 export function getBlueJeansTexture() {
   if (textureCache.has('blue_jeans')) return textureCache.get('blue_jeans');
-  const { canvas, ctx } = makeCanvas(256, 256);
-  // Base indigo denim gradient (lighter fade along front thigh center)
-  const grad = ctx.createLinearGradient(0, 0, 256, 0);
-  grad.addColorStop(0, '#1e3a5f');
-  grad.addColorStop(0.35, '#2b5486');
-  grad.addColorStop(0.5, '#34639c');
-  grad.addColorStop(0.65, '#2b5486');
-  grad.addColorStop(1, '#1d3659');
+  const { canvas, ctx } = makeCanvas(512, 512);
+  // Base indigo denim with natural worn thigh fade
+  const grad = ctx.createLinearGradient(0, 0, 512, 0);
+  grad.addColorStop(0, '#193152');
+  grad.addColorStop(0.28, '#264b78');
+  grad.addColorStop(0.50, '#36679f');
+  grad.addColorStop(0.72, '#264b78');
+  grad.addColorStop(1, '#182f4e');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Diagonal denim twill weave
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = 1;
-  for (let i = -256; i < 512; i += 4) {
+  // Subtle horizontal stonewash whiskers near hip/knee
+  for (let w = 0; w < 10; w++) {
+    const wy = 40 + w * 46;
+    const wg = ctx.createLinearGradient(110, wy, 400, wy + 16);
+    wg.addColorStop(0, 'rgba(180,210,245,0)');
+    wg.addColorStop(0.5, 'rgba(180,210,245,0.10)');
+    wg.addColorStop(1, 'rgba(180,210,245,0)');
+    ctx.fillStyle = wg;
+    ctx.fillRect(110, wy, 290, 12);
+  }
+
+  // Crisp 3x1 diagonal indigo twill weave
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.085)';
+  ctx.lineWidth = 1.2;
+  for (let i = -512; i < 1024; i += 5) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
-    ctx.lineTo(i + 256, 256);
+    ctx.lineTo(i + 512, 512);
     ctx.stroke();
   }
-  // Subtle denim grain
-  for (let i = 0; i < 3200; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(10,20,40,0.09)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 1);
+  // Micro slub indigo/white cotton warp-weft threads
+  for (let i = 0; i < 11000; i++) {
+    ctx.fillStyle = Math.random() > 0.45 ? 'rgba(225,238,255,0.08)' : 'rgba(8,18,36,0.12)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 1);
   }
-  // Classic golden-orange denim side seam stitching
-  ctx.strokeStyle = 'rgba(217, 146, 59, 0.72)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([5, 3]);
-  ctx.beginPath();
-  ctx.moveTo(10, 0);
-  ctx.lineTo(10, 256);
-  ctx.moveTo(246, 0);
-  ctx.lineTo(246, 256);
-  ctx.stroke();
+  // Authentic double golden-orange denim outseam topstitching
+  ctx.strokeStyle = 'rgba(224, 152, 58, 0.82)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([8, 4]);
+  [18, 26, 486, 494].forEach((sx) => {
+    ctx.beginPath();
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, 512);
+    ctx.stroke();
+  });
   ctx.setLineDash([]);
 
-  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1 });
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 8 });
   textureCache.set('blue_jeans', tex);
   return tex;
 }
 
-// 8. Indian Building Facade Texture (weathered plaster, windows with chajjas/grilles, trim)
+// 8. Ultra-Detailed Indian Building Facade Texture (512x512 weathered plaster, chajja shadows, jaali grilles, sky glass!)
 export function getBuildingFacadeTexture(baseColor, accentColor, floors = 3) {
   const key = `facade_${baseColor}_${accentColor}_${floors}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const { canvas, ctx } = makeCanvas(512, 512);
 
-  // Base painted plaster
   ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Monsoon weathering streaks & plaster grain
-  for (let i = 0; i < 3500; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.04)';
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 6);
+  // Subtle limewash mottling + monsoon streaks + fine plaster grit
+  for (let i = 0; i < 36; i++) {
+    const px = Math.random() * 512;
+    const py = Math.random() * 512;
+    const rad = 24 + Math.random() * 56;
+    const mg = ctx.createRadialGradient(px, py, 2, px, py, rad);
+    mg.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(65,52,38,0.07)');
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.arc(px, py, rad, 0, Math.PI * 2);
+    ctx.fill();
   }
-  // Roofline damp stain
-  const stain = ctx.createLinearGradient(0, 0, 0, 48);
-  stain.addColorStop(0, 'rgba(45, 38, 30, 0.35)');
-  stain.addColorStop(1, 'rgba(45, 38, 30, 0)');
+  for (let i = 0; i < 6000; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.045)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 5);
+  }
+  // Roofline damp stain & ground dust plinth
+  const stain = ctx.createLinearGradient(0, 0, 0, 54);
+  stain.addColorStop(0, 'rgba(42, 35, 28, 0.40)');
+  stain.addColorStop(1, 'rgba(42, 35, 28, 0)');
   ctx.fillStyle = stain;
-  ctx.fillRect(0, 0, 512, 48);
+  ctx.fillRect(0, 0, 512, 54);
 
-  // Floor ledges & windows
+  const dust = ctx.createLinearGradient(0, 452, 0, 512);
+  dust.addColorStop(0, 'rgba(84, 68, 50, 0)');
+  dust.addColorStop(1, 'rgba(72, 56, 40, 0.34)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, 452, 512, 60);
+
   const floorH = 512 / floors;
   for (let f = 0; f < floors; f++) {
     const fy = f * floorH;
-    // Accent horizontal band
+    // Molded horizontal cornice band + drop shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, fy + 12, 512, 8);
     ctx.fillStyle = accentColor;
-    ctx.fillRect(0, fy, 512, 12);
+    ctx.fillRect(0, fy, 512, 13);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(0, fy, 512, 3);
 
-    // 4 windows per floor
     for (let w = 0; w < 4; w++) {
       const wx = 34 + w * 120;
       const wy = fy + floorH * 0.24;
       const ww = 74;
       const wh = floorH * 0.52;
 
-      // Chajja (sunshade) shadow above window
-      ctx.fillStyle = 'rgba(0,0,0,0.32)';
-      ctx.fillRect(wx - 8, wy - 6, ww + 16, 10);
+      // Chajja (sunshade) + deep cast shadow under sunshade
+      ctx.fillStyle = 'rgba(0,0,0,0.38)';
+      ctx.fillRect(wx - 9, wy - 5, ww + 18, 12);
       ctx.fillStyle = accentColor;
-      ctx.fillRect(wx - 8, wy - 12, ww + 16, 7);
+      ctx.fillRect(wx - 9, wy - 13, ww + 18, 9);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(wx - 9, wy - 13, ww + 18, 2);
 
-      // Window frame
-      ctx.fillStyle = '#3e2723';
+      // Subtle rain drip under window sill
+      ctx.fillStyle = 'rgba(50,42,34,0.14)';
+      ctx.fillRect(wx - 2, wy + wh + 4, 8, 16);
+      ctx.fillRect(wx + ww - 6, wy + wh + 4, 8, 16);
+
+      // Teak window frame + stone sill
+      ctx.fillStyle = '#3b241d';
       ctx.fillRect(wx, wy, ww, wh);
-      // Window glass (warm interior tint or sky reflection)
+      ctx.fillStyle = '#c8bfb2';
+      ctx.fillRect(wx - 5, wy + wh, ww + 10, 6);
+
+      // Realistic glass pane with diagonal sky reflection & warm interior glow
       const lit = (f + w) % 3 === 0;
-      ctx.fillStyle = lit ? '#4b5b6b' : '#263442';
+      const gGlass = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+      if (lit) {
+        gGlass.addColorStop(0, '#6a7c8c');
+        gGlass.addColorStop(0.5, '#525f6c');
+        gGlass.addColorStop(1, '#786c52');
+      } else {
+        gGlass.addColorStop(0, '#364b60');
+        gGlass.addColorStop(0.55, '#1e2c3a');
+        gGlass.addColorStop(1, '#121b26');
+      }
+      ctx.fillStyle = gGlass;
       ctx.fillRect(wx + 5, wy + 5, ww - 10, wh - 10);
 
-      // Classic Indian iron window grille bars
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2;
+      // Crisp diagonal glass specular reflection streak
+      ctx.fillStyle = 'rgba(215, 236, 255, 0.16)';
+      ctx.beginPath();
+      ctx.moveTo(wx + 7, wy + 6);
+      ctx.lineTo(wx + 28, wy + 6);
+      ctx.lineTo(wx + 12, wy + wh - 6);
+      ctx.lineTo(wx + 7, wy + wh - 6);
+      ctx.closePath();
+      ctx.fill();
+
+      // Classic Indian iron jaali security bars
+      ctx.strokeStyle = '#18212e';
+      ctx.lineWidth = 2.2;
       for (let gx = wx + 18; gx < wx + ww - 8; gx += 18) {
         ctx.beginPath();
         ctx.moveTo(gx, wy + 4);
@@ -362,7 +636,7 @@ export function getBuildingFacadeTexture(baseColor, accentColor, floors = 3) {
     }
   }
 
-  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1 });
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 8 });
   textureCache.set(key, tex);
   return tex;
 }
@@ -640,21 +914,28 @@ export function getShopInteriorTexture(theme = 'kirana') {
 }
 
 
-// 16. Modern Corporate Glass Curtain-Wall Facade Texture (skyline reflections + lit office windows!)
+// 16. Ultra-Detailed Corporate Glass Curtain-Wall Facade (sky reflections, blinds, office depth & brushed mullions!)
 export function getCorporateFacadeTexture(tint = '#1e3a5f', mullion = '#94a3b8') {
   const key = `corp_facade_${tint}_${mullion}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const { canvas, ctx } = makeCanvas(512, 512);
 
-  // Subtle reflective vertical sky gradient
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, tint);
-  grad.addColorStop(0.55, '#2b4c72');
-  grad.addColorStop(1, '#16263d');
+  grad.addColorStop(0.5, '#2b4f78');
+  grad.addColorStop(1, '#132238');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Glass office window bays (8 cols × 10 floors per tile)
+  // Diagonal architectural sky-cloud sheen sweeping across curtain wall
+  const sheen = ctx.createLinearGradient(0, 0, 512, 420);
+  sheen.addColorStop(0, 'rgba(210, 236, 255, 0.22)');
+  sheen.addColorStop(0.35, 'rgba(255, 255, 255, 0.05)');
+  sheen.addColorStop(0.65, 'rgba(180, 220, 255, 0.16)');
+  sheen.addColorStop(1, 'rgba(10, 20, 35, 0.12)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 512, 512);
+
   const cols = 8;
   const rows = 10;
   const cw = 512 / cols;
@@ -663,27 +944,48 @@ export function getCorporateFacadeTexture(tint = '#1e3a5f', mullion = '#94a3b8')
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const litSeed = ((r * 17 + c * 31) % 11);
+      const x0 = c * cw + 4;
+      const y0 = r * rh + 7;
+      const bw = cw - 8;
+      const bh = rh - 14;
       if (litSeed === 0 || litSeed === 3) {
-        ctx.fillStyle = 'rgba(254, 240, 180, 0.28)';
+        ctx.fillStyle = 'rgba(254, 240, 185, 0.32)';
       } else if (litSeed === 5 || litSeed === 8) {
-        ctx.fillStyle = 'rgba(125, 211, 252, 0.22)';
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.24)';
       } else {
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.26)';
+        ctx.fillStyle = 'rgba(10, 18, 32, 0.30)';
       }
-      ctx.fillRect(c * cw + 4, r * rh + 6, cw - 8, rh - 14);
+      ctx.fillRect(x0, y0, bw, bh);
+
+      // Subtle interior Venetian blinds on upper third of select bays
+      if ((r + c) % 3 === 0) {
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.18)';
+        for (let by = y0 + 2; by < y0 + bh * 0.45; by += 4) {
+          ctx.fillRect(x0 + 2, by, bw - 4, 1.5);
+        }
+      }
+      // Subtle top window reveal shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(x0, y0, bw, 3);
     }
-    // Horizontal spandrel floor slab band
+    // Horizontal spandrel slab band + highlight bevel
     ctx.fillStyle = mullion;
-    ctx.fillRect(0, r * rh, 512, 6);
+    ctx.fillRect(0, r * rh, 512, 7);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(0, r * rh, 512, 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(0, r * rh + 6, 512, 2);
   }
 
-  // Vertical aluminum mullions
-  ctx.fillStyle = 'rgba(203, 213, 225, 0.42)';
+  // Brushed aluminum vertical mullions
   for (let c = 0; c < cols; c++) {
+    ctx.fillStyle = 'rgba(220, 228, 238, 0.52)';
     ctx.fillRect(c * cw, 0, 3, 512);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.fillRect(c * cw + 3, 0, 1.5, 512);
   }
 
-  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 2 });
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 2, anisotropy: 8 });
   textureCache.set(key, tex);
   return tex;
 }
@@ -1011,5 +1313,134 @@ export function getClothFoldBumpTexture() {
   tex.repeat.set(2, 2);
   tex.needsUpdate = true;
   textureCache.set('cloth_fold_bump', tex);
+  return tex;
+}
+
+// 23. Realistic Indian Teakwood Plank Grain Texture (for safehouse doors, furniture, beds & almaris!)
+export function getWoodGrainTexture(baseHex = '#7c4421', grainHex = '#4a240e') {
+  const key = `wood_grain_${baseHex}_${grainHex}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const { canvas, ctx } = makeCanvas(512, 512);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle plank bands with tonal variation
+  for (let p = 0; p < 4; p++) {
+    const px = p * 128;
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(255,220,180,0.06)' : 'rgba(28,12,4,0.07)';
+    ctx.fillRect(px, 0, 128, 512);
+    ctx.fillStyle = 'rgba(22,10,4,0.38)';
+    ctx.fillRect(px, 0, 2, 512);
+  }
+
+  // Organic flowing wood grain fibers & knots
+  ctx.strokeStyle = grainHex;
+  for (let i = 0; i < 140; i++) {
+    const x0 = (i / 140) * 512;
+    ctx.globalAlpha = 0.14 + (i % 5) * 0.04;
+    ctx.lineWidth = 1 + (i % 3) * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, 0);
+    for (let y = 0; y <= 512; y += 32) {
+      const wave = Math.sin(y * 0.018 + i * 0.45) * 4.5 + Math.cos(y * 0.042 + i * 0.9) * 2;
+      ctx.lineTo(x0 + wave, y);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Fine wood pores
+  for (let i = 0; i < 3200; i++) {
+    ctx.fillStyle = 'rgba(30,14,4,0.12)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 1.5, 6);
+  }
+
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 8 });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 24. Veined Indian Makrana Marble Floor Tile Texture (512x512 realistic mineral veins & beveled grout!)
+export function getMarbleTileTexture(colorA = '#f2ede4', colorB = '#e5ded2', rep = 8) {
+  const key = `marble_tile_${colorA}_${colorB}_${rep}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const { canvas, ctx } = makeCanvas(512, 512);
+
+  ctx.fillStyle = colorA;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = colorB;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(256, 256, 256, 256);
+
+  // Organic mineral marble veining across tiles
+  for (let v = 0; v < 26; v++) {
+    let x = Math.random() * 512;
+    let y = Math.random() * 512;
+    ctx.strokeStyle = v % 3 === 0 ? 'rgba(154, 138, 114, 0.18)' : 'rgba(120, 128, 138, 0.16)';
+    ctx.lineWidth = 1.2 + Math.random() * 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 10; s++) {
+      x += (Math.random() - 0.35) * 48;
+      y += (Math.random() - 0.35) * 48;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Crisp beveled grout lines between 2x2 tiles
+  ctx.strokeStyle = 'rgba(100, 108, 118, 0.42)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 252, 252);
+  ctx.strokeRect(258, 2, 252, 252);
+  ctx.strokeRect(2, 258, 252, 252);
+  ctx.strokeRect(258, 258, 252, 252);
+
+  // Subtle glossy highlight along tile bevel edge
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(5, 5, 246, 246);
+  ctx.strokeRect(261, 5, 246, 246);
+  ctx.strokeRect(5, 261, 246, 246);
+  ctx.strokeRect(261, 261, 246, 246);
+
+  const tex = finalizeTexture(canvas, { repeatX: rep, repeatY: rep, anisotropy: 8 });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 25. Pebbled Leather Grain Bump Map (for bike/car seats, sofas, belts & leather trim!)
+export function getLeatherBumpTexture() {
+  if (textureCache.has('leather_bump')) return textureCache.get('leather_bump');
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#787878';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4500; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const r = 1.2 + Math.random() * 2.2;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(190,190,190,0.45)' : 'rgba(55,55,55,0.45)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 3, repeatY: 3, srgb: false, anisotropy: 4 });
+  textureCache.set('leather_bump', tex);
+  return tex;
+}
+
+// 26. Fine Brushed Metal Bump Map (for vehicle engine blocks, rims, appliances & steel trim!)
+export function getBrushedMetalBumpTexture() {
+  if (textureCache.has('brushed_metal_bump')) return textureCache.get('brushed_metal_bump');
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    const v = 108 + Math.floor(Math.random() * 44);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(0, y, 256, 1.5);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 2, srgb: false, anisotropy: 4 });
+  textureCache.set('brushed_metal_bump', tex);
   return tex;
 }

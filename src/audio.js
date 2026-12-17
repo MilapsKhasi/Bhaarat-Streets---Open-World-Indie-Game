@@ -387,6 +387,122 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.065);
   }
+
+  // Front + Rear brake lockup tire skid screech when bike loses balance!
+  playBikeSkid() {
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const filt = this.ctx.createBiquadFilter();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(980, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.42);
+    filt.type = 'bandpass';
+    filt.frequency.value = 1350;
+    filt.Q.value = 6.5;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    osc.connect(filt);
+    filt.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.46);
+  }
+
+  // Heavy metallic slam + asphalt scrape when bike crashes hard onto the road!
+  playBikeCrash() {
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Deep chassis-on-asphalt impact thud
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 0.24);
+    subG.gain.setValueAtTime(0.32, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    sub.connect(subG);
+    subG.connect(this.ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.30);
+
+    // 2. Metallic clatter & handlebar/exhaust scrape burst
+    const dur = 0.52;
+    const bufLen = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.exp(-i / (bufLen * 0.32));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + dur);
+    bp.Q.value = 1.6;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.28, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.ctx.destination);
+    noise.start(now);
+
+    // 3. Secondary metal ring/bounce clank ~110ms after primary impact
+    const clank = this.ctx.createOscillator();
+    const clankG = this.ctx.createGain();
+    clank.type = 'square';
+    clank.frequency.setValueAtTime(310, now + 0.11);
+    clank.frequency.exponentialRampToValueAtTime(118, now + 0.25);
+    clankG.gain.setValueAtTime(0.001, now);
+    clankG.gain.setValueAtTime(0.09, now + 0.11);
+    clankG.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+    clank.connect(clankG);
+    clankG.connect(this.ctx.destination);
+    clank.start(now + 0.11);
+    clank.stop(now + 0.28);
+  }
+
+  // Heavy tire-on-asphalt thud + fork/shock bottom-out clunk when wheelie or stoppie slams hard onto the road!
+  playStuntLand(intensity = 1.0) {
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const str = Math.max(0.35, Math.min(1.2, intensity));
+
+    // Heavy rubber-tire impact boom
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(135, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    subG.gain.setValueAtTime(0.28 * str, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    sub.connect(subG);
+    subG.connect(this.ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.20);
+
+    // Metallic suspension fork bottom-out clunk
+    const clunk = this.ctx.createOscillator();
+    const clunkG = this.ctx.createGain();
+    clunk.type = 'sawtooth';
+    clunk.frequency.setValueAtTime(240, now);
+    clunk.frequency.exponentialRampToValueAtTime(72, now + 0.085);
+    clunkG.gain.setValueAtTime(0.085 * str, now);
+    clunkG.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    clunk.connect(clunkG);
+    clunkG.connect(this.ctx.destination);
+    clunk.start(now);
+    clunk.stop(now + 0.10);
+  }
 }
 
 export const soundEngine = new SoundEngine();

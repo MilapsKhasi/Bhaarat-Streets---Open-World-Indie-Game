@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { getDashboardTexture, getDashboardBumpTexture, getTireTreadTexture } from './textures.js';
+import {
+  getDashboardTexture,
+  getDashboardBumpTexture,
+  getTireTreadTexture,
+  getLeatherBumpTexture,
+  getBrushedMetalBumpTexture
+} from './textures.js';
 
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
@@ -12,20 +18,24 @@ const _scale = new THREE.Vector3();
 const tireTreadTex = getTireTreadTexture();
 const dashColorTex = getDashboardTexture();
 const dashBumpTex = getDashboardBumpTexture();
+const leatherBumpTex = getLeatherBumpTexture();
+const brushedMetalBumpTex = getBrushedMetalBumpTexture();
 
 export const VEH_MATS = {
   tire: new THREE.MeshStandardMaterial({
     color: 0x16171a,
     bumpMap: tireTreadTex,
-    bumpScale: 0.048,
-    roughness: 0.92,
-    metalness: 0.04
+    bumpScale: 0.062,
+    roughness: 0.90,
+    metalness: 0.05
   }),
   rim: new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
+    bumpMap: brushedMetalBumpTex,
+    bumpScale: 0.012,
     roughness: 0.18,
     metalness: 0.90,
-    envMapIntensity: 1.4
+    envMapIntensity: 1.45
   }),
   chrome: new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
@@ -35,25 +45,33 @@ export const VEH_MATS = {
   }),
   steel: new THREE.MeshStandardMaterial({
     color: 0x94a3b8,
-    roughness: 0.28,
+    bumpMap: brushedMetalBumpTex,
+    bumpScale: 0.022,
+    roughness: 0.26,
     metalness: 0.88,
-    envMapIntensity: 1.25
+    envMapIntensity: 1.3
   }),
   alloyEngine: new THREE.MeshStandardMaterial({
     color: 0x64748b,
+    bumpMap: brushedMetalBumpTex,
+    bumpScale: 0.028,
     roughness: 0.34,
-    metalness: 0.78,
-    envMapIntensity: 1.15
+    metalness: 0.80,
+    envMapIntensity: 1.2
   }),
   darkMetal: new THREE.MeshStandardMaterial({
     color: 0x1e293b,
-    roughness: 0.42,
-    metalness: 0.68,
-    envMapIntensity: 1.1
+    bumpMap: brushedMetalBumpTex,
+    bumpScale: 0.016,
+    roughness: 0.40,
+    metalness: 0.70,
+    envMapIntensity: 1.15
   }),
   mattePlastic: new THREE.MeshStandardMaterial({
     color: 0x17181c,
-    roughness: 0.88,
+    bumpMap: leatherBumpTex,
+    bumpScale: 0.014,
+    roughness: 0.86,
     metalness: 0.06
   }),
   panelSeam: new THREE.MeshStandardMaterial({
@@ -63,8 +81,10 @@ export const VEH_MATS = {
   }),
   seatLeather: new THREE.MeshStandardMaterial({
     color: 0x262220,
-    roughness: 0.82,
-    metalness: 0.04
+    bumpMap: leatherBumpTex,
+    bumpScale: 0.028,
+    roughness: 0.78,
+    metalness: 0.06
   }),
   glass: new THREE.MeshPhysicalMaterial({
     color: 0x102030,

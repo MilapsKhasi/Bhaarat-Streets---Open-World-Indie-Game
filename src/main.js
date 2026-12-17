@@ -21,8 +21,12 @@ const loadingProgress = document.getElementById('loading-progress');
 const loadingStatus = document.getElementById('loading-status');
 const loadingPct = document.getElementById('loading-pct');
 
-// Minimal Menu & Drawer
+// Minimal Menu, Drawer & Player Health HUD
 const menuBtn = document.getElementById('menu-btn');
+const healthHud = document.getElementById('health-hud');
+const hpFill = document.getElementById('hp-fill');
+const hpText = document.getElementById('hp-text');
+const damageFlash = document.getElementById('damage-flash');
 const menuOverlay = document.getElementById('menu-overlay');
 const menuCloseBtn = document.getElementById('menu-close-btn');
 const menuDistrictEl = document.getElementById('menu-district');
@@ -524,6 +528,9 @@ const touchState = {
 const playerState = {
   velY: 0,
   onGround: true,
+  health: 100,
+  maxHealth: 100,
+  camShake: 0,
   lastSafePos: new THREE.Vector3(),
   lastSafeFloor: 0,
   hasSafePos: false,
@@ -561,6 +568,7 @@ const playerState = {
   reverseHoldTimer: 0,
   bikeReversePhase: 0,
   bikeReverseStepSign: 1,
+  bikeLockupTimer: 0,
   // Bike Dismount Side-Stand Animation
   dismounting: false,
   dismountTimer: 0,
@@ -629,7 +637,9 @@ function handleAccelTap(shiftHeld) {
       // Clutch held -> rev only!
     } else if (v.engineOn && v.gear > 0 && (v.category === 'bike' || v.category === 'auto')) {
       playerState.stuntMode = 'wheelie';
-      playerState.stuntHoldTimer = 0.95;
+      playerState.stuntHoldTimer = 0.20;
+      v.stuntDropping = null;
+      v.stuntDropVel = 0;
       const gearCap = v.gears[v.gear].maxSpeed;
       if (v.speed < Math.min(9.5, gearCap)) v.speed = Math.min(9.5, gearCap);
     }
@@ -646,7 +656,9 @@ function handleBrakeTap() {
   if (nowMs - playerState.lastSPress <= DOUBLE_TAP_MS) {
     if (v.category === 'bike' && v.engineOn) {
       playerState.stuntMode = 'stoppie';
-      playerState.stuntHoldTimer = 1.05;
+      playerState.stuntHoldTimer = 0.20;
+      v.stuntDropping = null;
+      v.stuntDropVel = 0;
       if (v.speed < 7.5) v.speed = 8.5;
     }
     playerState.lastSPress = 0;
@@ -1195,7 +1207,11 @@ function respawnAtSafehouse() {
     onfootControls.classList.remove('hidden');
   }
   if (playerState.dismounting) finishBikeDismount(true);
+  if (bikeCrash.active) finishBikeCrash(true);
   if (playerState.currentVehicle) exitVehicle(true);
+
+  playerState.health = playerState.maxHealth;
+  updateHealthUI();
 
   const hall = world.safehouse.hallSpawnPos;
   world.prewarmAround(hall.x, hall.z);
@@ -1230,6 +1246,7 @@ function teleportTo(x, z) {
     onfootControls.classList.remove('hidden');
   }
   if (playerState.dismounting) finishBikeDismount(true);
+  if (bikeCrash.active) finishBikeCrash(true);
 
   // Ensure teleport target is dry land (if clicking ocean, ignore safely)
   const gy = getGroundHeight(x, z);
@@ -1524,8 +1541,269 @@ function showVendorSpeech(name, quote, duration = 3.5) {
   playerState.speechTimer = duration;
 }
 
+function updateHealthUI() {
+  if (!healthHud || !hpFill || !hpText) return;
+  const hp = THREE.MathUtils.clamp(Math.round(playerState.health), 0, playerState.maxHealth);
+  const pct = (hp / playerState.maxHealth) * 100;
+  hpFill.style.width = `${pct}%`;
+  hpFill.classList.toggle('med', pct <= 60 && pct > 30);
+  hpFill.classList.toggle('low', pct <= 30);
+  hpText.textContent = String(hp);
+  healthHud.classList.toggle('hidden', hp >= playerState.maxHealth);
+}
+
+let damageFlashTimer = null;
+function applyPlayerDamage(amount) {
+  playerState.health = Math.max(0, Math.round(playerState.health - amount));
+  updateHealthUI();
+  triggerHaptic(65);
+  if (damageFlash) {
+    damageFlash.classList.add('hit');
+    clearTimeout(damageFlashTimer);
+    damageFlashTimer = setTimeout(() => damageFlash.classList.remove('hit'), 320);
+  }
+}
+
+// --- BIKE DISBALANCE -> PANIC BALANCE STRUGGLE -> HARD GROUND SLAM & RIDER FALL-OFF ---
+const bikeCrash = {
+  active: false,
+  vehicle: null,
+  phase: 'panic_wobble', // 'panic_wobble' | 'hard_drop' | 'recover_getup'
+  timer: 0,
+  side: 1, // +1 = falls to LEFT (+X), -1 = falls to RIGHT (-X)
+  entrySpeed: 0,
+  detached: false,
+  impactDone: false,
+  detachOrigin: new THREE.Vector3(),
+  fallLandPos: new THREE.Vector3()
+};
+
+function startBikeDisbalanceCrash(v) {
+  if (!v || v.category !== 'bike' || bikeCrash.active) return;
+
+  // Step off any pillion friend cleanly before the bike goes down
+  for (let i = 0; i < walkers.length; i++) {
+    const w = walkers[i];
+    if (w.targetBike === v && (w.friendState === 'riding_pillion' || w.friendState === 'mount_bike')) {
+      dismountPillionFriend(w, scene, true);
+    }
+  }
+
+  bikeCrash.active = true;
+  bikeCrash.vehicle = v;
+  bikeCrash.phase = 'panic_wobble';
+  bikeCrash.timer = 0;
+  bikeCrash.entrySpeed = Math.abs(v.speed);
+  bikeCrash.detached = false;
+  bikeCrash.impactDone = false;
+  // Pick fall side based on current lean/steering, else random left/right
+  if (Math.abs(v.group.rotation.z) > 0.04) {
+    bikeCrash.side = v.group.rotation.z < 0 ? 1 : -1;
+  } else if (Math.abs(v.steerAngle) > 0.06) {
+    bikeCrash.side = v.steerAngle > 0 ? 1 : -1;
+  } else {
+    bikeCrash.side = Math.random() < 0.5 ? 1 : -1;
+  }
+
+  playerState.currentVehicle = null;
+  playerState.stuntMode = 'none';
+  playerState.bikeLockupTimer = 0;
+  playerState.kickActive = false;
+  playerState.chokeAnimTimer = 0;
+  v.drivenByPlayer = false;
+  v.stuntPitch = 0;
+  vehicleControls.classList.add('hidden');
+  ctxActionBtn.classList.add('hidden');
+  onfootControls.classList.add('hidden');
+
+  soundEngine.playBikeSkid();
+}
+
+function finishBikeCrash(immediate = false) {
+  const v = bikeCrash.vehicle;
+  if (v) {
+    const gY = Math.max(0.25, getGroundHeight(v.group.position.x, v.group.position.z));
+    v.group.position.y = gY + 0.14;
+    v.group.rotation.z = -bikeCrash.side * 1.44; // Bike stays lying flat on its side on the asphalt!
+    v.bodyGroup.rotation.set(0, 0, 0);
+    v.bodyGroup.position.set(0, 0, 0);
+    if (v.frontForkLower) v.frontForkLower.position.set(0, 0, 0);
+    if (v.rearWheelPivot) v.rearWheelPivot.position.y = v.rearWheelBaseY;
+    v.speed = 0;
+    v.engineOn = false;
+    v.rpm = 0;
+    v.isFallen = true;
+    v.fallenSide = bikeCrash.side;
+    v.setHeadlights(false);
+    v.setTailLightMode('off');
+  }
+
+  playerHeadSpot.intensity = 0;
+  playerBrakeLight.intensity = 0;
+  scene.add(playerHeadSpot);
+  scene.add(playerHeadSpot.target);
+  scene.add(playerBrakeLight);
+  soundEngine.updateEngine(false, 0);
+
+  if (player.group.parent !== scene) {
+    const wp = new THREE.Vector3();
+    player.group.getWorldPosition(wp);
+    scene.add(player.group);
+    wp.y = Math.max(0.25, getGroundHeight(wp.x, wp.z));
+    player.group.position.copy(wp);
+  }
+  player.group.rotation.set(0, playerState.yaw, 0);
+  playerState.velY = 0;
+  playerState.onGround = true;
+
+  bikeCrash.active = false;
+  bikeCrash.vehicle = null;
+
+  if (!immediate && playerState.health <= 0) {
+    showVendorSpeech('KNOCKED OUT', 'You fell too hard! Recovering back at home...', 3.2);
+    respawnAtSafehouse();
+    return;
+  }
+  onfootControls.classList.remove('hidden');
+}
+
+function updateBikeCrash(dt) {
+  const v = bikeCrash.vehicle;
+  if (!v) {
+    finishBikeCrash(true);
+    return;
+  }
+
+  bikeCrash.timer += dt;
+  const side = bikeCrash.side;
+  const fx = Math.sin(v.group.rotation.y);
+  const fz = Math.cos(v.group.rotation.y);
+  const rightX = Math.cos(v.group.rotation.y); // Local +X (bike left) in world coords!
+  const rightZ = -Math.sin(v.group.rotation.y);
+
+  if (bikeCrash.phase === 'panic_wobble') {
+    const DUR = 0.82;
+    const p = Math.min(1, bikeCrash.timer / DUR);
+
+    // Locked-brake skid slows bike rapidly while wobbling out of control!
+    v.speed = Math.max(0, v.speed - v.brake * 1.25 * dt);
+    if (v.speed > 0.05) {
+      const nx = v.group.position.x + fx * v.speed * dt;
+      const nz = v.group.position.z + fz * v.speed * dt;
+      if (getGroundHeight(nx, nz) >= 0.25) {
+        v.group.position.x = nx;
+        v.group.position.z = nz;
+      }
+    }
+    const gY = Math.max(0.25, getGroundHeight(v.group.position.x, v.group.position.z));
+    v.group.position.y = gY;
+
+    // Bike loses balance -> fights back briefly around p=0.45 -> tips past point of no return (~0.56 rad)!
+    const fightBack = Math.sin(p * Math.PI * 3.0) * 0.14 * (1 - p * 0.45);
+    const tipAngle = THREE.MathUtils.clamp(0.14 + p * p * 0.46 + fightBack, 0.05, 0.62);
+    v.group.rotation.order = 'YXZ';
+    v.group.rotation.z = -side * tipAngle;
+    v.bodyGroup.rotation.x = THREE.MathUtils.lerp(v.bodyGroup.rotation.x, 0.10 * (1 - p), Math.min(1, dt * 10));
+
+    // Handlebar violently shakes side-to-side as rider panics!
+    const panicSteer = Math.sin(p * Math.PI * 7.5) * 0.46 * (1 - p * 0.25) + side * 0.16;
+    v.applySteeringVisuals(panicSteer);
+    v.group.updateMatrixWorld(true);
+
+    player.animate(dt, {
+      bikeCrashAnim: { phase: 'panic_wobble', progress: p, side, steerAngle: v.steerAngle, detached: false }
+    });
+
+    if (p >= 1) {
+      bikeCrash.phase = 'hard_drop';
+      bikeCrash.timer = 0;
+    }
+  } else if (bikeCrash.phase === 'hard_drop') {
+    const DUR = 0.56;
+    const p = Math.min(1, bikeCrash.timer / DUR);
+
+    // Accelerating gravity slam: bike crashes HARD from 0.58 rad -> 1.44 rad (~82.5° flat on road) + rebound shudder!
+    const slamT = Math.min(1, p / 0.62);
+    const slamEase = slamT * slamT; // Gravity acceleration!
+    const rebound = p > 0.62 ? Math.sin(((p - 0.62) / 0.38) * Math.PI * 2.0) * 0.08 * (1 - (p - 0.62) / 0.38) : 0;
+    const fallAngle = THREE.MathUtils.lerp(0.58, 1.44, slamEase) - Math.abs(rebound);
+    v.group.rotation.z = -side * fallAngle;
+    const gY = Math.max(0.25, getGroundHeight(v.group.position.x, v.group.position.z));
+    v.group.position.y = gY + 0.14 * slamEase;
+    v.bodyGroup.rotation.x = THREE.MathUtils.lerp(v.bodyGroup.rotation.x, 0, Math.min(1, dt * 14));
+    v.applySteeringVisuals(-side * 0.48);
+
+    // Mid-drop (p >= 0.34): detach player from falling bike and throw him hard onto the road beside it!
+    if (!bikeCrash.detached && p >= 0.34) {
+      bikeCrash.detached = true;
+      v.group.updateMatrixWorld(true);
+      player.group.getWorldPosition(bikeCrash.detachOrigin);
+      scene.add(player.group);
+      player.group.position.copy(bikeCrash.detachOrigin);
+      player.group.rotation.set(0, v.group.rotation.y, 0);
+      playerState.yaw = v.group.rotation.y;
+
+      // Landing spot: thrown ~1.6m to the falling side + forward skid slide!
+      const slideFwd = Math.min(2.4, bikeCrash.entrySpeed * 0.22);
+      const lx = v.group.position.x + rightX * (side * 1.62) + fx * slideFwd;
+      const lz = v.group.position.z + rightZ * (side * 1.62) + fz * slideFwd;
+      bikeCrash.fallLandPos.set(lx, Math.max(0.25, getGroundHeight(lx, lz)), lz);
+    }
+
+    if (bikeCrash.detached) {
+      const dropT = THREE.MathUtils.clamp((p - 0.34) / 0.66, 0, 1);
+      const ease = 1 - Math.pow(1 - dropT, 2.2);
+      player.group.position.x = THREE.MathUtils.lerp(bikeCrash.detachOrigin.x, bikeCrash.fallLandPos.x, ease);
+      player.group.position.z = THREE.MathUtils.lerp(bikeCrash.detachOrigin.z, bikeCrash.fallLandPos.z, ease);
+      const pyGround = Math.max(0.25, getGroundHeight(player.group.position.x, player.group.position.z));
+      player.group.position.y = THREE.MathUtils.lerp(bikeCrash.detachOrigin.y, pyGround, ease);
+      resolveCollisions(player.group.position, 0.44);
+    }
+
+    // Hard ground slam impact moment (p >= 0.62)!
+    if (!bikeCrash.impactDone && p >= 0.62) {
+      bikeCrash.impactDone = true;
+      v.engineOn = false;
+      v.speed = 0;
+      v.rpm = 0;
+      v.isFallen = true;
+      v.fallenSide = side;
+      v.setHeadlights(false);
+      v.setTailLightMode('off');
+      playerHeadSpot.intensity = 0;
+      playerBrakeLight.intensity = 0;
+      soundEngine.updateEngine(false, 0);
+      soundEngine.playBikeCrash();
+      playerState.camShake = 0.58;
+
+      const kmh = bikeCrash.entrySpeed * 3.6;
+      const dmg = Math.round(18 + Math.min(24, kmh * 0.45));
+      applyPlayerDamage(dmg);
+      showVendorSpeech('BIKE CRASH!', `Lost balance & slammed hard! (-${dmg} HP)`, 2.8);
+    }
+
+    player.animate(dt, {
+      bikeCrashAnim: { phase: 'hard_drop', progress: p, side, steerAngle: v.steerAngle, detached: bikeCrash.detached }
+    });
+
+    if (p >= 1) {
+      bikeCrash.phase = 'recover_getup';
+      bikeCrash.timer = 0;
+    }
+  } else if (bikeCrash.phase === 'recover_getup') {
+    const DUR = 1.15;
+    const p = Math.min(1, bikeCrash.timer / DUR);
+    player.animate(dt, {
+      bikeCrashAnim: { phase: 'recover_getup', progress: p, side, steerAngle: 0, detached: true }
+    });
+    if (p >= 1) {
+      finishBikeCrash(false);
+    }
+  }
+}
+
 function getPlayerWorldPos() {
-  if (playerState.dismounting || playerState.enteringCar) {
+  if (playerState.dismounting || playerState.enteringCar || (bikeCrash.active && !bikeCrash.detached)) {
     const wp = new THREE.Vector3();
     player.group.getWorldPosition(wp);
     return wp;
@@ -2457,6 +2735,12 @@ function enterVehicle(v) {
     v.sideStand.rotation.set(1.48, 0, 0);
     v.group.rotation.z = 0;
   }
+  if (v.isFallen) {
+    // Hoist fallen bike cleanly back upright onto its tires!
+    v.isFallen = false;
+    v.group.rotation.z = 0;
+    v.group.position.y = Math.max(0.25, getGroundHeight(v.group.position.x, v.group.position.z));
+  }
   if (v.npcDriver) v.npcDriver.group.visible = false;
 
   v.bodyGroup.add(player.group);
@@ -2637,7 +2921,7 @@ function exitVehicle(immediate = false) {
 }
 
 function handleInteract() {
-  if (petrolCutscene.active || petrolModalOpen || doorAnim.active || playerState.dismounting || playerState.enteringCar) return;
+  if (bikeCrash.active || petrolCutscene.active || petrolModalOpen || doorAnim.active || playerState.dismounting || playerState.enteringCar) return;
   if (playerState.currentVehicle) {
     // Tapping context button while on bike runs friend invite/drop; pressing E exits vehicle!
     exitVehicle(false);
@@ -2760,8 +3044,22 @@ function gameLoop(now) {
     renderSteerJoyKnob(vehSide);
   }
 
-  // 1. UPDATE PLAYER (PETROL CUTSCENE, DOOR OPEN, CAR DOOR ENTRY, BIKE DISMOUNT, DRIVING, OR ON FOOT)
-  if (petrolCutscene.active) {
+  // Pre-check Bike Disbalance Trigger: Holding Clutch + Front Brake (S) + Back Brake (Space) with NO stand!
+  if (!bikeCrash.active && playerState.currentVehicle && playerState.currentVehicle.category === 'bike' &&
+      !petrolCutscene.active && !petrolModalOpen && !playerState.dismounting &&
+      clutchHeld && vehFwd < 0 && keys['Space'] && !playerState.kickActive && playerState.chokeAnimTimer <= 0) {
+    playerState.bikeLockupTimer += dt;
+    if (playerState.bikeLockupTimer >= 0.14) {
+      startBikeDisbalanceCrash(playerState.currentVehicle);
+    }
+  } else {
+    playerState.bikeLockupTimer = 0;
+  }
+
+  // 1. UPDATE PLAYER (BIKE CRASH, PETROL CUTSCENE, DOOR OPEN, CAR DOOR ENTRY, BIKE DISMOUNT, DRIVING, OR ON FOOT)
+  if (bikeCrash.active) {
+    updateBikeCrash(dt);
+  } else if (petrolCutscene.active) {
     updatePetrolCutscene(dt);
   } else if (doorAnim.active) {
     updateDoorOpenAnim(dt);
@@ -3091,6 +3389,7 @@ function gameLoop(now) {
     const pressingBrake = rearBrakeHeld || frontBrakeHeld;
     const gearSpec = v.gear > 0 ? v.gears[v.gear] : v.gears[0];
 
+    const prevStuntMode = playerState.stuntMode;
     if (bikeManualReversing) {
       // Manual Foot-Walk Reverse on Bike: rider paddles backward up to 3 km/h (0.833 m/s) synced to alternating footsteps!
       playerState.stuntMode = 'none';
@@ -3111,7 +3410,9 @@ function gameLoop(now) {
       playerState.stuntMode = 'none';
     } else if (playerState.stuntMode === 'stoppie') {
       v.speed = Math.max(0, v.speed - v.brake * 0.58 * dt);
-      if ((v.speed <= 0.45 && playerState.stuntHoldTimer <= 0) || vehFwd > 0) {
+      // Release stoppie IMMEDIATELY when S / BRAKE is released from keyboard/touch (or when bike stops / accelerates)!
+      const holdingStoppieKey = vehFwd < 0;
+      if (!holdingStoppieKey || (v.speed <= 0.35 && playerState.stuntHoldTimer <= 0) || vehFwd > 0) {
         playerState.stuntMode = 'none';
       }
     } else if (v.gear === 0 || bikeClutchHeld || (v.category !== 'bike' && clutchHeld)) {
@@ -3178,9 +3479,17 @@ function gameLoop(now) {
     }
 
     if (playerState.stuntMode === 'wheelie') {
-      if (!v.engineOn || v.gear <= 0 || bikeClutchHeld || vehFwd < 0 || keys['Space'] || (vehFwd <= 0 && playerState.stuntHoldTimer <= 0) || v.speed < 2.5) {
+      // Release wheelie IMMEDIATELY when W / GAS is released from keyboard/touch (or braking/clutching)!
+      if (!v.engineOn || v.gear <= 0 || bikeClutchHeld || vehFwd <= 0 || keys['Space'] || v.speed < 2.2) {
         playerState.stuntMode = 'none';
       }
+    }
+
+    // Trigger gravity-accelerated HARD GROUND SLAM the instant a wheelie or stoppie is released!
+    if (prevStuntMode !== 'none' && playerState.stuntMode === 'none' && Math.abs(v.stuntPitch) > 0.07) {
+      v.stuntDropping = prevStuntMode; // 'wheelie' or 'stoppie'
+      v.stuntDropPeak = Math.abs(v.stuntPitch);
+      v.stuntDropVel = prevStuntMode === 'wheelie' ? 2.2 : -2.2;
     }
 
     // Live RPM calculation
@@ -3387,13 +3696,42 @@ function gameLoop(now) {
       }
 
       v.stuntPivotZ = pivotZ;
-      const lerpRate = v.stallJerkTimer > 0 ? 22 : (v.smoothJerkTimer > 0 || isHighGearLugging) ? 14 : (targetPitch === 0 ? 9.5 : 7.5);
-      v.stuntPitch = THREE.MathUtils.lerp(v.stuntPitch, targetPitch, Math.min(1, dt * lerpRate));
 
-      if (playerState.stuntMode !== 'none' || Math.abs(v.stuntPitch) > 0.012) {
-        const totalPitch = v.stuntPitch + (playerState.stuntMode === 'none' ? v.suspPitch : 0);
+      if (playerState.stuntMode === 'none' && v.stuntDropping) {
+        // REAL GRAVITY SLAM: Bike accelerates directly downward until the raised wheel SLAMS HARD into the asphalt!
+        const dropDir = v.stuntDropping === 'wheelie' ? 1 : -1; // Wheelie pitches negative -> slams +X toward 0; Stoppie positive -> slams -X toward 0!
+        v.stuntDropVel = (v.stuntDropVel || 0) + dropDir * 32.0 * dt;
+        v.stuntPitch += v.stuntDropVel * dt;
+
+        const hitGround = (dropDir > 0 && v.stuntPitch >= 0) || (dropDir < 0 && v.stuntPitch <= 0);
+        if (hitGround) {
+          const impactPower = THREE.MathUtils.clamp((v.stuntDropPeak || 0.45) / 0.52, 0.45, 1.25);
+          const wasWheelie = v.stuntDropping === 'wheelie';
+          v.stuntPitch = 0;
+          v.stuntDropping = null;
+          v.stuntDropVel = 0;
+
+          // Hard suspension bottom-out + real spring-damper rebound jolt!
+          const sp = v.suspProfile;
+          v.suspComp = sp.maxComp * 1.28 * impactPower;
+          v.suspCompVel = 2.8 * impactPower;
+          v.suspPitch = (wasWheelie ? 1 : -0.82) * sp.maxDive * 1.32 * impactPower;
+          v.suspPitchVel = (wasWheelie ? 3.2 : -2.8) * impactPower;
+
+          // Punchy tire-slam & fork bottom-out sound + camera impact thud + haptic!
+          soundEngine.playStuntLand(impactPower);
+          playerState.camShake = Math.max(playerState.camShake, 0.30 * impactPower);
+          triggerHaptic(34);
+        }
+      } else {
+        const lerpRate = v.stallJerkTimer > 0 ? 22 : (v.smoothJerkTimer > 0 || isHighGearLugging) ? 14 : (targetPitch === 0 ? 9.5 : 7.5);
+        v.stuntPitch = THREE.MathUtils.lerp(v.stuntPitch, targetPitch, Math.min(1, dt * lerpRate));
+      }
+
+      if (playerState.stuntMode !== 'none' || v.stuntDropping || Math.abs(v.stuntPitch) > 0.012) {
+        const totalPitch = v.stuntPitch + (playerState.stuntMode === 'none' && !v.stuntDropping ? v.suspPitch : 0);
         const activePivotZ = totalPitch < 0 ? (isBike ? -0.72 : -0.82) : 0.74;
-        const bodyDrop = playerState.stuntMode === 'none' ? v.suspComp * 0.75 : 0;
+        const bodyDrop = playerState.stuntMode === 'none' && !v.stuntDropping ? v.suspComp * 0.75 : 0;
         v.bodyGroup.rotation.x = totalPitch;
         v.bodyGroup.position.set(
           0,
@@ -3763,7 +4101,9 @@ function gameLoop(now) {
       }
     } else if (nearestVehicle) {
       ctxMode = 'vehicle';
-      ctxActionBtn.textContent = nearestVehicle.category === 'bike' ? '🏍️ RIDE' : '🚗 DRIVE';
+      ctxActionBtn.textContent = nearestVehicle.category === 'bike'
+        ? (nearestVehicle.isFallen ? '🏍️ PICK UP & RIDE' : '🏍️ RIDE')
+        : '🚗 DRIVE';
       ctxActionBtn.classList.remove('hidden');
     } else {
       let bestVendDist = 4.6;
@@ -3852,6 +4192,13 @@ function gameLoop(now) {
   }
 
   camera.position.lerp(desiredCamPos, Math.min(1, dt * (playerState.camMode === 4 ? 4 : 10)));
+  if (playerState.camShake > 0.001) {
+    playerState.camShake = Math.max(0, playerState.camShake - dt * 1.45);
+    const sh = playerState.camShake * 0.42;
+    camera.position.x += (Math.random() - 0.5) * sh;
+    camera.position.y += (Math.random() - 0.5) * sh;
+    camera.position.z += (Math.random() - 0.5) * sh;
+  }
   camera.lookAt(camTarget);
   }
 

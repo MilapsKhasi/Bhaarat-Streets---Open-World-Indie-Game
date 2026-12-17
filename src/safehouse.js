@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './islandTerrain.js';
-import { getPlasterBumpTexture, getWeatheredPlasterTexture } from './textures.js';
+import {
+  getPlasterBumpTexture,
+  getWeatheredPlasterTexture,
+  getWoodGrainTexture,
+  getMarbleTileTexture,
+  getFootpathTexture,
+  getLeatherBumpTexture
+} from './textures.js';
 import { buildMergedMesh } from './vehicleDetails.js';
 import safehouseLayout from './safehouseLayout.json';
 
@@ -441,14 +448,17 @@ export function buildResidencySafehouse(parentGroup) {
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xa14a22, roughness: 0.72 });
   const chhajjaMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc4, bumpMap: plasterBump, bumpScale: 0.04, roughness: 0.88 });
   const ironGrillMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
-  const marbleTex = makeFloorTileTexture('#efeae0', '#e3dcd0', 8);
-  const floorMat = new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.42 });
-  const bathTileTex = makeFloorTileTexture('#dbeafe', '#bfdbfe', 6);
-  const bathFloorMat = new THREE.MeshStandardMaterial({ map: bathTileTex, roughness: 0.35 });
-  const garageFloorMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
-  const drivewayMat = new THREE.MeshStandardMaterial({ color: 0x857f78, roughness: 0.92 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c3f1d, roughness: 0.62 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.58 });
+  const marbleTex = getMarbleTileTexture('#f2ede4', '#e5ded2', 8);
+  const floorMat = new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.34, metalness: 0.06 });
+  const bathTileTex = getMarbleTileTexture('#e0effe', '#cce2fa', 6);
+  const bathFloorMat = new THREE.MeshStandardMaterial({ map: bathTileTex, roughness: 0.28, metalness: 0.08 });
+  const garageFloorMat = new THREE.MeshStandardMaterial({ color: 0x64748b, bumpMap: plasterBump, bumpScale: 0.05, roughness: 0.92 });
+  const drivewayMat = new THREE.MeshStandardMaterial({ map: getFootpathTexture(), bumpMap: plasterBump, bumpScale: 0.045, roughness: 0.90 });
+  const teakTex = getWoodGrainTexture('#854822', '#4a230d');
+  const darkTeakTex = getWoodGrainTexture('#52260f', '#281105');
+  const leatherBump = getLeatherBumpTexture();
+  const woodMat = new THREE.MeshStandardMaterial({ map: teakTex, bumpMap: teakTex, bumpScale: 0.02, roughness: 0.56 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ map: darkTeakTex, bumpMap: darkTeakTex, bumpScale: 0.022, roughness: 0.52 });
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x93c5fd,
@@ -467,8 +477,8 @@ export function buildResidencySafehouse(parentGroup) {
     wood: woodMat,
     darkWood: darkWoodMat,
     cabinetWood: new THREE.MeshStandardMaterial({ color: 0x9a5b32, roughness: 0.65 }),
-    sofa: new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.86 }),
-    sofaLight: new THREE.MeshStandardMaterial({ color: 0x2b4c78, roughness: 0.86 }),
+    sofa: new THREE.MeshStandardMaterial({ color: 0x1e3a5f, bumpMap: leatherBump, bumpScale: 0.024, roughness: 0.78 }),
+    sofaLight: new THREE.MeshStandardMaterial({ color: 0x2b4c78, bumpMap: leatherBump, bumpScale: 0.024, roughness: 0.78 }),
     cushion: new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.82 }),
     bedSheet: new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.85 }),
     bedBlanket: new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.86 }),
@@ -1276,7 +1286,7 @@ export function buildResidencyColony(parentGroup, collidersOut) {
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.70 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.12, metalness: 0.45 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c2e14, roughness: 0.65 });
-  const footpathMat = new THREE.MeshStandardMaterial({ color: 0xa8a29e, bumpMap: plasterBump, bumpScale: 0.04, roughness: 0.92 });
+  const footpathMat = new THREE.MeshStandardMaterial({ map: getFootpathTexture(), bumpMap: plasterBump, bumpScale: 0.045, roughness: 0.90 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.88 });
   const tankBlackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.62 });
   const tankBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55 });

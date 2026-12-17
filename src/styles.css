@@ -1383,6 +1383,72 @@ html, body {
   opacity: 0.82;
 }
 
+/* Minimal Health Bar Pill (appears neatly beside Menu button when health drops below 100!) */
+#health-hud {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: calc(max(14px, env(safe-area-inset-left)) + 64px);
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 3px 0 rgba(15, 23, 42, 0.6);
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.hp-ico {
+  color: #ef4444;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.hp-track {
+  width: 96px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+#hp-fill {
+  width: 100%;
+  height: 100%;
+  background: #22c55e;
+  border-radius: 999px;
+  transition: width 0.25s ease, background 0.25s ease;
+}
+
+#hp-fill.med { background: #f59e0b; }
+#hp-fill.low { background: #ef4444; }
+
+#hp-text {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  min-width: 26px;
+  text-align: right;
+}
+
+/* Brief Red Impact Vignette Flash on Hard Bike Fall / Damage */
+#damage-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(220, 38, 38, 0) 38%, rgba(220, 38, 38, 0.62) 100%);
+  transition: opacity 0.14s ease-out;
+}
+#damage-flash.hit {
+  opacity: 1;
+}
+
 #joystick-zone,
 #onfoot-right,
 #veh-left-cluster,

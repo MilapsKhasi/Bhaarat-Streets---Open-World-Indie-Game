@@ -8,7 +8,7 @@ import {
   registerRoadSurfaceSegment,
   registerRoadPad
 } from './islandTerrain.js';
-import { getRoadTexture, getCurbTexture, getAsphaltBumpTexture } from './textures.js';
+import { getRoadTexture, getCurbTexture, getAsphaltBumpTexture, getAsphaltRoughnessTexture, getPlasterBumpTexture } from './textures.js';
 
 /**
  * BHAARAT STREETS — CURVED 3D ROAD NETWORK, ARCHITECTURAL BRIDGES,
@@ -325,13 +325,16 @@ export function buildCurvedRoadNetwork(scene) {
 
   const baseRoadTex = getRoadTexture();
   const asphaltBumpTex = getAsphaltBumpTexture();
+  const asphaltRoughTex = getAsphaltRoughnessTexture();
+  const concreteBumpTex = getPlasterBumpTexture();
   const curbTex = getCurbTexture();
   const roadMat = new THREE.MeshStandardMaterial({
     map: baseRoadTex,
     bumpMap: asphaltBumpTex,
-    bumpScale: 0.09,
-    roughness: 0.82,
-    metalness: 0.05,
+    bumpScale: 0.12,
+    roughnessMap: asphaltRoughTex,
+    roughness: 0.92,
+    metalness: 0.06,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
@@ -339,15 +342,15 @@ export function buildCurvedRoadNetwork(scene) {
   const shoulderMat = new THREE.MeshStandardMaterial({
     color: 0x6f757e,
     bumpMap: asphaltBumpTex,
-    bumpScale: 0.07,
-    roughness: 0.88,
+    bumpScale: 0.09,
+    roughness: 0.90,
     metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1
   });
-  const bridgeConcreteMat = new THREE.MeshStandardMaterial({ color: 0xb0bac5, roughness: 0.78 });
-  const bridgeArchMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72, metalness: 0.25 });
+  const bridgeConcreteMat = new THREE.MeshStandardMaterial({ color: 0xb0bac5, bumpMap: concreteBumpTex, bumpScale: 0.06, roughness: 0.80 });
+  const bridgeArchMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, bumpMap: concreteBumpTex, bumpScale: 0.05, roughness: 0.72, metalness: 0.25 });
   const pylonWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, metalness: 0.12 });
   const cableSteelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.75 });
   const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.42 });
