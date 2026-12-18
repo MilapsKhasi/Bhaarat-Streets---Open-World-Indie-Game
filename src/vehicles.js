@@ -2242,7 +2242,7 @@ export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, tr
     const distPlayerSq = (v.group.position.x - playerPos.x) ** 2 + (v.group.position.z - playerPos.z) ** 2;
     if (distPlayerSq > RECYCLE_DIST_SQ) {
       let placed = false;
-      for (let attempt = 0; attempt < 26 && !placed; attempt++) {
+      for (let attempt = 0; attempt < 48 && !placed; attempt++) {
         const rIdx = Math.floor(Math.random() * trafficRoutes.length);
         const route = trafficRoutes[rIdx];
         if (v.category === 'truck' && (route.width || 16) <= 11.5) continue;

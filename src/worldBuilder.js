@@ -31,6 +31,7 @@ import {
   buildResidencyColony,
   SAFEHOUSE_POS
 } from './safehouse.js';
+import { createSmartRender } from './smartRender.js';
 
 // Authentic Indian building palettes
 const BUILDING_PALETTES = [
@@ -252,6 +253,16 @@ const fuelTankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness:
 const plazaPadGeo = new THREE.BoxGeometry(26, 2.6, 26);
 plazaPadGeo.translate(0, -1.16, 0);
 const plazaPadMat = new THREE.MeshStandardMaterial({ color: 0xb8bec7, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.04, roughness: 0.90 });
+
+// Protect all module-level shared geometries from ever being disposed during SmartRender chunk unloading
+const SHARED_GEOS = new Set([
+  treeTrunkGeo, treeCrownGeo, pineTrunkGeo, pineConeLowGeo, pineConeTopGeo,
+  palmTrunkGeo, palmCrownGeo, bushGeo, rockGeo,
+  benchSeatGeo, benchBackGeo, dustbinGeo, planterBoxGeo, planterShrubGeo,
+  bollardGeo, busShelterRoofGeo, busShelterFrameGeo, elecPoleGeo, elecCrossGeo,
+  containerGeo, crateGeo, sackGeo, fuelTankGeo, plazaPadGeo
+]);
+SHARED_GEOS.forEach((g) => { g.userData.shared = true; });
 
 const warehouseWallMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.68, metalness: 0.32 });
 const warehouseStripeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55 });
@@ -1510,6 +1521,10 @@ export function buildIndianCityWorld(scene) {
     viewRange: 420,
     loadRadiusChunks: 2,
     unloadRadiusChunks: 4,
+    visibleTerrainTiles: 0,
+    loadedTerrainTiles: 0,
+    visibleRoadChunks: 0,
+    totalRoadChunks: roadSystem.roadChunks ? roadSystem.roadChunks.size : 0,
     visibleChunks: 0,
     loadedChunks: 0,
     visibleVehicles: 0,
@@ -1558,6 +1573,7 @@ export function buildIndianCityWorld(scene) {
     const cz = z0 + CHUNK_SIZE * 0.5;
 
     const group = new THREE.Group();
+    group.visible = false; // SmartRender frustum pass reveals only chunks inside camera view!
     const vendors = [];
     const interactables = [];
     const colliders = [];
@@ -2148,163 +2164,51 @@ export function buildIndianCityWorld(scene) {
 
   function disposeChunk(chunk) {
     worldRoot.remove(chunk.group);
+    // Safely free per-chunk GPU geometry & InstancedMesh buffers without touching shared geometries or cached materials/textures
+    chunk.group.traverse((obj) => {
+      if (obj.isInstancedMesh) {
+        obj.dispose();
+      } else if (obj.isMesh && obj.geometry && !SHARED_GEOS.has(obj.geometry) && !obj.geometry.userData?.shared) {
+        obj.geometry.dispose();
+      }
+    });
     chunks.delete(chunk.key);
   }
 
+  // Unified SmartRender Engine (replaces legacy full-world rendering with dynamic camera frustum culling + streaming!)
+  const smartRender = createSmartRender({
+    terrainSystem,
+    roadSystem,
+    contentChunks: chunks,
+    chunkSize: CHUNK_SIZE,
+    minChunkIdx: MIN_IDX,
+    maxChunkIdx: MAX_IDX,
+    generateContentChunk: generateChunk,
+    disposeContentChunk: disposeChunk,
+    landmarks: {
+      airport: airportLM,
+      port: portLM,
+      lighthouse: lighthouseLM,
+      coastalFort: coastalFortLM,
+      sabziBazarGroup,
+      sabziSphere
+    },
+    petrolStations,
+    safehouse,
+    colony,
+    state
+  });
+
   function prewarmAround(x, z) {
-    const pIx = Math.floor(x / CHUNK_SIZE);
-    const pIz = Math.floor(z / CHUNK_SIZE);
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dz = -2; dz <= 2; dz++) {
-        const ix = pIx + dx;
-        const iz = pIz + dz;
-        if (ix >= MIN_IDX && ix <= MAX_IDX && iz >= MIN_IDX && iz <= MAX_IDX) {
-          const key = `${ix},${iz}`;
-          if (!chunks.has(key)) generateChunk(ix, iz);
-        }
-      }
-    }
+    smartRender.prewarmAt(x, z);
   }
-
-  // Pre-warm initial spawn area around Retail Shops / Central Cable-Stayed Bridge (`x=520, z=680`)!
-  prewarmAround(520, 680);
-
-  const frustum = new THREE.Frustum();
-  const projScreenMatrix = new THREE.Matrix4();
-  const tempSphere = new THREE.Sphere(new THREE.Vector3(), 6);
 
   function updateRenderMaster(playerPos, camera, vehicles = [], walkers = [], dt = 0.016) {
-    terrainSystem.updateOcean(dt);
-    if (lighthouseLM.beamGroup) {
-      lighthouseLM.beamGroup.rotation.y += dt * 0.65;
-    }
-
-    const pIx = Math.floor(playerPos.x / CHUNK_SIZE);
-    const pIz = Math.floor(playerPos.z / CHUNK_SIZE);
-
-    // Stream missing chunks around player (max 2 builds/frame for smooth 60 FPS!)
-    let built = 0;
-    const rad = state.loadRadiusChunks;
-    for (let ring = 0; ring <= rad && built < 2; ring++) {
-      for (let dx = -ring; dx <= ring && built < 2; dx++) {
-        for (let dz = -ring; dz <= ring && built < 2; dz++) {
-          if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
-          const ix = pIx + dx;
-          const iz = pIz + dz;
-          if (ix < MIN_IDX || ix > MAX_IDX || iz < MIN_IDX || iz > MAX_IDX) continue;
-          if (!chunks.has(`${ix},${iz}`)) {
-            generateChunk(ix, iz);
-            built++;
-          }
-        }
-      }
-    }
-
-    for (const chunk of chunks.values()) {
-      if (Math.abs(chunk.ix - pIx) > state.unloadRadiusChunks || Math.abs(chunk.iz - pIz) > state.unloadRadiusChunks) {
-        disposeChunk(chunk);
-      }
-    }
-
-    camera.updateMatrixWorld();
-    projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    frustum.setFromProjectionMatrix(projScreenMatrix);
-
-    const viewRange = state.viewRange;
-    const chunkRangeSq = (viewRange + 170) * (viewRange + 170);
-    const entityRangeSq = viewRange * viewRange;
-
-    let visChunks = 0;
-    for (const chunk of chunks.values()) {
-      const dx = chunk.cx - playerPos.x;
-      const dz = chunk.cz - playerPos.z;
-      const dSq = dx * dx + dz * dz;
-      const isImmediate = dSq < 230 * 230;
-      const visible = isImmediate || (dSq <= chunkRangeSq && frustum.intersectsSphere(chunk.sphere));
-      chunk.group.visible = visible;
-      if (visible) visChunks++;
-    }
-
-    // Frustum + distance visibility on hero landmarks (Airport, Port, Lighthouse, SE Sea Fort, Sabzi Bazar)
-    const lmRangeSq = (viewRange + 1500) * (viewRange + 1500);
-    airportLM.group.visible =
-      airportLM.sphere.center.distanceToSquared(playerPos) < lmRangeSq && frustum.intersectsSphere(airportLM.sphere);
-    portLM.group.visible =
-      portLM.sphere.center.distanceToSquared(playerPos) < lmRangeSq && frustum.intersectsSphere(portLM.sphere);
-    lighthouseLM.group.visible =
-      lighthouseLM.sphere.center.distanceToSquared(playerPos) < (viewRange + 1100) ** 2 && frustum.intersectsSphere(lighthouseLM.sphere);
-    coastalFortLM.group.visible =
-      coastalFortLM.sphere.center.distanceToSquared(playerPos) < (viewRange + 1000) ** 2 && frustum.intersectsSphere(coastalFortLM.sphere);
-    sabziBazarGroup.visible =
-      sabziSphere.center.distanceToSquared(playerPos) < chunkRangeSq && frustum.intersectsSphere(sabziSphere);
-
-    for (let i = 0; i < petrolStations.length; i++) {
-      const st = petrolStations[i];
-      const dSq = st.sphere.center.distanceToSquared(playerPos);
-      st.group.visible = dSq < 140 * 140 || (dSq < chunkRangeSq && frustum.intersectsSphere(st.sphere));
-    }
-    const shDistSq = safehouse.sphere.center.distanceToSquared(playerPos);
-    safehouse.group.visible = shDistSq < 160 * 160 || (shDistSq < chunkRangeSq && frustum.intersectsSphere(safehouse.sphere));
-
-    const colDistSq = colony.sphere.center.distanceToSquared(playerPos);
-    const colVis = colDistSq < (viewRange + 260) ** 2 && (colDistSq < 260 * 260 || frustum.intersectsSphere(colony.sphere));
-    colony.group.visible = colVis;
-    if (colVis) {
-      for (let i = 0; i < colony.houseSpheres.length; i++) {
-        const hs = colony.houseSpheres[i];
-        const hdSq = hs.sphere.center.distanceToSquared(playerPos);
-        hs.group.visible = hdSq < 130 * 130 || (hdSq < chunkRangeSq && frustum.intersectsSphere(hs.sphere));
-      }
-    }
-
-    // Vehicles Render-Master culling
-    let visVeh = 0;
-    for (let i = 0; i < vehicles.length; i++) {
-      const v = vehicles[i];
-      if (v.drivenByPlayer) {
-        v.group.visible = true;
-        visVeh++;
-        continue;
-      }
-      const pos = v.group.position;
-      const dSq = (pos.x - playerPos.x) ** 2 + (pos.z - playerPos.z) ** 2;
-      let vis = false;
-      if (dSq <= entityRangeSq) {
-        tempSphere.center.set(pos.x, pos.y + 1.5, pos.z);
-        tempSphere.radius = v.category === 'truck' ? 5.5 : 3.4;
-        vis = dSq < 30 * 30 || frustum.intersectsSphere(tempSphere);
-      }
-      v.group.visible = vis;
-      if (vis) visVeh++;
-    }
-
-    // Pedestrians Render-Master culling (always keep active/pillion friend visible!)
-    let visNpc = 0;
-    const npcRangeSq = Math.min(entityRangeSq, 190 * 190);
-    for (let i = 0; i < walkers.length; i++) {
-      const w = walkers[i];
-      if (w.friendState && w.friendState !== 'roam') {
-        w.npc.group.visible = true;
-        visNpc++;
-        continue;
-      }
-      const pos = w.npc.group.position;
-      const dSq = (pos.x - playerPos.x) ** 2 + (pos.z - playerPos.z) ** 2;
-      let vis = false;
-      if (dSq <= npcRangeSq) {
-        tempSphere.center.set(pos.x, pos.y + 1.0, pos.z);
-        tempSphere.radius = 1.6;
-        vis = dSq < 20 * 20 || frustum.intersectsSphere(tempSphere);
-      }
-      w.npc.group.visible = vis;
-      if (vis) visNpc++;
-    }
-
-    state.visibleChunks = visChunks;
-    state.loadedChunks = chunks.size;
-    state.visibleVehicles = visVeh;
-    state.visibleNpcs = visNpc;
+    smartRender.update(playerPos, camera, vehicles, walkers, dt);
   }
+
+  // Pre-warm Residency Safehouse initial spawn area immediately so frame 1 has zero popping or ground gaps!
+  prewarmAround(SAFEHOUSE_POS.x, SAFEHOUSE_POS.z);
 
   function forNearbyChunks(x, z, fn) {
     const cx = Math.floor(x / CHUNK_SIZE);
@@ -2372,6 +2276,7 @@ export function buildIndianCityWorld(scene) {
     trafficRoutes: roadSystem.trafficRoutes,
     mapRoadPolylines: roadSystem.mapRoadPolylines,
     renderMasterState: state,
+    smartRender,
     updateRenderMaster,
     getCollidersNear,
     getInteractablesNear,

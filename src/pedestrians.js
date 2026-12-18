@@ -400,7 +400,7 @@ export function updatePedestrians(walkers, playerPos, dt, scene = null, trafficR
       // Dynamically recycle distant footpath NPCs onto ANY road footpath 38m-165m around the player!
       if (distSq > RECYCLE_SQ) {
         let placed = false;
-        for (let attempt = 0; attempt < 22 && !placed; attempt++) {
+        for (let attempt = 0; attempt < 44 && !placed; attempt++) {
           const rIdx = Math.floor(Math.random() * trafficRoutes.length);
           const route = trafficRoutes[rIdx];
           const pts = route.points;

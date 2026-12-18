@@ -124,6 +124,63 @@ export function getRoadTexture() {
   return tex;
 }
 
+// 1a1. Crisp 2-Lane Indian Internal City / Colony Street Asphalt Texture (512x512)
+export function getLocalStreetTexture() {
+  if (textureCache.has('local_street')) return textureCache.get('local_street');
+  const { canvas, ctx } = makeCanvas(512, 512);
+
+  // Sun-weathered medium-grey Indian urban tarmac
+  ctx.fillStyle = '#535861';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 28; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(38, 42, 48, 0.14)' : 'rgba(118, 124, 134, 0.12)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 34 + Math.random() * 90, 44 + Math.random() * 120);
+  }
+
+  // Subtle 2-lane wheel tracks
+  [148, 364].forEach((tx) => {
+    const trk = ctx.createLinearGradient(tx - 40, 0, tx + 40, 0);
+    trk.addColorStop(0, 'rgba(28, 32, 38, 0)');
+    trk.addColorStop(0.5, 'rgba(28, 32, 38, 0.22)');
+    trk.addColorStop(1, 'rgba(28, 32, 38, 0)');
+    ctx.fillStyle = trk;
+    ctx.fillRect(tx - 40, 0, 80, 512);
+  });
+
+  // Crushed stone grit
+  for (let i = 0; i < 9500; i++) {
+    const v = 58 + Math.floor(Math.random() * 48);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+
+  // Warm roadside dust edges
+  const lDust = ctx.createLinearGradient(0, 0, 52, 0);
+  lDust.addColorStop(0, 'rgba(176, 158, 130, 0.56)');
+  lDust.addColorStop(1, 'rgba(176, 158, 130, 0)');
+  ctx.fillStyle = lDust;
+  ctx.fillRect(0, 0, 52, 512);
+  const rDust = ctx.createLinearGradient(512, 0, 460, 0);
+  rDust.addColorStop(0, 'rgba(176, 158, 130, 0.56)');
+  rDust.addColorStop(1, 'rgba(176, 158, 130, 0)');
+  ctx.fillStyle = rDust;
+  ctx.fillRect(460, 0, 52, 512);
+
+  // Subtle white shoulder lines & thin dashed center stripe
+  ctx.fillStyle = 'rgba(238, 240, 244, 0.78)';
+  ctx.fillRect(24, 0, 7, 512);
+  ctx.fillRect(481, 0, 7, 512);
+  ctx.fillStyle = 'rgba(244, 244, 238, 0.58)';
+  for (let y = 20; y < 512; y += 128) {
+    ctx.fillRect(253, y, 6, 54);
+  }
+
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 12 });
+  textureCache.set('local_street', tex);
+  return tex;
+}
+
 // 1a2. Crisp Black-and-White Painted Indian Highway Curb & Median Kerb Texture!
 export function getBWCurbTexture() {
   if (textureCache.has('bw_curb')) return textureCache.get('bw_curb');

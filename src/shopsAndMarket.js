@@ -33,6 +33,7 @@ const sharedGeo = {
   crate: new THREE.BoxGeometry(0.68, 0.28, 0.56),
   marigold: new THREE.SphereGeometry(0.055, 6, 6)
 };
+Object.values(sharedGeo).forEach((g) => { g.userData.shared = true; });
 
 /**
  * Builds an authentic Indian street THELA (4-wheeled wooden vendor cart)

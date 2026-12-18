@@ -889,132 +889,48 @@ function createOceanTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(175, 175);
+  tex.repeat.set(7, 7); // World-scaled per 480m SmartRender water tile!
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 /**
- * Builds:
- *  1. High-resolution 340×340 continuous 12.4 km × 12.4 km 3D Island Terrain Mesh (1 single draw call!)
- *     with real finite-difference slope cliff-shading & multi-biome colors.
- *  2. Depth-graded 300×300 Coastal & River Water Mesh with shallow turquoise bays, white shoreline foam,
- *     and seamless Deep Ocean outer apron extending to 28 km!
+ * SMARTRENDER CHUNK-BASED 3D ISLAND TERRAIN & COASTAL WATER ENGINE!
+ * Replaces the old monolithic 366,000-triangle full-island terrain/ocean meshes with
+ * seamless 480m × 480m streamed terrain & water tiles (20m crisp vertex resolution)
+ * using exact shared-border analytic normals so tile seams are 100% invisible!
+ * Only tiles inside the camera frustum & view range are ever rendered.
  */
+export const TERRAIN_TILE_SIZE = 480;
+
 export function buildIslandTerrainAndOcean(scene) {
-  const size = WORLD_HALF * 2; // 12,400 m
-  const segs = 340;            // ~36.5m crisp vertex spacing across 12.4 km, still 1 draw call!
-  const geo = new THREE.PlaneGeometry(size, size, segs, segs);
-  geo.rotateX(-Math.PI / 2);
+  const terrainRoot = new THREE.Group();
+  terrainRoot.name = 'SmartRenderTerrainRoot';
+  scene.add(terrainRoot);
 
-  const posAttr = geo.attributes.position;
-  const count = posAttr.count;
-  const heights = new Float32Array(count);
-  const masks = new Float32Array(count);
+  // Clone/configure world-scale repeat textures ONCE and reuse across all terrain tiles (zero texture duplication!)
+  const detailTex = getTerrainDetailTexture().clone();
+  detailTex.needsUpdate = true;
+  detailTex.wrapS = THREE.RepeatWrapping;
+  detailTex.wrapT = THREE.RepeatWrapping;
+  detailTex.repeat.set(11, 11);
 
-  // Pass 1: Compute exact heights & land masks
-  for (let i = 0; i < count; i++) {
-    const x = posAttr.getX(i);
-    const z = posAttr.getZ(i);
-    const lm = getLandMask(x, z);
-    const h = getTerrainHeight(x, z);
-    masks[i] = lm;
-    heights[i] = h;
-    posAttr.setY(i, h);
-  }
-
-  // Pass 2: Compute real per-vertex slope from neighboring grid heights & apply multi-biome colors!
-  const colors = new Float32Array(count * 3);
-  const rowLen = segs + 1;
-  const cellStep = size / segs;
-
-  for (let iz = 0; iz <= segs; iz++) {
-    for (let ix = 0; ix <= segs; ix++) {
-      const i = iz * rowLen + ix;
-      const x = posAttr.getX(i);
-      const z = posAttr.getZ(i);
-      const h = heights[i];
-      const lm = masks[i];
-
-      const hL = heights[iz * rowLen + Math.max(0, ix - 1)];
-      const hR = heights[iz * rowLen + Math.min(segs, ix + 1)];
-      const hU = heights[Math.max(0, iz - 1) * rowLen + ix];
-      const hD = heights[Math.min(segs, iz + 1) * rowLen + ix];
-      const dhdx = (hR - hL) / (cellStep * 2);
-      const dhdz = (hD - hU) / (cellStep * 2);
-      const slope = Math.hypot(dhdx, dhdz);
-
-      const col = getTerrainColor(x, z, h, lm, slope);
-      colors[i * 3] = col[0];
-      colors[i * 3 + 1] = col[1];
-      colors[i * 3 + 2] = col[2];
-    }
-  }
-
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
+  const bumpTex = getTerrainBumpTexture().clone();
+  bumpTex.needsUpdate = true;
+  bumpTex.wrapS = THREE.RepeatWrapping;
+  bumpTex.wrapT = THREE.RepeatWrapping;
+  bumpTex.repeat.set(11, 11);
 
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    map: getTerrainDetailTexture(),
-    bumpMap: getTerrainBumpTexture(),
+    map: detailTex,
+    bumpMap: bumpTex,
     bumpScale: 0.22,
     roughness: 0.90,
     metalness: 0.02
   });
 
-  const terrainMesh = new THREE.Mesh(geo, terrainMat);
-  terrainMesh.receiveShadow = true;
-  scene.add(terrainMesh);
-
-  // --- DEPTH-GRADED COASTAL WATER + SHORELINE FOAM MESH (12.4 km inner sea, river & coves) ---
   const oceanTex = createOceanTexture();
-  const waterSegs = 260;
-  const waterGeo = new THREE.PlaneGeometry(size + 600, size + 600, waterSegs, waterSegs);
-  waterGeo.rotateX(-Math.PI / 2);
-  const wPos = waterGeo.attributes.position;
-  const wCount = wPos.count;
-  const wColors = new Float32Array(wCount * 3);
-
-  for (let i = 0; i < wCount; i++) {
-    const x = wPos.getX(i);
-    const z = wPos.getZ(i);
-    const th = getTerrainHeight(x, z);
-
-    // Natural depth coloring:
-    //  - White foaming surf right at the waterline (th ∈ [-1.15, +0.45])
-    //  - Vibrant turquoise coastal shallows & river edges (th ∈ [-5.5, -1.15])
-    //  - Deep sapphire ocean blue beyond -10m!
-    const depthT = smoothstep(-13.5, -1.0, th);
-    let wr = THREE.MathUtils.lerp(0.03, 0.14, depthT);
-    let wg = THREE.MathUtils.lerp(0.24, 0.68, depthT);
-    let wb = THREE.MathUtils.lerp(0.44, 0.78, depthT);
-
-    // River water slightly greener-teal
-    const riverD = distToPolyline(x, z, CENTRAL_RIVER_PTS);
-    if (riverD < 250 && Math.abs(x) < 4200) {
-      const rt = 1 - smoothstep(140, 250, riverD);
-      wr = THREE.MathUtils.lerp(wr, 0.09, rt * 0.45);
-      wg = THREE.MathUtils.lerp(wg, 0.49, rt * 0.45);
-      wb = THREE.MathUtils.lerp(wb, 0.62, rt * 0.45);
-    }
-
-    // Crisp coastal foam ring hugging every beach, cove, headland & offshore rock!
-    if (th > -1.35 && th < 0.75) {
-      const foamPeak = 1 - Math.abs((th + 0.25) / 1.05);
-      const foam = Math.max(0, Math.min(1, foamPeak));
-      const f = foam * foam * 0.88;
-      wr = THREE.MathUtils.lerp(wr, 0.94, f);
-      wg = THREE.MathUtils.lerp(wg, 0.98, f);
-      wb = THREE.MathUtils.lerp(wb, 1.0, f);
-    }
-
-    wColors[i * 3] = wr;
-    wColors[i * 3 + 1] = wg;
-    wColors[i * 3 + 2] = wb;
-  }
-  waterGeo.setAttribute('color', new THREE.BufferAttribute(wColors, 3));
-
   const oceanMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: oceanTex,
@@ -1023,12 +939,8 @@ export function buildIslandTerrainAndOcean(scene) {
     transparent: true,
     opacity: 0.91
   });
-  const oceanMesh = new THREE.Mesh(waterGeo, oceanMat);
-  oceanMesh.position.y = SEA_LEVEL;
-  oceanMesh.receiveShadow = true;
-  scene.add(oceanMesh);
 
-  // Outer endless Deep Ocean Horizon apron (28 km × 28 km, slightly below inner mesh to avoid Z-fighting)
+  // Lightweight 2-triangle endless Deep Ocean Horizon backdrop (prevents black horizon void beyond active tiles!)
   const deepOceanMat = new THREE.MeshStandardMaterial({
     map: oceanTex,
     color: 0x073b6e,
@@ -1037,21 +949,271 @@ export function buildIslandTerrainAndOcean(scene) {
   });
   const deepOceanMesh = new THREE.Mesh(new THREE.PlaneGeometry(28000, 28000), deepOceanMat);
   deepOceanMesh.rotation.x = -Math.PI / 2;
-  deepOceanMesh.position.y = SEA_LEVEL - 0.14;
+  deepOceanMesh.position.y = SEA_LEVEL - 0.16;
   scene.add(deepOceanMesh);
 
+  const TILE_SIZE = TERRAIN_TILE_SIZE; // 480m × 480m
+  const MIN_TILE = -Math.ceil(WORLD_HALF / TILE_SIZE); // -13
+  const MAX_TILE = Math.ceil(WORLD_HALF / TILE_SIZE) - 1; // +12
+  const TERRAIN_SEGS = 24; // 20m crisp terrain spacing!
+  const WATER_SEGS = 12;
+
+  // Shared index buffers (reused across every single terrain & water tile for zero index allocation waste!)
+  const sharedTerrainIndices = (() => {
+    const idx = [];
+    const row = TERRAIN_SEGS + 1;
+    for (let iz = 0; iz < TERRAIN_SEGS; iz++) {
+      for (let ix = 0; ix < TERRAIN_SEGS; ix++) {
+        const a = iz * row + ix;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    return idx;
+  })();
+
+  const sharedWaterIndices = (() => {
+    const idx = [];
+    const row = WATER_SEGS + 1;
+    for (let iz = 0; iz < WATER_SEGS; iz++) {
+      for (let ix = 0; ix < WATER_SEGS; ix++) {
+        const a = iz * row + ix;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+    }
+    return idx;
+  })();
+
+  const tiles = new Map();
   let waveClock = 0;
+  let currentWaterY = SEA_LEVEL;
+
+  function buildTerrainTile(tx, tz) {
+    const key = `${tx},${tz}`;
+    const existing = tiles.get(key);
+    if (existing) return existing;
+
+    const x0 = tx * TILE_SIZE;
+    const z0 = tz * TILE_SIZE;
+    const step = TILE_SIZE / TERRAIN_SEGS;
+    const row = TERRAIN_SEGS + 1;
+    const vertCount = row * row;
+
+    const positions = new Float32Array(vertCount * 3);
+    const normals = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    const colors = new Float32Array(vertCount * 3);
+
+    let minH = Infinity;
+    let maxH = -Infinity;
+
+    // Exact analytic finite-difference height & normal per vertex -> 100% seamless zero-crack tile borders!
+    for (let iz = 0; iz <= TERRAIN_SEGS; iz++) {
+      const wz = z0 + iz * step;
+      const v = iz / TERRAIN_SEGS;
+      for (let ix = 0; ix <= TERRAIN_SEGS; ix++) {
+        const wx = x0 + ix * step;
+        const u = ix / TERRAIN_SEGS;
+        const i = iz * row + ix;
+
+        const h = getTerrainHeight(wx, wz);
+        const lm = getLandMask(wx, wz);
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+
+        const hL = getTerrainHeight(wx - step, wz);
+        const hR = getTerrainHeight(wx + step, wz);
+        const hU = getTerrainHeight(wx, wz - step);
+        const hD = getTerrainHeight(wx, wz + step);
+        const dhdx = (hR - hL) / (step * 2);
+        const dhdz = (hD - hU) / (step * 2);
+        const slope = Math.hypot(dhdx, dhdz);
+
+        // Analytic outward normal = normalize(-dhdx, 1, -dhdz)
+        const invLen = 1 / Math.hypot(-dhdx, 1, -dhdz);
+        positions[i * 3] = wx;
+        positions[i * 3 + 1] = h;
+        positions[i * 3 + 2] = wz;
+        normals[i * 3] = -dhdx * invLen;
+        normals[i * 3 + 1] = invLen;
+        normals[i * 3 + 2] = -dhdz * invLen;
+        uvs[i * 2] = u;
+        uvs[i * 2 + 1] = v;
+
+        const col = getTerrainColor(wx, wz, h, lm, slope);
+        colors[i * 3] = col[0];
+        colors[i * 3 + 1] = col[1];
+        colors[i * 3 + 2] = col[2];
+      }
+    }
+
+    const group = new THREE.Group();
+    group.name = `TerrainTile_${key}`;
+    group.visible = false; // SmartRender frustum pass reveals only tiles inside camera view!
+
+    const terrainGeo = new THREE.BufferGeometry();
+    terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    terrainGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    terrainGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    terrainGeo.setIndex(sharedTerrainIndices);
+
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    group.add(terrainMesh);
+
+    // Only build coastal/river/ocean water geometry for tiles that actually contain water!
+    let waterGeo = null;
+    let waterMesh = null;
+    if (minH < SEA_LEVEL + 1.0) {
+      const wRow = WATER_SEGS + 1;
+      const wCount = wRow * wRow;
+      const wStep = TILE_SIZE / WATER_SEGS;
+      const wPos = new Float32Array(wCount * 3);
+      const wNorm = new Float32Array(wCount * 3);
+      const wUv = new Float32Array(wCount * 2);
+      const wCol = new Float32Array(wCount * 3);
+
+      for (let iz = 0; iz <= WATER_SEGS; iz++) {
+        const wz = z0 + iz * wStep;
+        const v = iz / WATER_SEGS;
+        for (let ix = 0; ix <= WATER_SEGS; ix++) {
+          const wx = x0 + ix * wStep;
+          const u = ix / WATER_SEGS;
+          const i = iz * wRow + ix;
+          const th = getTerrainHeight(wx, wz);
+
+          const depthT = smoothstep(-13.5, -1.0, th);
+          let wr = THREE.MathUtils.lerp(0.03, 0.14, depthT);
+          let wg = THREE.MathUtils.lerp(0.24, 0.68, depthT);
+          let wb = THREE.MathUtils.lerp(0.44, 0.78, depthT);
+
+          const riverD = distToPolyline(wx, wz, CENTRAL_RIVER_PTS);
+          if (riverD < 250 && Math.abs(wx) < 4200) {
+            const rt = 1 - smoothstep(140, 250, riverD);
+            wr = THREE.MathUtils.lerp(wr, 0.09, rt * 0.45);
+            wg = THREE.MathUtils.lerp(wg, 0.49, rt * 0.45);
+            wb = THREE.MathUtils.lerp(wb, 0.62, rt * 0.45);
+          }
+
+          if (th > -1.35 && th < 0.75) {
+            const foamPeak = 1 - Math.abs((th + 0.25) / 1.05);
+            const foam = Math.max(0, Math.min(1, foamPeak));
+            const f = foam * foam * 0.88;
+            wr = THREE.MathUtils.lerp(wr, 0.94, f);
+            wg = THREE.MathUtils.lerp(wg, 0.98, f);
+            wb = THREE.MathUtils.lerp(wb, 1.0, f);
+          }
+
+          wPos[i * 3] = wx;
+          wPos[i * 3 + 1] = 0;
+          wPos[i * 3 + 2] = wz;
+          wNorm[i * 3] = 0;
+          wNorm[i * 3 + 1] = 1;
+          wNorm[i * 3 + 2] = 0;
+          wUv[i * 2] = u;
+          wUv[i * 2 + 1] = v;
+          wCol[i * 3] = wr;
+          wCol[i * 3 + 1] = wg;
+          wCol[i * 3 + 2] = wb;
+        }
+      }
+
+      waterGeo = new THREE.BufferGeometry();
+      waterGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+      waterGeo.setAttribute('normal', new THREE.BufferAttribute(wNorm, 3));
+      waterGeo.setAttribute('uv', new THREE.BufferAttribute(wUv, 2));
+      waterGeo.setAttribute('color', new THREE.BufferAttribute(wCol, 3));
+      waterGeo.setIndex(sharedWaterIndices);
+
+      waterMesh = new THREE.Mesh(waterGeo, oceanMat);
+      waterMesh.position.y = currentWaterY;
+      waterMesh.receiveShadow = true;
+      group.add(waterMesh);
+    }
+
+    const box = new THREE.Box3(
+      new THREE.Vector3(x0, Math.min(minH, SEA_LEVEL) - 4, z0),
+      new THREE.Vector3(x0 + TILE_SIZE, Math.max(maxH, SEA_LEVEL) + 4, z0 + TILE_SIZE)
+    );
+    const sphere = new THREE.Sphere();
+    box.getBoundingSphere(sphere);
+
+    terrainRoot.add(group);
+    const tile = {
+      key,
+      tx,
+      tz,
+      cx: x0 + TILE_SIZE * 0.5,
+      cz: z0 + TILE_SIZE * 0.5,
+      group,
+      terrainGeo,
+      waterGeo,
+      waterMesh,
+      box,
+      sphere,
+      lastUsedTime: performance.now() * 0.001
+    };
+    tiles.set(key, tile);
+    return tile;
+  }
+
+  function disposeTile(key) {
+    const tile = tiles.get(key);
+    if (!tile) return;
+    terrainRoot.remove(tile.group);
+    // Detach shared index buffers before disposing so WebGL never frees the shared index VBO!
+    if (tile.terrainGeo) {
+      tile.terrainGeo.setIndex(null);
+      tile.terrainGeo.dispose();
+    }
+    if (tile.waterGeo) {
+      tile.waterGeo.setIndex(null);
+      tile.waterGeo.dispose();
+    }
+    tiles.delete(key);
+  }
+
+  function prewarmAround(wx, wz, radiusTiles = 2) {
+    const pTx = Math.floor(wx / TILE_SIZE);
+    const pTz = Math.floor(wz / TILE_SIZE);
+    for (let dx = -radiusTiles; dx <= radiusTiles; dx++) {
+      for (let dz = -radiusTiles; dz <= radiusTiles; dz++) {
+        const tx = pTx + dx;
+        const tz = pTz + dz;
+        if (tx >= MIN_TILE && tx <= MAX_TILE && tz >= MIN_TILE && tz <= MAX_TILE) {
+          buildTerrainTile(tx, tz);
+        }
+      }
+    }
+  }
 
   return {
-    terrainMesh,
-    oceanMesh,
+    terrainRoot,
+    tiles,
+    tileSize: TILE_SIZE,
+    minTile: MIN_TILE,
+    maxTile: MAX_TILE,
     oceanTex,
+    ensureTile: buildTerrainTile,
+    hasTile: (tx, tz) => tiles.has(`${tx},${tz}`),
+    disposeTile,
+    prewarmAround,
     updateOcean(dt) {
       waveClock += dt;
       oceanTex.offset.x = (oceanTex.offset.x + dt * 0.015) % 1;
       oceanTex.offset.y = (oceanTex.offset.y + dt * 0.010) % 1;
-      // Gentle living coastal tide breath (±0.07m)
-      oceanMesh.position.y = SEA_LEVEL + Math.sin(waveClock * 1.15) * 0.07;
+      currentWaterY = SEA_LEVEL + Math.sin(waveClock * 1.15) * 0.07;
+      for (const tile of tiles.values()) {
+        if (tile.waterMesh && tile.group.visible) {
+          tile.waterMesh.position.y = currentWaterY;
+        }
+      }
     }
   };
 }

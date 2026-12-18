@@ -571,6 +571,7 @@ function applyViewRangePreset(idx) {
     world.renderMasterState.viewRange = p.range;
     world.renderMasterState.loadRadiusChunks = p.loadChunks;
     world.renderMasterState.unloadRadiusChunks = p.loadChunks + 2;
+    if (world.smartRender) world.smartRender.markDirty();
   }
   camera.far = playerState.camMode === 4 ? 14000 : p.range + 1600;
   camera.updateProjectionMatrix();
@@ -4491,7 +4492,7 @@ function gameLoop(now) {
     const district = getDistrictAt(pPos.x, pPos.z);
     menuDistrictEl.textContent = district.name;
     const rm = world.renderMasterState;
-    menuRmEl.textContent = `👁️ ${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
+    menuRmEl.textContent = `👁️ T:${rm.visibleTerrainTiles} R:${rm.visibleRoadChunks} B:${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
     if (mapOpen) mapRenderer.drawFullMap(pPos, vehicles, rm.viewRange);
   }
 

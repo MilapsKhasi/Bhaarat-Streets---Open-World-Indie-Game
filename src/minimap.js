@@ -135,27 +135,36 @@ export function createMapRenderer({ mapRoadPolylines = [] } = {}) {
     const sSpan = viewSpanBase * srcScale;
     fullCtx.drawImage(staticTerrain, sx0, sz0, sSpan, sSpan, 0, 0, SIZE, SIZE);
 
-    // 2. Draw razor-sharp vector Curved 3D Road Network scaled cleanly to current zoom!
+    // 2. Draw razor-sharp tiered vector Curved 3D Road Network (Streets -> Avenues -> Highways on top!)
     fullCtx.lineCap = 'round';
     fullCtx.lineJoin = 'round';
     const roadScale = Math.pow(zoom, 0.58);
-    mapRoadPolylines.forEach((road) => {
-      if (road.pts.length < 2) return;
-      fullCtx.strokeStyle = '#1e293b';
-      fullCtx.lineWidth = Math.max(2.4, road.width * 0.24 * roadScale);
-      fullCtx.beginPath();
-      for (let idx = 0; idx < road.pts.length; idx++) {
-        const rx = worldToScreenX(road.pts[idx][0]);
-        const rz = worldToScreenZ(road.pts[idx][1]);
-        if (idx === 0) fullCtx.moveTo(rx, rz);
-        else fullCtx.lineTo(rx, rz);
-      }
-      fullCtx.stroke();
+    const drawTier = (tierFilter, outerColor, innerColor, outerMul, innerMul, minOuter, minInner) => {
+      for (let r = 0; r < mapRoadPolylines.length; r++) {
+        const road = mapRoadPolylines[r];
+        if (road.pts.length < 2) continue;
+        const tier = road.tier || (road.width >= 15 ? 'highway' : 'avenue');
+        if (tier !== tierFilter) continue;
 
-      fullCtx.strokeStyle = road.width >= 16 ? '#e2e8f0' : '#94a3b8';
-      fullCtx.lineWidth = Math.max(1.1, road.width * 0.11 * roadScale);
-      fullCtx.stroke();
-    });
+        fullCtx.beginPath();
+        for (let idx = 0; idx < road.pts.length; idx++) {
+          const rx = worldToScreenX(road.pts[idx][0]);
+          const rz = worldToScreenZ(road.pts[idx][1]);
+          if (idx === 0) fullCtx.moveTo(rx, rz);
+          else fullCtx.lineTo(rx, rz);
+        }
+        fullCtx.strokeStyle = outerColor;
+        fullCtx.lineWidth = Math.max(minOuter, road.width * outerMul * roadScale);
+        fullCtx.stroke();
+
+        fullCtx.strokeStyle = innerColor;
+        fullCtx.lineWidth = Math.max(minInner, road.width * innerMul * roadScale);
+        fullCtx.stroke();
+      }
+    };
+    drawTier('street', 'rgba(15, 23, 42, 0.78)', 'rgba(156, 168, 184, 0.88)', 0.14, 0.072, 1.35, 0.65);
+    drawTier('avenue', '#1e293b', '#cbd5e1', 0.20, 0.10, 2.0, 1.0);
+    drawTier('highway', '#0f172a', '#f1f5f9', 0.25, 0.125, 2.8, 1.45);
 
     // 3. Draw Airport Runways in vector screen space
     fullCtx.save();

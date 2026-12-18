@@ -22,6 +22,7 @@ const npcGeo = {
   foot: new THREE.CapsuleGeometry(0.042, 0.11, 4, 7),
   dupatta: new THREE.CylinderGeometry(0.045, 0.055, 0.48, 6)
 };
+Object.values(npcGeo).forEach((g) => { g.userData.shared = true; });
 
 const SKIN_TONES = [0xd8a072, 0xc98b5b, 0xb57748, 0x9c6238, 0x86502d, 0xe0ae82];
 const MEN_TOPS = [0x1d4ed8, 0xdc2626, 0x15803d, 0xf59e0b, 0xf8fafc, 0x7c3aed, 0x0f766e, 0xea580c, 0x334155, 0x0284c7];
