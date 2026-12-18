@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './islandTerrain.js';
+import {
+  getTerrainHeight,
+  getRoadSurfaceHeight,
+  getLandMask,
+  getTerrainColor,
+  registerFootpathStrip,
+  evaluateFootpathStripHeight
+} from './islandTerrain.js';
 import {
   getPlasterBumpTexture,
   getWeatheredPlasterTexture,
@@ -1286,25 +1293,209 @@ export function buildResidencyColony(parentGroup, collidersOut) {
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.70 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.12, metalness: 0.45 });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c2e14, roughness: 0.65 });
-  const footpathMat = new THREE.MeshStandardMaterial({ map: getFootpathTexture(), bumpMap: plasterBump, bumpScale: 0.045, roughness: 0.90 });
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.88 });
+  const footpathTex = getFootpathTexture();
+  footpathTex.repeat.set(1, 1);
+  const footpathMat = new THREE.MeshStandardMaterial({
+    map: footpathTex,
+    bumpMap: plasterBump,
+    bumpScale: 0.045,
+    roughness: 0.88,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    bumpMap: plasterBump,
+    bumpScale: 0.03,
+    roughness: 0.84,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  const grassSliderMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    bumpMap: plasterBump,
+    bumpScale: 0.05,
+    roughness: 0.94,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
   const tankBlackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.62 });
   const tankBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55 });
 
-  // Paved raised concrete footpaths running cleanly along BOTH North & South sides of Colony Street!
-  const streetMidX = 3510;
-  const streetLen = 385;
-  const baseStreetY = getTerrainHeight(streetMidX, COLONY_STREET_Z);
-  [-7.2, 7.2].forEach((zOff) => {
-    const fp = new THREE.Mesh(new THREE.BoxGeometry(streetLen, 0.22, 3.2), footpathMat);
-    fp.position.set(streetMidX, baseStreetY + 0.04, COLONY_STREET_Z + zOff);
-    fp.receiveShadow = true;
-    colonyGroup.add(fp);
+  // Helper: build an exact upward-facing (+Y) 3D surface grid mesh from sorted X & Z coordinates
+  function buildSurfacePatch(xVals, zVals, evalFn, mat, { useTerrainColors = false, uvScale = 2.0, xRef = 0, zRef = 0 } = {}) {
+    const nx = xVals.length;
+    const nz = zVals.length;
+    const positions = new Float32Array(nx * nz * 3);
+    const uvs = new Float32Array(nx * nz * 2);
+    const colors = useTerrainColors ? new Float32Array(nx * nz * 3) : null;
+    const indices = [];
 
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(streetLen, 0.26, 0.26), curbMat);
-    curb.position.set(streetMidX, baseStreetY + 0.06, COLONY_STREET_Z + (zOff < 0 ? -5.65 : 5.65));
-    curb.receiveShadow = true;
-    colonyGroup.add(curb);
+    for (let ix = 0; ix < nx; ix++) {
+      const wx = xVals[ix];
+      for (let iz = 0; iz < nz; iz++) {
+        const wz = zVals[iz];
+        const wy = evalFn(wx, wz, ix, iz);
+        const vi = ix * nz + iz;
+        positions[vi * 3] = wx;
+        positions[vi * 3 + 1] = wy;
+        positions[vi * 3 + 2] = wz;
+        uvs[vi * 2] = (wz - zRef) / uvScale;
+        uvs[vi * 2 + 1] = (wx - xRef) / uvScale;
+        if (colors) {
+          const lm = getLandMask(wx, wz);
+          const [r, g, b] = getTerrainColor(wx, wz, wy, lm, 0.10);
+          colors[vi * 3] = r;
+          colors[vi * 3 + 1] = g;
+          colors[vi * 3 + 2] = b;
+        }
+      }
+    }
+
+    for (let ix = 0; ix < nx - 1; ix++) {
+      for (let iz = 0; iz < nz - 1; iz++) {
+        const a = ix * nz + iz;
+        const b = (ix + 1) * nz + iz;
+        const c = ix * nz + (iz + 1);
+        const d = (ix + 1) * nz + (iz + 1);
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (colors) geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  // Terrain-hugging raised concrete footpaths + naturally sloped grass sliders along BOTH sides of Colony Street!
+  // Registered 1:1 in islandTerrain.js so vehicles, player & NPCs ride/walk cleanly ON TOP with ZERO clipping or sharp ends!
+  const streetMidX = 3510;
+  const xStart = 3318;
+  const xEnd = 3704;
+  const endSliderLen = 8.0;
+  const pavedWidth = 3.25;
+  const curbRampW = 0.55;
+  const outerSliderW = 3.80;
+  const baseStreetY = getTerrainHeight(streetMidX, COLONY_STREET_Z);
+
+  [-1, 1].forEach((side) => {
+    const zRoadEdge = COLONY_STREET_Z + side * 5.50;
+    const minX = xStart - endSliderLen;
+    const maxX = xEnd + endSliderLen;
+    const sampleCount = 96;
+    const deckSamples = new Float32Array(sampleCount);
+
+    for (let i = 0; i < sampleCount; i++) {
+      const wx = minX + (i / (sampleCount - 1)) * (maxX - minX);
+      const tRoad = getTerrainHeight(wx, COLONY_STREET_Z);
+      const rY = getRoadSurfaceHeight(wx, COLONY_STREET_Z, tRoad);
+      const roadTop = rY > tRoad ? rY : tRoad + 0.34;
+      const tMid = getTerrainHeight(wx, zRoadEdge + side * (pavedWidth * 0.5));
+      deckSamples[i] = Math.max(roadTop + 0.14, tMid + 0.14);
+    }
+
+    const fpStrip = {
+      side,
+      xStart,
+      xEnd,
+      endSliderLen,
+      zRoadEdge,
+      pavedWidth,
+      curbRampW,
+      outerSliderW,
+      deckSamples
+    };
+    registerFootpathStrip(fpStrip);
+
+    const evalExactY = (wx, wz) => {
+      const tY = getTerrainHeight(wx, wz);
+      const rY = getRoadSurfaceHeight(wx, wz, tY);
+      const y = evaluateFootpathStripHeight(fpStrip, wx, wz, tY, rY);
+      return y > -Infinity ? y : Math.max(tY, rY);
+    };
+
+    // 1. Paved Interlocking Tile Footpath Deck (crisp world-scale UVs, hugs road profile smoothly!)
+    const deckX = [];
+    for (let i = 0; i <= 88; i++) deckX.push(xStart + (i / 88) * (xEnd - xStart));
+    const deckOffsets = [0.22, 1.0, 2.1, pavedWidth];
+    const deckZ = deckOffsets.map((d) => zRoadEdge + side * d).sort((a, b) => a - b);
+    colonyGroup.add(buildSurfacePatch(
+      deckX,
+      deckZ,
+      (wx, wz) => evalExactY(wx, wz),
+      footpathMat,
+      { uvScale: 2.1, xRef: xStart, zRef: zRoadEdge }
+    ));
+
+    // 2. Smooth Beveled Roadside Concrete Curb (lets bikes & cars climb effortlessly from road onto footpath!)
+    const curbOffsets = [-0.26, -0.04, 0.04, 0.24];
+    const curbZ = curbOffsets.map((d) => zRoadEdge + side * d).sort((a, b) => a - b);
+    colonyGroup.add(buildSurfacePatch(
+      deckX,
+      curbZ,
+      (wx, wz) => {
+        const dOut = (wz - zRoadEdge) * side;
+        const y = evalExactY(wx, wz);
+        return dOut < -0.15 ? y - 0.04 : y + 0.012;
+      },
+      curbMat,
+      { uvScale: 2.0, xRef: xStart, zRef: zRoadEdge }
+    ));
+
+    // 3. Natural Outer Grass Slider (smooth cubic embankment blending footpath edge seamlessly into grass ground!)
+    const outerOffsets = [pavedWidth - 0.06, pavedWidth + 0.65, pavedWidth + 1.55, pavedWidth + 2.65, pavedWidth + outerSliderW, pavedWidth + outerSliderW + 0.35];
+    const outerZ = outerOffsets.map((d) => zRoadEdge + side * d).sort((a, b) => a - b);
+    colonyGroup.add(buildSurfacePatch(
+      deckX,
+      outerZ,
+      (wx, wz) => {
+        const dOut = (wz - zRoadEdge) * side;
+        const y = evalExactY(wx, wz);
+        if (dOut > pavedWidth + outerSliderW + 0.05) return getTerrainHeight(wx, wz) - 0.32;
+        if (dOut >= pavedWidth + outerSliderW - 0.05) return getTerrainHeight(wx, wz) - 0.02;
+        return y - 0.004;
+      },
+      grassSliderMat,
+      { useTerrainColors: true, uvScale: 4.0, xRef: xStart, zRef: zRoadEdge }
+    ));
+
+    // 4. Natural End-Cap Grass Sliders at BOTH Ending Points (ZERO sharp corner — curves gently into grass ground!)
+    const endFullOffsets = [-0.22, 0.22, 1.25, 2.35, pavedWidth, pavedWidth + 1.25, pavedWidth + 2.55, pavedWidth + outerSliderW, pavedWidth + outerSliderW + 0.35];
+    const endFullZ = endFullOffsets.map((d) => zRoadEdge + side * d).sort((a, b) => a - b);
+
+    [
+      { x0: minX - 0.35, x1: xStart + 0.08, isStart: true },
+      { x0: xEnd - 0.08, x1: maxX + 0.35, isStart: false }
+    ].forEach(({ x0, x1, isStart }) => {
+      const ex = [];
+      const steps = 10;
+      for (let i = 0; i <= steps; i++) ex.push(x0 + (i / steps) * (x1 - x0));
+      colonyGroup.add(buildSurfacePatch(
+        ex,
+        endFullZ,
+        (wx, wz) => {
+          const dOut = (wz - zRoadEdge) * side;
+          const tY = getTerrainHeight(wx, wz);
+          const atBuriedEnd = (isStart && wx < minX - 0.05) || (!isStart && wx > maxX + 0.05);
+          if (atBuriedEnd || dOut > pavedWidth + outerSliderW + 0.05) return tY - 0.32;
+          const atGroundEdge = (isStart && wx <= minX + 0.05) || (!isStart && wx >= maxX - 0.05) || dOut >= pavedWidth + outerSliderW - 0.05;
+          if (atGroundEdge) return tY - 0.02;
+          return evalExactY(wx, wz) - 0.004;
+        },
+        grassSliderMat,
+        { useTerrainColors: true, uvScale: 4.0, xRef: x0, zRef: zRoadEdge }
+      ));
+    });
   });
 
   // Diverse authentic Indian colony paint palettes (zero copy-paste look!)

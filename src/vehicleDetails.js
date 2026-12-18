@@ -5,7 +5,9 @@ import {
   getDashboardBumpTexture,
   getTireTreadTexture,
   getLeatherBumpTexture,
-  getBrushedMetalBumpTexture
+  getBrushedMetalBumpTexture,
+  getBikeDecalTexture,
+  getBikeMeterTexture
 } from './textures.js';
 
 const _mat4 = new THREE.Matrix4();
@@ -237,7 +239,8 @@ export function buildDetailedWheel({
   isBike = false,
   hubColor = null,
   withBrakeDisc = false,
-  brakeSide = 1
+  brakeSide = 1,
+  wheelStyle = 'wire' // 'wire' (16 chrome wire spokes) | 'alloy5' (5-spoke black/silver commuter alloy!)
 } = {}) {
   const wg = new THREE.Group();
   wg.name = isBike ? 'BikeWheel' : 'VehicleWheel';
@@ -267,8 +270,22 @@ export function buildDetailedWheel({
   wg.add(rimMesh);
   rimParts.forEach((p) => p.geo.dispose());
 
-  // 3. Instanced Spokes (16 chrome wire spokes for Bikes OR 5 sculpted alloy spokes for Cars/Trucks/Autos!)
-  if (isBike) {
+  // 3. Instanced Spokes (16 chrome wire spokes for Classic/Enfield OR 5 sculpted alloy spokes for Splendor/Shine & Cars!)
+  if (isBike && wheelStyle === 'alloy5') {
+    const spokeTransforms = [];
+    const spokeCount = 5;
+    const spokeLen = rimR * 0.86;
+    for (let i = 0; i < spokeCount; i++) {
+      const a = (i / spokeCount) * Math.PI * 2;
+      const midR = rimR * 0.48;
+      spokeTransforms.push({
+        pos: [0, Math.cos(a) * midR, Math.sin(a) * midR],
+        rot: [a, 0, 0],
+        scale: [width * 0.36, spokeLen, radius * 0.085]
+      });
+    }
+    wg.add(buildInstancedMesh(unitBoxGeo, rimMaterial, spokeTransforms, { name: 'CommuterAlloySpokes' }));
+  } else if (isBike) {
     const spokeTransforms = [];
     const spokeCount = 16;
     const spokeLen = rimR * 0.84;
@@ -568,6 +585,668 @@ export function buildBikeDetailedKit(bodyGroup, steeringAssembly, frontForkLower
   const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.09, 0.075), VEH_MATS.caliperRed);
   caliper.position.set(0.075, -0.58, 0.17);
   caliper.name = 'FrontBrakeCaliper';
+  frontForkLower.add(caliper);
+}
+
+/**
+ * Helper: shared Indian commuter rear saree guard (left +X) + enclosed chain cover + crash guard!
+ */
+function buildCommuterSafetyParts(bodyGroup, { crashGuardMat = VEH_MATS.chrome } = {}) {
+  // 1. Full Enclosed Black Sheet-Metal Chain Case (Left +X — classic Indian commuter signature!)
+  const chainCoverParts = [
+    { geo: new THREE.BoxGeometry(0.056, 0.135, 0.62), pos: [0.098, 0.365, -0.43], rot: [0.06, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.115, 0.115, 0.058, 14), pos: [0.098, 0.35, -0.72], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.072, 0.072, 0.058, 12), pos: [0.098, 0.39, -0.14], rot: [0, 0, Math.PI / 2] }
+  ];
+  // 2. Classic Indian Left-Side Black Tubular Saree Guard + Footrest Bar
+  const sareeParts = [
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.42, 6), pos: [0.168, 0.62, -0.66], rot: [Math.PI / 2 + 0.10, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.38, 6), pos: [0.168, 0.44, -0.66], rot: [Math.PI / 2 - 0.06, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.009, 0.009, 0.22, 6), pos: [0.168, 0.53, -0.50] },
+    { geo: new THREE.CylinderGeometry(0.009, 0.009, 0.21, 6), pos: [0.168, 0.53, -0.61] },
+    { geo: new THREE.CylinderGeometry(0.009, 0.009, 0.20, 6), pos: [0.168, 0.53, -0.72] },
+    { geo: new THREE.CylinderGeometry(0.009, 0.009, 0.19, 6), pos: [0.168, 0.53, -0.83] },
+    { geo: new THREE.BoxGeometry(0.09, 0.016, 0.22), pos: [0.205, 0.40, -0.58] } // Ladies footrest bar
+  ];
+  const mergedGuard = buildMergedMesh([...chainCoverParts, ...sareeParts], VEH_MATS.mattePlastic, {
+    castShadow: false,
+    name: 'EnclosedChainAndSareeGuard'
+  });
+  bodyGroup.add(mergedGuard);
+  chainCoverParts.forEach((p) => p.geo.dispose());
+  sareeParts.forEach((p) => p.geo.dispose());
+
+  // 3. Front Tubular Leg Crash Guard (Chrome on Splendor, Matte-Black on Shine!)
+  const crashCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.26, 0.44, 0.27),
+    new THREE.Vector3(-0.27, 0.62, 0.29),
+    new THREE.Vector3(0.00, 0.64, 0.33),
+    new THREE.Vector3(0.27, 0.62, 0.29),
+    new THREE.Vector3(0.26, 0.44, 0.27)
+  ]);
+  const crashParts = [
+    { geo: new THREE.TubeGeometry(crashCurve, 18, 0.014, 7, false) },
+    { geo: new THREE.CylinderGeometry(0.012, 0.012, 0.50, 7), pos: [0, 0.46, 0.27], rot: [0, 0, Math.PI / 2] }
+  ];
+  const crashMesh = buildMergedMesh(crashParts, crashGuardMat, { castShadow: false, name: 'FrontLegCrashGuard' });
+  bodyGroup.add(crashMesh);
+  crashParts.forEach((p) => p.geo.dispose());
+}
+
+/**
+ * EXACT PROCEDURAL REBUILD: HERO SPLENDOR PLUS (India's Iconic 97.2cc Commuter Motorcycle!)
+ * Signature features rebuilt from scratch in Three.js:
+ *  - Rectangular multi-reflector halogen headlight inside sculpted boxy painted visor cowl + tinted mini visor
+ *  - Slim flat-shouldered commuter fuel tank with iconic Silver+Crimson/Gold Hero Splendor+ twin stripes
+ *  - Horizontal forward-leaning sloper air-cooled engine with vertical cooling fins
+ *  - Triangular painted side utility covers + tapered rear tail cowl + rectangular red taillight
+ *  - Signature long, flat single-piece Splendor bench seat + chrome tubular rear luggage carrier rack
+ *  - Matte-black upswept silencer with bright slotted chrome heat-shield plate
+ *  - Full enclosed black chain guard, chrome front crash guard, left saree guard & twin-pod Splendor meter!
+ */
+export function buildSplendorKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint, colorHex = 0x111827, lights = null) {
+  const accentHex = colorHex === 0x991b1b ? 0xf59e0b : (colorHex === 0x1e3a8a ? 0x38bdf8 : 0xdc2626);
+  const tankDecalMat = new THREE.MeshPhysicalMaterial({
+    map: getBikeDecalTexture('splendor_tank', colorHex, accentHex),
+    roughness: 0.20,
+    metalness: 0.28,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.12
+  });
+  const panelDecalMat = new THREE.MeshPhysicalMaterial({
+    map: getBikeDecalTexture('splendor_panel', colorHex, accentHex),
+    roughness: 0.22,
+    metalness: 0.25,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.14
+  });
+  const meterFaceMat = new THREE.MeshStandardMaterial({
+    map: getBikeMeterTexture('splendor'),
+    roughness: 0.35,
+    metalness: 0.15
+  });
+
+  // 1. TUBULAR DOUBLE-CRADLE COMMUTER FRAME + SWINGARM + MUD FLAP
+  const frameParts = [
+    { geo: new THREE.CylinderGeometry(0.028, 0.030, 0.24, 10), pos: [0, 0.90, 0.43], rot: [-0.36, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.020, 0.020, 0.62, 8), pos: [0, 0.85, 0.16], rot: [1.34, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.56, 8), pos: [0.08, 0.58, 0.31], rot: [0.44, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.56, 8), pos: [-0.08, 0.58, 0.31], rot: [0.44, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.52, 8), pos: [0.08, 0.31, 0.02], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.52, 8), pos: [-0.08, 0.31, 0.02], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.50, 8), pos: [0.08, 0.55, -0.22], rot: [-0.14, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.50, 8), pos: [-0.08, 0.55, -0.22], rot: [-0.14, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.72, 8), pos: [0.105, 0.74, -0.56], rot: [Math.PI / 2 + 0.04, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.72, 8), pos: [-0.105, 0.74, -0.56], rot: [Math.PI / 2 + 0.04, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.026, 0.042, 0.54), pos: [0.105, 0.35, -0.47] },
+    { geo: new THREE.BoxGeometry(0.026, 0.042, 0.54), pos: [-0.105, 0.35, -0.47] },
+    // Under-seat inner utility box & rear mud flap
+    { geo: new THREE.BoxGeometry(0.24, 0.22, 0.34), pos: [0, 0.62, -0.34] },
+    { geo: new THREE.BoxGeometry(0.15, 0.28, 0.022), pos: [0, 0.62, -0.97], rot: [0.22, 0, 0] }
+  ];
+  const frameMesh = buildMergedMesh(frameParts, VEH_MATS.darkMetal, { name: 'SplendorFrame' });
+  bodyGroup.add(frameMesh);
+  frameParts.forEach((p) => p.geo.dispose());
+
+  // 2. ICONIC HORIZONTAL FORWARD-SLOPER 97.2cc SPLENDOR ENGINE (Unmistakable horizontal cylinder & fins!)
+  const engineParts = [
+    // Compact crankcase & rounded Hero clutch/magneto side covers
+    { geo: new THREE.BoxGeometry(0.24, 0.21, 0.32), pos: [0, 0.40, -0.02] },
+    { geo: new THREE.CylinderGeometry(0.098, 0.098, 0.055, 14), pos: [0.132, 0.39, -0.04], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.092, 0.092, 0.055, 14), pos: [-0.132, 0.39, 0.00], rot: [0, 0, Math.PI / 2] },
+    // Horizontal forward-leaning sloper cylinder barrel & head (rotX = 1.24 rad -> points forward toward front tire!)
+    { geo: new THREE.CylinderGeometry(0.072, 0.076, 0.23, 12), pos: [0, 0.49, 0.20], rot: [1.26, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.165, 0.145, 0.082), pos: [0, 0.525, 0.325], rot: [-0.28, 0, 0] },
+    // Carburetor + intake manifold sitting cleanly above the horizontal barrel!
+    { geo: new THREE.CylinderGeometry(0.032, 0.036, 0.11, 10), pos: [0, 0.62, 0.14], rot: [0.18, 0, 0] }
+  ];
+  // 7 crisp vertical cooling fins stacked forward along the horizontal sloper barrel!
+  for (let f = 0; f < 7; f++) {
+    const t = f / 6;
+    engineParts.push({
+      geo: new THREE.BoxGeometry(0.168, 0.152, 0.009),
+      pos: [0, 0.455 + t * 0.052, 0.115 + t * 0.165],
+      rot: [-0.28, 0, 0]
+    });
+  }
+  const engineMesh = buildMergedMesh(engineParts, VEH_MATS.alloyEngine, { name: 'SplendorSloperEngine' });
+  bodyGroup.add(engineMesh);
+  engineParts.forEach((p) => p.geo.dispose());
+
+  // 3. ENCLOSED BLACK CHAIN COVER, LEFT SAREE GUARD & CHROME FRONT CRASH GUARD
+  buildCommuterSafetyParts(bodyGroup, { crashGuardMat: VEH_MATS.chrome });
+
+  // 4. DUAL CHROME-SPRING REAR HYDRAULIC SHOCK ABSORBERS (Signature Splendor chrome twin springs!)
+  const shockSpringGeo = makeHelicalSpringGeo(0.025, 0.28, 8, 0.0052);
+  const shockParts = [
+    { geo: shockSpringGeo, pos: [0.135, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: shockSpringGeo, pos: [-0.135, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.37, 8), pos: [0.135, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.37, 8), pos: [-0.135, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.027, 0.027, 0.032, 10), pos: [0.135, 0.68, -0.60], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.027, 0.027, 0.032, 10), pos: [-0.135, 0.68, -0.60], rot: [0.22, 0, 0] }
+  ];
+  const shockMesh = buildMergedMesh(shockParts, VEH_MATS.chrome, { castShadow: false, name: 'SplendorChromeShocks' });
+  bodyGroup.add(shockMesh);
+  shockParts.forEach((p) => p.geo.dispose());
+
+  // 5. MATTE-BLACK UPSWEPT SILENCER + GLEAMING CHROME HEAT-SHIELD PLATE (Iconic Splendor exhaust!)
+  const exhCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.02, 0.44, 0.27),  // Exits underside of horizontal sloper head!
+    new THREE.Vector3(-0.14, 0.33, 0.22),
+    new THREE.Vector3(-0.185, 0.31, -0.05),
+    new THREE.Vector3(-0.19, 0.37, -0.52),
+    new THREE.Vector3(-0.19, 0.44, -0.89)
+  ]);
+  const exhBlackParts = [
+    { geo: new THREE.TubeGeometry(exhCurve, 20, 0.022, 8, false) },
+    // Straight upswept matte-black commuter canister muffler
+    { geo: new THREE.CylinderGeometry(0.048, 0.042, 0.72, 12), pos: [-0.19, 0.39, -0.56], rot: [Math.PI / 2 - 0.14, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.030, 0.046, 0.06, 12), pos: [-0.19, 0.445, -0.94], rot: [Math.PI / 2 - 0.14, 0, 0] }
+  ];
+  const exhBlackMesh = buildMergedMesh(exhBlackParts, VEH_MATS.mattePlastic, { name: 'SplendorBlackExhaust' });
+  bodyGroup.add(exhBlackMesh);
+  exhBlackParts.forEach((p) => p.geo.dispose());
+
+  // Curved Chrome Exhaust Heat-Shield Plate bolted on outer right (-X) flank of the black muffler!
+  const shieldGeo = new THREE.CylinderGeometry(0.055, 0.051, 0.46, 12, 1, true, -Math.PI * 0.92, Math.PI * 0.84);
+  shieldGeo.rotateX(Math.PI / 2 - 0.14);
+  const shieldMat = VEH_MATS.chrome.clone();
+  shieldMat.side = THREE.DoubleSide;
+  const heatShield = new THREE.Mesh(shieldGeo, shieldMat);
+  heatShield.position.set(-0.192, 0.392, -0.56);
+  heatShield.name = 'SplendorChromeHeatShield';
+  bodyGroup.add(heatShield);
+
+  // 6. SLIM FLAT-SHOULDERED HERO SPLENDOR FUEL TANK (Extruded exact commuter silhouette!)
+  const tankProfile = new THREE.Shape();
+  tankProfile.moveTo(-0.34, 0.00);
+  tankProfile.lineTo(0.28, 0.02);
+  tankProfile.quadraticCurveTo(0.36, 0.06, 0.34, 0.16);
+  tankProfile.quadraticCurveTo(0.28, 0.25, 0.14, 0.265); // Flat-ish commuter top flush under fuel cap (y ≈ 1.047)
+  tankProfile.lineTo(-0.12, 0.25);
+  tankProfile.quadraticCurveTo(-0.28, 0.20, -0.35, 0.08);
+  tankProfile.closePath();
+
+  const tankGeo = new THREE.ExtrudeGeometry(tankProfile, {
+    depth: 0.245,
+    bevelEnabled: true,
+    bevelThickness: 0.032,
+    bevelSize: 0.026,
+    bevelSegments: 3
+  });
+  tankGeo.translate(0, 0, -0.1225);
+  tankGeo.rotateY(-Math.PI / 2); // Maps shape +X -> +Z (front of bike), extrude depth -> X width!
+  const tankMesh = new THREE.Mesh(tankGeo, tankPaint);
+  tankMesh.position.set(0, 0.762, 0.14);
+  tankMesh.castShadow = true;
+  tankMesh.receiveShadow = true;
+  tankMesh.name = 'SplendorFuelTank';
+  bodyGroup.add(tankMesh);
+
+  // Crisp Twin-Stripe Hero Splendor+ Tank Livery Plates on BOTH flanks!
+  [1, -1].forEach((side) => {
+    const decal = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.145, 0.44), tankDecalMat);
+    decal.position.set(side * 0.154, 0.91, 0.16);
+    decal.rotation.y = side > 0 ? 0.03 : -0.03;
+    bodyGroup.add(decal);
+  });
+
+  // 7. SCULPTED SPLENDOR+ SIDE UTILITY COVERS + TAPERED PAINTED REAR TAIL COWL
+  const bodyPanelParts = [
+    // Left & right angular side utility boxes under rider thigh
+    { geo: new THREE.BoxGeometry(0.034, 0.185, 0.34), pos: [0.132, 0.655, -0.28], rot: [0.10, 0.06, -0.06] },
+    { geo: new THREE.BoxGeometry(0.034, 0.185, 0.34), pos: [-0.132, 0.655, -0.28], rot: [0.10, -0.06, 0.06] },
+    // Swept painted rear tail cowl flanking the rear of the flat bench seat!
+    { geo: new THREE.BoxGeometry(0.036, 0.12, 0.42), pos: [0.125, 0.755, -0.71], rot: [0.14, -0.09, 0] },
+    { geo: new THREE.BoxGeometry(0.036, 0.12, 0.42), pos: [-0.125, 0.755, -0.71], rot: [0.14, 0.09, 0] },
+    // Rear tail bridge cap above rectangular red taillight
+    { geo: new THREE.BoxGeometry(0.22, 0.055, 0.14), pos: [0, 0.835, -0.92], rot: [0.14, 0, 0] }
+  ];
+  const bodyPanels = buildMergedMesh(bodyPanelParts, tankPaint, { name: 'SplendorSideAndTailPanels' });
+  bodyGroup.add(bodyPanels);
+  bodyPanelParts.forEach((p) => p.geo.dispose());
+
+  // Side panel Splendor+ graphic decal badges on both sides
+  [1, -1].forEach((side) => {
+    const pDecal = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.135, 0.29), panelDecalMat);
+    pDecal.position.set(side * 0.150, 0.66, -0.28);
+    pDecal.rotation.x = 0.10;
+    pDecal.rotation.y = side > 0 ? 0.06 : -0.06;
+    bodyGroup.add(pDecal);
+  });
+
+  // 8. SIGNATURE LONG, FLAT SINGLE-PIECE SPLENDOR COMMUTER BENCH SEAT!
+  const seatShape = new THREE.Shape();
+  seatShape.moveTo(-0.44, 0.00);
+  seatShape.lineTo(0.38, 0.00);
+  seatShape.quadraticCurveTo(0.42, 0.06, 0.37, 0.125); // Front tuck against fuel tank
+  seatShape.lineTo(0.18, 0.105);
+  seatShape.lineTo(-0.38, 0.125); // Long, flat iconic Splendor seat line!
+  seatShape.quadraticCurveTo(-0.46, 0.11, -0.44, 0.00);
+  const seatGeo = new THREE.ExtrudeGeometry(seatShape, {
+    depth: 0.255,
+    bevelEnabled: true,
+    bevelThickness: 0.026,
+    bevelSize: 0.022,
+    bevelSegments: 2
+  });
+  seatGeo.translate(0, 0, -0.1275);
+  seatGeo.rotateY(-Math.PI / 2);
+  const seatMesh = new THREE.Mesh(seatGeo, VEH_MATS.seatLeather);
+  seatMesh.position.set(0, 0.745, -0.42);
+  seatMesh.castShadow = true;
+  seatMesh.receiveShadow = true;
+  seatMesh.name = 'SplendorFlatBenchSeat';
+  bodyGroup.add(seatMesh);
+
+  // 9. SIGNATURE CHROME SPLENDOR REAR LUGGAGE CARRIER / GRAB RACK!
+  const rackParts = [
+    // Side grab tubes wrapping along seat sides & extending to rear luggage platform
+    { geo: new THREE.CylinderGeometry(0.012, 0.012, 0.50, 8), pos: [0.155, 0.84, -0.78], rot: [Math.PI / 2 - 0.06, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.012, 0.012, 0.50, 8), pos: [-0.155, 0.84, -0.78], rot: [Math.PI / 2 - 0.06, 0, 0] },
+    // Rear cross carrier bars (classic Indian Splendor tiffin/luggage rack!)
+    { geo: new THREE.CylinderGeometry(0.012, 0.012, 0.31, 8), pos: [0, 0.862, -1.02], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.31, 8), pos: [0, 0.856, -0.94], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.31, 8), pos: [0, 0.850, -0.86], rot: [0, 0, Math.PI / 2] },
+    // Diagonal support stays down to shock mounts
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.26, 7), pos: [0.145, 0.74, -0.72], rot: [-0.65, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.26, 7), pos: [-0.145, 0.74, -0.72], rot: [-0.65, 0, 0] }
+  ];
+  const rackMesh = buildMergedMesh(rackParts, VEH_MATS.chrome, { castShadow: false, name: 'SplendorChromeCarrierRack' });
+  bodyGroup.add(rackMesh);
+  rackParts.forEach((p) => p.geo.dispose());
+
+  // 10. FRONT STEERING COWL: BOXY PAINTED SPLENDOR VISOR + WIDE RECTANGULAR HEADLIGHT + TINTED WINDSCREEN + TWIN-POD METER!
+  const cowlParts = [
+    // Main sculpted boxy-beveled bikini cowl housing
+    { geo: new THREE.BoxGeometry(0.28, 0.23, 0.14), pos: [0, 0.01, 0.15], rot: [-0.18, 0, 0] },
+    // Upper visor brow sloping cleanly over meter pod
+    { geo: new THREE.BoxGeometry(0.255, 0.12, 0.13), pos: [0, 0.155, 0.115], rot: [-0.42, 0, 0] },
+    // Cheek side fairings hugging the headlight bezel
+    { geo: new THREE.BoxGeometry(0.036, 0.20, 0.14), pos: [0.135, -0.01, 0.16], rot: [-0.16, 0.16, 0] },
+    { geo: new THREE.BoxGeometry(0.036, 0.20, 0.14), pos: [-0.135, -0.01, 0.16], rot: [-0.16, -0.16, 0] },
+    // Lower chin under headlight
+    { geo: new THREE.BoxGeometry(0.24, 0.045, 0.10), pos: [0, -0.10, 0.18], rot: [-0.15, 0, 0] }
+  ];
+  const cowlMesh = buildMergedMesh(cowlParts, tankPaint, { name: 'SplendorHeadlightCowl' });
+  steeringAssembly.add(cowlMesh);
+  cowlParts.forEach((p) => p.geo.dispose());
+
+  // Sleek smoked black mini windscreen visor crowning the Splendor cowl!
+  const miniVisor = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.11, 0.022), VEH_MATS.glass);
+  miniVisor.position.set(0, 0.235, 0.095);
+  miniVisor.rotation.x = -0.52;
+  steeringAssembly.add(miniVisor);
+
+  // Wide Rectangular Splendor Multi-Reflector Halogen Headlight + Clear Glass Lens!
+  const hlBezel = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.132, 0.045), VEH_MATS.chrome);
+  hlBezel.position.set(0, 0.005, 0.218);
+  hlBezel.rotation.x = -0.14;
+  steeringAssembly.add(hlBezel);
+
+  const hlGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.202, 0.112, 0.022),
+    lights ? lights.headMat : VEH_MATS.reflector
+  );
+  hlGlow.position.set(0, 0.005, 0.238);
+  hlGlow.rotation.x = -0.14;
+  steeringAssembly.add(hlGlow);
+
+  const hlGlass = new THREE.Mesh(new THREE.BoxGeometry(0.208, 0.118, 0.018), VEH_MATS.clearLens);
+  hlGlass.position.set(0, 0.005, 0.248);
+  hlGlass.rotation.x = -0.14;
+  steeringAssembly.add(hlGlass);
+
+  // Triple clamps + Rectangular Twin-Pod Splendor Speedometer Console + Black Rectangular Wing Mirrors!
+  const steerMetaParts = [
+    { geo: new THREE.BoxGeometry(0.24, 0.030, 0.085), pos: [0, 0.06, 0.01] },
+    { geo: new THREE.BoxGeometry(0.24, 0.030, 0.085), pos: [0, -0.14, 0.08] },
+    { geo: new THREE.BoxGeometry(0.185, 0.078, 0.095), pos: [0, 0.155, 0.065], rot: [0.46, 0, 0] },
+    // Rectangular black commuter mirror stalks & housings (classic Splendor look!)
+    { geo: new THREE.CylinderGeometry(0.007, 0.007, 0.15, 6), pos: [0.24, 0.19, 0.02], rot: [0, 0, -0.32] },
+    { geo: new THREE.CylinderGeometry(0.007, 0.007, 0.15, 6), pos: [-0.24, 0.19, 0.02], rot: [0, 0, 0.32] },
+    { geo: new THREE.BoxGeometry(0.115, 0.068, 0.024), pos: [0.30, 0.265, 0.02] },
+    { geo: new THREE.BoxGeometry(0.115, 0.068, 0.024), pos: [-0.30, 0.265, 0.02] }
+  ];
+  const steerMeta = buildMergedMesh(steerMetaParts, VEH_MATS.mattePlastic, { castShadow: false, name: 'SplendorCockpitAndMirrors' });
+  steeringAssembly.add(steerMeta);
+  steerMetaParts.forEach((p) => p.geo.dispose());
+
+  // Twin-pod analog Splendor meter dial face angled cleanly toward rider!
+  const meterFace = new THREE.Mesh(new THREE.PlaneGeometry(0.168, 0.078), meterFaceMat);
+  meterFace.position.set(0, 0.198, 0.042);
+  meterFace.rotation.x = -1.10;
+  meterFace.rotation.y = Math.PI;
+  steeringAssembly.add(meterFace);
+
+  // Reflective rectangular mirror glass faces
+  [-0.30, 0.30].forEach((mx) => {
+    const mg = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.056, 0.006), VEH_MATS.mirrorGlass);
+    mg.position.set(mx, 0.265, 0.006);
+    steeringAssembly.add(mg);
+  });
+
+  // Compact silver front drum/disc caliper bracket on lower fork
+  const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.080, 0.068), VEH_MATS.steel);
+  caliper.position.set(0.072, -0.58, 0.18);
+  frontForkLower.add(caliper);
+}
+
+/**
+ * EXACT PROCEDURAL REBUILD: HONDA CB SHINE 125 (India's #1 125cc Executive Commuter!)
+ * Signature features rebuilt from scratch in Three.js:
+ *  - Sculpted aerodynamic V-shaped nose fairing with Honda Shine's iconic curved CHROME visor garnish + smoked windscreen
+ *  - Broad pentagonal/diamond multi-reflector headlight + twin-ring silver-bezel meter cluster
+ *  - Muscular contoured 125cc fuel tank with forward aerodynamic side shrouds & Honda wing-chevron graphics
+ *  - Flowing executive side panels with brushed-silver boomerang carburettor cover accent
+ *  - Upright forward-canted 125cc black/silver finned engine + dual RED-SPRING hydraulic rear shocks
+ *  - Plush gently-contoured executive seat + sleek body-colored sculpted aluminum rear grab rail
+ *  - Sporty upswept matte-black muffler with full-length gleaming chrome muffler cover + chrome end cap!
+ */
+export function buildHondaShineKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint, colorHex = 0x991b1b, lights = null) {
+  const accentHex = colorHex === 0x991b1b ? 0xf8fafc : (colorHex === 0x1e3a8a ? 0xf59e0b : 0xdc2626);
+  const tankDecalMat = new THREE.MeshPhysicalMaterial({
+    map: getBikeDecalTexture('shine_tank', colorHex, accentHex),
+    roughness: 0.18,
+    metalness: 0.36,
+    clearcoat: 0.94,
+    clearcoatRoughness: 0.10
+  });
+  const panelDecalMat = new THREE.MeshPhysicalMaterial({
+    map: getBikeDecalTexture('shine_panel', colorHex, accentHex),
+    roughness: 0.20,
+    metalness: 0.34,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.12
+  });
+  const meterFaceMat = new THREE.MeshStandardMaterial({
+    map: getBikeMeterTexture('shine'),
+    roughness: 0.32,
+    metalness: 0.20
+  });
+
+  // 1. TUBULAR DIAMOND FRAME + SWINGARM + REAR FENDER TAIL TIDY
+  const frameParts = [
+    { geo: new THREE.CylinderGeometry(0.030, 0.032, 0.25, 10), pos: [0, 0.90, 0.43], rot: [-0.36, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.022, 0.022, 0.62, 8), pos: [0, 0.85, 0.16], rot: [1.34, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.018, 0.018, 0.58, 8), pos: [0.09, 0.56, 0.30], rot: [0.45, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.018, 0.018, 0.58, 8), pos: [-0.09, 0.56, 0.30], rot: [0.45, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.54, 8), pos: [0.09, 0.30, 0.00], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.54, 8), pos: [-0.09, 0.30, 0.00], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.50, 8), pos: [0.085, 0.55, -0.22], rot: [-0.14, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.017, 0.017, 0.50, 8), pos: [-0.085, 0.55, -0.22], rot: [-0.14, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.74, 8), pos: [0.11, 0.75, -0.56], rot: [Math.PI / 2 + 0.08, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.016, 0.016, 0.74, 8), pos: [-0.11, 0.75, -0.56], rot: [Math.PI / 2 + 0.08, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.028, 0.046, 0.54), pos: [0.11, 0.35, -0.47] },
+    { geo: new THREE.BoxGeometry(0.028, 0.046, 0.54), pos: [-0.11, 0.35, -0.47] },
+    { geo: new THREE.BoxGeometry(0.26, 0.24, 0.36), pos: [0, 0.62, -0.34] },
+    { geo: new THREE.BoxGeometry(0.15, 0.28, 0.022), pos: [0, 0.62, -0.97], rot: [0.24, 0, 0] }
+  ];
+  const frameMesh = buildMergedMesh(frameParts, VEH_MATS.darkMetal, { name: 'ShineDiamondFrame' });
+  bodyGroup.add(frameMesh);
+  frameParts.forEach((p) => p.geo.dispose());
+
+  // 2. UPRIGHT FORWARD-CANTED 125cc HONDA eSP AIR-COOLED ENGINE (Black crankcase + Silver finned head!)
+  const crankParts = [
+    { geo: new THREE.BoxGeometry(0.26, 0.23, 0.35), pos: [0, 0.41, 0.00] },
+    { geo: new THREE.CylinderGeometry(0.086, 0.092, 0.25, 12), pos: [0, 0.62, 0.09], rot: [0.30, 0, 0] }
+  ];
+  for (let f = 0; f < 9; f++) {
+    const t = f / 8;
+    crankParts.push({
+      geo: new THREE.BoxGeometry(0.205 + t * 0.025, 0.009, 0.19 + t * 0.02),
+      pos: [0, 0.51 + t * 0.20, 0.06 + t * 0.06],
+      rot: [0.30, 0, 0]
+    });
+  }
+  const crankMesh = buildMergedMesh(crankParts, VEH_MATS.darkMetal, { name: 'Shine125BlackEngine' });
+  bodyGroup.add(crankMesh);
+  crankParts.forEach((p) => p.geo.dispose());
+
+  // Brushed-silver clutch/magneto side covers, silver cylinder head & Honda Shine's signature boomerang silver carb cover!
+  const silverEngineParts = [
+    { geo: new THREE.CylinderGeometry(0.105, 0.105, 0.056, 14), pos: [0.145, 0.40, -0.02], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.098, 0.098, 0.056, 14), pos: [-0.145, 0.40, 0.02], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.BoxGeometry(0.195, 0.068, 0.19), pos: [0, 0.755, 0.13], rot: [0.30, 0, 0] },
+    // Signature Honda Shine brushed-silver carburettor side accent panel right below rider thigh!
+    { geo: new THREE.BoxGeometry(0.024, 0.115, 0.21), pos: [0.156, 0.56, -0.09], rot: [0.18, 0.08, 0] },
+    { geo: new THREE.BoxGeometry(0.024, 0.115, 0.21), pos: [-0.156, 0.56, -0.09], rot: [0.18, -0.08, 0] }
+  ];
+  const silverEngineMesh = buildMergedMesh(silverEngineParts, VEH_MATS.steel, { name: 'ShineSilverAccents' });
+  bodyGroup.add(silverEngineMesh);
+  silverEngineParts.forEach((p) => p.geo.dispose());
+
+  // 3. ENCLOSED BLACK CHAIN COVER, LEFT SAREE GUARD & MATTE-BLACK FRONT CRASH GUARD
+  buildCommuterSafetyParts(bodyGroup, { crashGuardMat: VEH_MATS.darkMetal });
+
+  // 4. DUAL GLOSSY RED-SPRING REAR SHOCK ABSORBERS (Signature Honda CB Shine visual cue!)
+  const shockSpringGeo = makeHelicalSpringGeo(0.026, 0.29, 7, 0.0058);
+  const redSpringParts = [
+    { geo: shockSpringGeo, pos: [0.14, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: shockSpringGeo, pos: [-0.14, 0.54, -0.63], rot: [0.22, 0, 0] }
+  ];
+  const redSprings = buildMergedMesh(redSpringParts, VEH_MATS.caliperRed, { castShadow: false, name: 'ShineRedRearShocks' });
+  bodyGroup.add(redSprings);
+  shockSpringGeo.dispose();
+
+  const damperParts = [
+    { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.38, 8), pos: [0.14, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.011, 0.011, 0.38, 8), pos: [-0.14, 0.54, -0.63], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.028, 0.028, 0.032, 10), pos: [0.14, 0.68, -0.60], rot: [0.22, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.028, 0.028, 0.032, 10), pos: [-0.14, 0.68, -0.60], rot: [0.22, 0, 0] }
+  ];
+  const dampers = buildMergedMesh(damperParts, VEH_MATS.chrome, { castShadow: false, name: 'ShineShockDampers' });
+  bodyGroup.add(dampers);
+  damperParts.forEach((p) => p.geo.dispose());
+
+  // 5. SPORTY UPSWEPT MATTE-BLACK SILENCER + FULL-LENGTH CHROME MUFFLER COVER & CHROME END CAP!
+  const exhCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.05, 0.68, 0.18),
+    new THREE.Vector3(-0.17, 0.56, 0.27),
+    new THREE.Vector3(-0.195, 0.33, 0.12),
+    new THREE.Vector3(-0.20, 0.36, -0.35),
+    new THREE.Vector3(-0.20, 0.46, -0.90)
+  ]);
+  const exhBlackParts = [
+    { geo: new THREE.TubeGeometry(exhCurve, 22, 0.024, 8, false) },
+    { geo: new THREE.CylinderGeometry(0.054, 0.044, 0.74, 12), pos: [-0.20, 0.40, -0.56], rot: [Math.PI / 2 - 0.18, 0, 0] }
+  ];
+  const exhBlack = buildMergedMesh(exhBlackParts, VEH_MATS.mattePlastic, { name: 'ShineBlackMuffler' });
+  bodyGroup.add(exhBlack);
+  exhBlackParts.forEach((p) => p.geo.dispose());
+
+  // Gleaming full-length contoured chrome heat-shield cover on outer right (-X) flank + chrome end cone!
+  const shieldGeo = new THREE.CylinderGeometry(0.060, 0.052, 0.56, 12, 1, true, -Math.PI * 0.94, Math.PI * 0.88);
+  shieldGeo.rotateX(Math.PI / 2 - 0.18);
+  const shineShieldMat = VEH_MATS.chrome.clone();
+  shineShieldMat.side = THREE.DoubleSide;
+  const chromeCoverParts = [
+    { geo: shieldGeo, pos: [-0.202, 0.402, -0.56] },
+    { geo: new THREE.CylinderGeometry(0.032, 0.052, 0.09, 12), pos: [-0.20, 0.472, -0.94], rot: [Math.PI / 2 - 0.18, 0, 0] }
+  ];
+  const chromeCover = buildMergedMesh(chromeCoverParts, shineShieldMat, { name: 'ShineChromeMufflerShield' });
+  bodyGroup.add(chromeCover);
+  chromeCoverParts.forEach((p) => p.geo.dispose());
+
+  // 6. MUSCULAR SCULPTED 125cc HONDA SHINE FUEL TANK + FORWARD AERODYNAMIC KNEE SHROUDS!
+  const tankShape = new THREE.Shape();
+  tankShape.moveTo(-0.35, 0.00);
+  tankShape.lineTo(0.32, 0.02);
+  tankShape.quadraticCurveTo(0.40, 0.10, 0.36, 0.21);
+  tankShape.quadraticCurveTo(0.28, 0.285, 0.12, 0.295); // Broad sculpted top arch landing flush under fuel cap (y ≈ 1.049)
+  tankShape.quadraticCurveTo(-0.10, 0.28, -0.24, 0.21);
+  tankShape.quadraticCurveTo(-0.36, 0.14, -0.35, 0.00);
+  const tankGeo = new THREE.ExtrudeGeometry(tankShape, {
+    depth: 0.285,
+    bevelEnabled: true,
+    bevelThickness: 0.038,
+    bevelSize: 0.032,
+    bevelSegments: 3
+  });
+  tankGeo.translate(0, 0, -0.1425);
+  tankGeo.rotateY(-Math.PI / 2);
+  const tankMesh = new THREE.Mesh(tankGeo, tankPaint);
+  tankMesh.position.set(0, 0.722, 0.15);
+  tankMesh.castShadow = true;
+  tankMesh.receiveShadow = true;
+  tankMesh.name = 'ShineMuscularTank';
+  bodyGroup.add(tankMesh);
+
+  // Forward Aerodynamic Tank Knee Shrouds + Flowing Executive Side Panels + Sharp Upswept Tail Cowl!
+  const bodyCowls = [
+    // Forward flared aerodynamic tank shrouds (classic Shine 125 broad stance!)
+    { geo: new THREE.BoxGeometry(0.036, 0.16, 0.26), pos: [0.168, 0.84, 0.36], rot: [-0.26, -0.18, 0.08] },
+    { geo: new THREE.BoxGeometry(0.036, 0.16, 0.26), pos: [-0.168, 0.84, 0.36], rot: [-0.26, 0.18, -0.08] },
+    // Flowing executive side panels below seat
+    { geo: new THREE.BoxGeometry(0.038, 0.18, 0.38), pos: [0.142, 0.67, -0.32], rot: [0.16, 0.07, -0.05] },
+    { geo: new THREE.BoxGeometry(0.038, 0.18, 0.38), pos: [-0.142, 0.67, -0.32], rot: [0.16, -0.07, 0.05] },
+    // Sharp upswept rear tail fairing tapering to diamond taillight!
+    { geo: new THREE.BoxGeometry(0.038, 0.125, 0.44), pos: [0.128, 0.77, -0.72], rot: [0.22, -0.12, 0] },
+    { geo: new THREE.BoxGeometry(0.038, 0.125, 0.44), pos: [-0.128, 0.77, -0.72], rot: [0.22, 0.12, 0] },
+    { geo: new THREE.BoxGeometry(0.20, 0.06, 0.15), pos: [0, 0.855, -0.92], rot: [0.22, 0, 0] }
+  ];
+  const cowlBodyMesh = buildMergedMesh(bodyCowls, tankPaint, { name: 'ShineShroudsAndTailCowl' });
+  bodyGroup.add(cowlBodyMesh);
+  bodyCowls.forEach((p) => p.geo.dispose());
+
+  // Honda Shine Tank Wing-Chevron & SHINE 125 Side Panel Graphic Decals!
+  [1, -1].forEach((side) => {
+    const tDecal = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.155, 0.46), tankDecalMat);
+    tDecal.position.set(side * 0.178, 0.90, 0.17);
+    tDecal.rotation.y = side > 0 ? 0.05 : -0.05;
+    bodyGroup.add(tDecal);
+
+    const pDecal = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.135, 0.32), panelDecalMat);
+    pDecal.position.set(side * 0.162, 0.675, -0.32);
+    pDecal.rotation.x = 0.16;
+    pDecal.rotation.y = side > 0 ? 0.07 : -0.07;
+    bodyGroup.add(pDecal);
+  });
+
+  // 7. PLUSH GENTLY-CONTOURED EXECUTIVE SEAT + BODY-COLORED SCULPTED ALUMINUM GRAB RAIL!
+  const seatShape = new THREE.Shape();
+  seatShape.moveTo(-0.44, 0.00);
+  seatShape.lineTo(0.40, 0.00);
+  seatShape.quadraticCurveTo(0.44, 0.07, 0.37, 0.135);
+  seatShape.lineTo(0.14, 0.105);
+  seatShape.quadraticCurveTo(-0.04, 0.13, -0.18, 0.145);
+  seatShape.lineTo(-0.40, 0.155);
+  seatShape.quadraticCurveTo(-0.46, 0.11, -0.44, 0.00);
+  const seatGeo = new THREE.ExtrudeGeometry(seatShape, {
+    depth: 0.275,
+    bevelEnabled: true,
+    bevelThickness: 0.028,
+    bevelSize: 0.024,
+    bevelSegments: 2
+  });
+  seatGeo.translate(0, 0, -0.1375);
+  seatGeo.rotateY(-Math.PI / 2);
+  const seatMesh = new THREE.Mesh(seatGeo, VEH_MATS.seatLeather);
+  seatMesh.position.set(0, 0.74, -0.42);
+  seatMesh.castShadow = true;
+  seatMesh.receiveShadow = true;
+  seatMesh.name = 'ShineExecutiveSeat';
+  bodyGroup.add(seatMesh);
+
+  // Sleek Sculpted Aluminum Grab Rail wrapping tightly around rear tail (classic Honda Shine look!)
+  const grabParts = [
+    { geo: new THREE.BoxGeometry(0.028, 0.024, 0.26), pos: [0.145, 0.875, -0.80], rot: [0.18, -0.10, 0] },
+    { geo: new THREE.BoxGeometry(0.028, 0.024, 0.26), pos: [-0.145, 0.875, -0.80], rot: [0.18, 0.10, 0] },
+    { geo: new THREE.BoxGeometry(0.28, 0.026, 0.042), pos: [0, 0.902, -0.94], rot: [0.18, 0, 0] }
+  ];
+  const grabMesh = buildMergedMesh(grabParts, tankPaint, { castShadow: false, name: 'ShineSculptedGrabRail' });
+  bodyGroup.add(grabMesh);
+  grabParts.forEach((p) => p.geo.dispose());
+
+  // 8. ICONIC HONDA CB SHINE V-SHAPED NOSE COWL + CHROME VISOR MUSTACHE GARNISH + SMOKED WINDSCREEN!
+  const noseParts = [
+    // Swept aerodynamic V-shaped upper cowl cheeks
+    { geo: new THREE.BoxGeometry(0.31, 0.22, 0.16), pos: [0, 0.00, 0.16], rot: [-0.24, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.055, 0.21, 0.22), pos: [0.148, 0.00, 0.14], rot: [-0.22, 0.26, -0.08] },
+    { geo: new THREE.BoxGeometry(0.055, 0.21, 0.22), pos: [-0.148, 0.00, 0.14], rot: [-0.22, -0.26, 0.08] },
+    // Tapered upper brow sloping into smoked windscreen
+    { geo: new THREE.BoxGeometry(0.26, 0.12, 0.14), pos: [0, 0.145, 0.12], rot: [-0.52, 0, 0] },
+    // Sharp V-chin scoop below headlight
+    { geo: new THREE.BoxGeometry(0.22, 0.048, 0.11), pos: [0, -0.115, 0.195], rot: [-0.26, 0, 0] }
+  ];
+  const noseMesh = buildMergedMesh(noseParts, tankPaint, { name: 'ShineVShapedNoseCowl' });
+  steeringAssembly.add(noseMesh);
+  noseParts.forEach((p) => p.geo.dispose());
+
+  // SIGNATURE CURVED CHROME VISOR GARNISH ("Mustache / Eyebrow" trim above headlight — THE Honda Shine trademark!)
+  const chromeGarnishCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.142, 0.048, 0.205),
+    new THREE.Vector3(-0.075, 0.095, 0.238),
+    new THREE.Vector3(0.000, 0.106, 0.248),
+    new THREE.Vector3(0.075, 0.095, 0.238),
+    new THREE.Vector3(0.142, 0.048, 0.205)
+  ]);
+  const garnishMesh = new THREE.Mesh(
+    new THREE.TubeGeometry(chromeGarnishCurve, 16, 0.015, 8, false),
+    VEH_MATS.chrome
+  );
+  garnishMesh.name = 'ShineChromeVisorGarnish';
+  steeringAssembly.add(garnishMesh);
+
+  // Smoked Dark Bubble Windscreen rising cleanly behind the chrome garnish!
+  const bubbleVisor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.022), VEH_MATS.glass);
+  bubbleVisor.position.set(0, 0.225, 0.11);
+  bubbleVisor.rotation.x = -0.58;
+  steeringAssembly.add(bubbleVisor);
+
+  // Broad Diamond / Pentagonal Multi-Reflector Honda Shine Headlight + Clear Curved Lens!
+  const hlOuter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.142, 0.045), VEH_MATS.reflector);
+  hlOuter.position.set(0, -0.005, 0.228);
+  hlOuter.rotation.x = -0.22;
+  steeringAssembly.add(hlOuter);
+
+  const hlGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.215, 0.122, 0.022),
+    lights ? lights.headMat : VEH_MATS.reflector
+  );
+  hlGlow.position.set(0, -0.005, 0.248);
+  hlGlow.rotation.x = -0.22;
+  steeringAssembly.add(hlGlow);
+
+  const hlGlass = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.130, 0.018), VEH_MATS.clearLens);
+  hlGlass.position.set(0, -0.005, 0.258);
+  hlGlass.rotation.x = -0.22;
+  steeringAssembly.add(hlGlass);
+
+  // Triple clamps + Twin-Ring Executive Meter Pod + Swept Angular Black Wing Mirrors!
+  const steerMetaParts = [
+    { geo: new THREE.BoxGeometry(0.25, 0.032, 0.088), pos: [0, 0.06, 0.01] },
+    { geo: new THREE.BoxGeometry(0.25, 0.032, 0.088), pos: [0, -0.14, 0.08] },
+    { geo: new THREE.BoxGeometry(0.20, 0.082, 0.105), pos: [0, 0.155, 0.07], rot: [0.46, 0, 0] },
+    // Swept angular mirrors (wider, sportier executive styling than Splendor)
+    { geo: new THREE.CylinderGeometry(0.007, 0.007, 0.16, 6), pos: [0.25, 0.195, 0.02], rot: [0, 0, -0.36] },
+    { geo: new THREE.CylinderGeometry(0.007, 0.007, 0.16, 6), pos: [-0.25, 0.195, 0.02], rot: [0, 0, 0.36] },
+    { geo: new THREE.BoxGeometry(0.125, 0.072, 0.024), pos: [0.315, 0.27, 0.02], rot: [0, 0, 0.08] },
+    { geo: new THREE.BoxGeometry(0.125, 0.072, 0.024), pos: [-0.315, 0.27, 0.02], rot: [0, 0, -0.08] }
+  ];
+  const steerMeta = buildMergedMesh(steerMetaParts, VEH_MATS.mattePlastic, { castShadow: false, name: 'ShineCockpitAndMirrors' });
+  steeringAssembly.add(steerMeta);
+  steerMetaParts.forEach((p) => p.geo.dispose());
+
+  // Twin-ring silver-bezel Honda Shine analog speedometer face!
+  const meterFace = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.084), meterFaceMat);
+  meterFace.position.set(0, 0.202, 0.044);
+  meterFace.rotation.x = -1.10;
+  meterFace.rotation.y = Math.PI;
+  steeringAssembly.add(meterFace);
+
+  [-0.315, 0.315].forEach((mx) => {
+    const mg = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.060, 0.006), VEH_MATS.mirrorGlass);
+    mg.position.set(mx, 0.27, 0.006);
+    mg.rotation.z = mx > 0 ? 0.08 : -0.08;
+    steeringAssembly.add(mg);
+  });
+
+  // Gold/Red Honda Nissin-style front disc brake caliper on lower fork slider!
+  const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.092, 0.076), VEH_MATS.caliperRed);
+  caliper.position.set(0.075, -0.58, 0.17);
+  caliper.name = 'ShineFrontDiscCaliper';
   frontForkLower.add(caliper);
 }
 

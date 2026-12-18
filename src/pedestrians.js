@@ -5,35 +5,43 @@ import { getLandMask, getGroundHeight } from './islandTerrain.js';
 const PILLION_MOUNT_DURATION = 2.55;
 
 /**
- * Spawns ~56 anatomically shaped human NPC pedestrians across the 3D Island!
+ * Spawns 136 anatomically shaped human NPC pedestrians across EVERY road footpath & district!
+ * - 104 Footpath Patrol NPCs walk cleanly along left & right sidewalks of ALL 17 island roads
+ *   (and dynamically stream onto nearby footpaths as the player explores).
+ * - 12 Residency Colony neighbors patrol both sidewalks right outside the player's Safehouse!
+ * - 20 District shoppers stroll through Sabzi Mandi, Retail Shops & Beach Promenade!
  * Male NPCs can become the player's friend, react to bike-ride requests, walk to the back seat,
- * and perform a realistic 4-phase pillion mounting animation (left hand on seat -> right leg over to
- * right footrest -> adjust to center with both hands on seat -> left leg onto left footrest)!
+ * and perform the realistic 4-phase pillion mounting animation.
  */
-export function spawnPedestrians(scene) {
+function getFootpathPoint(route, wpIdx, routeDir, sideSign) {
+  const pts = route.points;
+  const len = pts.length;
+  const pt = pts[wpIdx];
+  const nIdx = route.closed
+    ? (wpIdx + routeDir + len) % len
+    : Math.max(0, Math.min(len - 1, wpIdx + routeDir));
+  const nxt = pts[nIdx];
+  let yaw = Math.atan2(nxt.x - pt.x, nxt.z - pt.z);
+  if (nxt === pt && len > 1) {
+    const prev = pts[Math.max(0, Math.min(len - 1, wpIdx - routeDir))];
+    yaw = Math.atan2(pt.x - prev.x, pt.z - prev.z);
+  }
+  const offset = (route.width || 14) * 0.5 + 1.55;
+  const rightX = Math.cos(yaw) * offset * sideSign;
+  const rightZ = -Math.sin(yaw) * offset * sideSign;
+  const x = pt.x + rightX;
+  const z = pt.z + rightZ;
+  return { x, z, yaw };
+}
+
+export function spawnPedestrians(scene, trafficRoutes = []) {
   const walkers = [];
   let seed = 1001;
 
-  // Ensure friendly male NPCs spawn near Residency Safehouse + starting boulevard so streets feel alive right away!
-  for (let i = 0; i < 56; i++) {
-    const isResidency = i < 6;
-    const isMandi = i >= 44;
-    const baseX = isResidency ? 3260 : (isMandi ? -2150 : 540);
-    const baseZ = isResidency ? -2260 : (isMandi ? 180 : 690);
-    const ang = (i * 2.39996) % (Math.PI * 2);
-    const rad = isResidency ? 16 + i * 5 : (isMandi ? 12 + (i - 44) * 3 : (i < 10 ? 10 + (i - 6) * 5 : 24 + (i % 15) * 14));
-    let x = baseX + Math.cos(ang) * rad;
-    let z = baseZ + Math.sin(ang) * rad;
-    if (getLandMask(x, z) < 30) {
-      x = baseX + 18;
-      z = baseZ + 18;
-    }
+  const pushWalker = ({ x, z, heading, speed, zone, forcedGender = null, routeIdx = -1, wpIdx = 0, routeDir = 1, sideSign = 1, anchorX = x, anchorZ = z }) => {
     const y = Math.max(0.5, getGroundHeight(x, z));
-
-    const forcedGender = (i < 4 || (i >= 6 && i < 10)) ? 'male' : null;
     const npc = createHumanNPC({ seed: seed++, role: 'walker', gender: forcedGender });
     npc.group.position.set(x, y, z);
-    const heading = (i * 1.1) % (Math.PI * 2);
     npc.group.rotation.y = heading;
     scene.add(npc.group);
 
@@ -42,9 +50,15 @@ export function spawnPedestrians(scene) {
       gender: npc.gender,
       name: npc.name,
       heading,
-      speed: 1.2 + (i % 5) * 0.16,
-      turnTimer: 3 + (i % 6),
-      zone: isMandi ? 'mandi' : 'roam',
+      speed,
+      turnTimer: 3 + (seed % 5),
+      zone,
+      routeIdx,
+      wpIdx,
+      routeDir,
+      sideSign,
+      anchorX,
+      anchorZ,
       // Friend & Bike Pillion Boarding State
       isFriend: false,
       friendState: 'roam', // 'roam' | 'react_accept' | 'react_decline' | 'follow' | 'approach_bike' | 'mount_bike' | 'riding_pillion'
@@ -55,6 +69,96 @@ export function spawnPedestrians(scene) {
       mountTimer: 0,
       approachTimer: 0
     });
+  };
+
+  // 1. 12 Residency Colony Street Sidewalk Neighbors (aligned neatly on north & south footpaths right outside Safehouse!)
+  for (let i = 0; i < 12; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const x = 3322 + i * 33;
+    const z = -2520 + side * 7.05;
+    const heading = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+    pushWalker({
+      x, z, heading,
+      speed: 1.18 + (i % 4) * 0.14,
+      zone: 'colony',
+      forcedGender: i < 7 ? 'male' : null,
+      anchorX: 3510,
+      anchorZ: -2520
+    });
+  }
+
+  // 2. 20 District Market & Promenade Shoppers (Sabzi Mandi, Retail Shops & Beach Promenade)
+  for (let i = 0; i < 20; i++) {
+    const isMandi = i < 10;
+    const isRetail = i >= 10 && i < 16;
+    const baseX = isMandi ? -2150 : (isRetail ? 1280 : 4510);
+    const baseZ = isMandi ? 180 : (isRetail ? 1340 : 1350);
+    const ang = (i * 2.39996) % (Math.PI * 2);
+    const rad = 10 + (i % 6) * 5.5;
+    let x = baseX + Math.cos(ang) * rad;
+    let z = baseZ + Math.sin(ang) * rad;
+    if (getLandMask(x, z) < 28) {
+      x = baseX + 12;
+      z = baseZ + 12;
+    }
+    pushWalker({
+      x, z,
+      heading: (i * 1.15) % (Math.PI * 2),
+      speed: 1.15 + (i % 5) * 0.14,
+      zone: isMandi ? 'mandi' : (isRetail ? 'retail' : 'beach'),
+      forcedGender: i % 3 === 0 ? 'male' : null,
+      anchorX: baseX,
+      anchorZ: baseZ
+    });
+  }
+
+  // 3. 104 Footpath & Roadside Patrol NPCs across ALL island roads (both left & right footpaths!)
+  const FOOTPATH_COUNT = 104;
+  if (trafficRoutes.length > 0) {
+    for (let i = 0; i < FOOTPATH_COUNT; i++) {
+      const rIdx = i % trafficRoutes.length;
+      const route = trafficRoutes[rIdx];
+      const pts = route.points;
+      const slotsPerRoute = Math.max(2, Math.ceil(FOOTPATH_COUNT / trafficRoutes.length));
+      const slot = Math.floor(i / trafficRoutes.length);
+      const wpIdx = Math.min(pts.length - 1, Math.floor((slot / slotsPerRoute) * Math.max(1, pts.length - 1)));
+      const routeDir = i % 2 === 0 ? 1 : -1;
+      const sideSign = Math.floor(i / 2) % 2 === 0 ? 1 : -1;
+      const fp = getFootpathPoint(route, wpIdx, routeDir, sideSign);
+      let x = fp.x;
+      let z = fp.z;
+      if (getLandMask(x, z) < 20) {
+        const alt = getFootpathPoint(route, wpIdx, routeDir, -sideSign);
+        x = alt.x;
+        z = alt.z;
+      }
+      pushWalker({
+        x, z,
+        heading: fp.yaw,
+        speed: 1.16 + (i % 5) * 0.15,
+        zone: 'footpath',
+        forcedGender: i % 2 === 0 ? 'male' : null,
+        routeIdx: rIdx,
+        wpIdx,
+        routeDir,
+        sideSign
+      });
+    }
+  } else {
+    // Fallback if no road routes provided
+    for (let i = 0; i < FOOTPATH_COUNT; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = 20 + (i % 18) * 12;
+      const x = 540 + Math.cos(ang) * rad;
+      const z = 690 + Math.sin(ang) * rad;
+      pushWalker({
+        x, z,
+        heading: ang,
+        speed: 1.2 + (i % 5) * 0.15,
+        zone: 'roam',
+        forcedGender: i % 2 === 0 ? 'male' : null
+      });
+    }
   }
 
   return walkers;
@@ -90,8 +194,8 @@ export function dismountPillionFriend(w, scene, keepFollowing = true) {
   w.friendState = keepFollowing && w.isFriend ? 'follow' : 'roam';
 }
 
-export function updatePedestrians(walkers, playerPos, dt, scene = null) {
-  const RECYCLE_SQ = 260 * 260;
+export function updatePedestrians(walkers, playerPos, dt, scene = null, trafficRoutes = []) {
+  const RECYCLE_SQ = 215 * 215;
 
   for (let i = 0; i < walkers.length; i++) {
     const w = walkers[i];
@@ -286,19 +390,119 @@ export function updatePedestrians(walkers, playerPos, dt, scene = null) {
       continue;
     }
 
-    // --- 6. STANDARD ROAMING PEDESTRIAN ---
+    // --- 6. FOOTPATH / ROADSIDE PATROL & DISTRICT WALKING PEDESTRIANS ---
     const pos = w.npc.group.position;
     const dx = pos.x - playerPos.x;
     const dz = pos.z - playerPos.z;
     const distSq = dx * dx + dz * dz;
 
+    if (w.zone === 'footpath' && trafficRoutes && trafficRoutes.length > 0) {
+      // Dynamically recycle distant footpath NPCs onto ANY road footpath 38m-165m around the player!
+      if (distSq > RECYCLE_SQ) {
+        let placed = false;
+        for (let attempt = 0; attempt < 22 && !placed; attempt++) {
+          const rIdx = Math.floor(Math.random() * trafficRoutes.length);
+          const route = trafficRoutes[rIdx];
+          const pts = route.points;
+          const step = Math.max(1, Math.floor(pts.length / 26));
+          const start = Math.floor(Math.random() * pts.length);
+          for (let k = 0; k < pts.length; k += step) {
+            const idx = (start + k) % pts.length;
+            const pt = pts[idx];
+            const dSq = (pt.x - playerPos.x) ** 2 + (pt.z - playerPos.z) ** 2;
+            if (dSq > 38 * 38 && dSq < 168 * 168) {
+              const dir = Math.random() < 0.5 ? 1 : -1;
+              const side = Math.random() < 0.5 ? 1 : -1;
+              const fp = getFootpathPoint(route, idx, dir, side);
+              if (getLandMask(fp.x, fp.z) > 16) {
+                w.routeIdx = rIdx;
+                w.wpIdx = idx;
+                w.routeDir = dir;
+                w.sideSign = side;
+                w.heading = fp.yaw;
+                pos.set(fp.x, Math.max(0.45, getGroundHeight(fp.x, fp.z)), fp.z);
+                w.npc.group.rotation.y = w.heading;
+                placed = true;
+                break;
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      if (distSq > 205 * 205) continue;
+
+      const route = trafficRoutes[w.routeIdx] || trafficRoutes[0];
+      const pts = route.points;
+      const len = pts.length;
+      let nextIdx = w.wpIdx + w.routeDir;
+      if (route.closed) {
+        nextIdx = (nextIdx + len) % len;
+      } else if (nextIdx < 0 || nextIdx >= len) {
+        w.routeDir *= -1;
+        nextIdx = Math.max(0, Math.min(len - 1, w.wpIdx + w.routeDir));
+      }
+
+      const targetFp = getFootpathPoint(route, nextIdx, w.routeDir, w.sideSign);
+      const toX = targetFp.x - pos.x;
+      const toZ = targetFp.z - pos.z;
+      const distToWp = Math.hypot(toX, toZ);
+      if (distToWp < 3.4) {
+        w.wpIdx = nextIdx;
+      }
+
+      if (distToWp > 0.25) {
+        const desiredYaw = Math.atan2(toX, toZ);
+        let dYaw = desiredYaw - w.heading;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        w.heading += dYaw * Math.min(1, dt * 6.5);
+      }
+
+      const nx = pos.x + Math.sin(w.heading) * w.speed * dt;
+      const nz = pos.z + Math.cos(w.heading) * w.speed * dt;
+      if (getLandMask(nx, nz) > 12) {
+        pos.x = nx;
+        pos.z = nz;
+        pos.y = Math.max(0.45, getGroundHeight(nx, nz));
+      } else {
+        w.routeDir *= -1;
+      }
+
+      w.npc.group.rotation.y = w.heading;
+      if (w.npc.group.visible && distSq < 95 * 95) {
+        w.npc.animate(dt, 'walker', w.speed);
+      }
+      continue;
+    }
+
+    // Residency Colony Street straight sidewalk patrol (stays cleanly on north/south footpaths!)
+    if (w.zone === 'colony') {
+      if (distSq > 220 * 220) continue;
+      const stepX = Math.sin(w.heading) * w.speed * dt;
+      const nx = pos.x + stepX;
+      if (nx < 3315 || nx > 3705) {
+        w.heading = nx < 3315 ? Math.PI / 2 : -Math.PI / 2;
+      } else {
+        pos.x = nx;
+        pos.y = Math.max(0.45, getGroundHeight(pos.x, pos.z));
+      }
+      w.npc.group.rotation.y = w.heading;
+      if (w.npc.group.visible && distSq < 95 * 95) {
+        w.npc.animate(dt, 'walker', w.speed);
+      }
+      continue;
+    }
+
+    // Standard local district shopper / plaza stroll (Sabzi Mandi, Retail, Beach, fallback roam)
     if (w.zone === 'roam' && distSq > RECYCLE_SQ) {
       for (let attempt = 0; attempt < 8; attempt++) {
         const ang = Math.random() * Math.PI * 2;
-        const r = 65 + Math.random() * 140;
+        const r = 55 + Math.random() * 125;
         const nx = playerPos.x + Math.cos(ang) * r;
         const nz = playerPos.z + Math.sin(ang) * r;
-        if (getLandMask(nx, nz) > 40) {
+        if (getLandMask(nx, nz) > 36) {
           pos.set(nx, getGroundHeight(nx, nz), nz);
           w.heading = Math.random() * Math.PI * 2;
           break;
@@ -307,12 +511,17 @@ export function updatePedestrians(walkers, playerPos, dt, scene = null) {
       continue;
     }
 
-    if (distSq > 220 * 220) continue;
+    if (distSq > 205 * 205) continue;
 
     w.turnTimer -= dt;
     if (w.turnTimer <= 0) {
       w.turnTimer = 4 + Math.random() * 6;
-      w.heading += (Math.random() - 0.5) * 1.4;
+      // Gently steer district shoppers back toward their market/plaza anchor if they drift > 55m away
+      if (w.anchorX !== undefined && Math.hypot(pos.x - w.anchorX, pos.z - w.anchorZ) > 55) {
+        w.heading = Math.atan2(w.anchorX - pos.x, w.anchorZ - pos.z);
+      } else {
+        w.heading += (Math.random() - 0.5) * 1.4;
+      }
     }
 
     const stepX = Math.sin(w.heading) * w.speed * dt;
@@ -330,7 +539,7 @@ export function updatePedestrians(walkers, playerPos, dt, scene = null) {
 
     w.npc.group.rotation.y = w.heading;
 
-    if (w.npc.group.visible && distSq < 115 * 115) {
+    if (w.npc.group.visible && distSq < 95 * 95) {
       w.npc.animate(dt, 'walker', w.speed);
     }
   }

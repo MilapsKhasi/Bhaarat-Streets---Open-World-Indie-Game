@@ -14,6 +14,8 @@ import {
   makeClearcoatPaint,
   buildDetailedWheel,
   buildBikeDetailedKit,
+  buildSplendorKit,
+  buildHondaShineKit,
   buildCarExteriorDetails,
   buildTruckExteriorDetails,
   buildAutoExteriorDetails,
@@ -280,8 +282,8 @@ function paintMat(color, roughness = 0.24, metalness = 0.32) {
   return makeClearcoatPaint(color, roughness, metalness);
 }
 
-function makeWheel(radius = 0.36, width = 0.24, hubColor = null, isBike = false, withBrakeDisc = false, brakeSide = 1) {
-  return buildDetailedWheel({ radius, width, isBike, hubColor, withBrakeDisc, brakeSide });
+function makeWheel(radius = 0.36, width = 0.24, hubColor = null, isBike = false, withBrakeDisc = false, brakeSide = 1, wheelStyle = 'wire') {
+  return buildDetailedWheel({ radius, width, isBike, hubColor, withBrakeDisc, brakeSide, wheelStyle });
 }
 
 function makePlate(code, commercial = false, w = 0.56, h = 0.14) {
@@ -1008,25 +1010,258 @@ function buildIndianTruck(colorHex, plateCode, withNpcDriver) {
   };
 }
 
+let cachedBusLedTex = null;
+function getBusDestinationLedTexture() {
+  if (cachedBusLedTex) return cachedBusLedTex;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 506, 90);
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = 'bold 34px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('BHAARAT CITY EXPRESS', 256, 44);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText('CORPORATE  •  MANDI  •  AIRPORT', 256, 78);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedBusLedTex = tex;
+  return tex;
+}
+
 /**
- * 4. INDIAN MOTORCYCLE (Royal Enfield Classic 350 / Bajaj Pulsar / Hero Splendor)
+ * 3B. INDIAN CITY BUS (White & Blue Modern Indian Municipal / Highway AC Express Bus!)
+ * Matches the real Indian city bus silhouette: panoramic split windshield, amber LED destination board,
+ * tinted side window band, twin wipers, roof AC pod, kerbside pneumatic doors & commercial IND plates!
+ */
+function buildIndianBus(colorHex, plateCode, withNpcDriver) {
+  const g = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  g.add(bodyGroup);
+  const wheels = [];
+  const frontWheelPivots = [];
+  const lights = createVehicleLightRig('truck');
+
+  const bodyPaint = paintMat(colorHex || 0xf3f6fa, 0.22, 0.24);
+  const stripePaint = paintMat(0x1d4ed8, 0.28, 0.30);
+  const accentPaint = paintMat(0xf97316, 0.30, 0.25);
+  const roofPaint = paintMat(0xe2e8f0, 0.36, 0.18);
+
+  const len = 9.2;
+  const wid = 2.48;
+
+  // Lower solid chassis skirt + Main Passenger Coach Body
+  const lowerSkirt = new THREE.Mesh(new THREE.BoxGeometry(wid, 1.12, len), bodyPaint);
+  lowerSkirt.position.set(0, 1.14, 0);
+  lowerSkirt.castShadow = true;
+  lowerSkirt.receiveShadow = true;
+  bodyGroup.add(lowerSkirt);
+
+  // Iconic Blue & Saffron Express Livery Stripes along both flanks
+  const blueStripe = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.03, 0.26, len - 0.12), stripePaint);
+  blueStripe.position.set(0, 1.48, 0);
+  bodyGroup.add(blueStripe);
+  const saffronStripe = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.035, 0.09, len - 0.16), accentPaint);
+  saffronStripe.position.set(0, 1.66, 0);
+  bodyGroup.add(saffronStripe);
+
+  // Upper window band frame (dark glossy window mullions) + continuous panoramic tinted passenger glass!
+  const winCore = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.06, 1.16, len - 0.14), glassMat);
+  winCore.position.set(0, 2.28, 0);
+  bodyGroup.add(winCore);
+
+  // Dark interior floor & cabin backing so glass looks deep and realistic from outside
+  const cabinInner = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.32, 1.04, len - 0.85), VEH_MATS.interiorDark);
+  cabinInner.position.set(0, 2.24, -0.22);
+  bodyGroup.add(cabinInner);
+
+  // Crisp vertical black window pillars along BOTH sides (authentic Indian city bus window bays!)
+  for (let pz = -4.2; pz <= 4.2; pz += 1.4) {
+    [-wid * 0.5 + 0.01, wid * 0.5 - 0.01].forEach((px) => {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.20, 0.12), darkMetalMat);
+      pil.position.set(px, 2.28, pz);
+      bodyGroup.add(pil);
+    });
+  }
+
+  // Kerbside (+X) Front & Rear Pneumatic Passenger Boarding Doors
+  [3.15, -1.85].forEach((dz) => {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.08, 0.96), darkMetalMat);
+    door.position.set(wid * 0.5 + 0.01, 1.68, dz);
+    bodyGroup.add(door);
+    const dGlass = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.02, 0.80), glassMat);
+    dGlass.position.set(wid * 0.5 + 0.015, 2.20, dz);
+    bodyGroup.add(dGlass);
+  });
+
+  // Rounded Roof Crown + White Roof-Mounted AC Condenser Pod!
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.06, 0.28, len - 0.08), roofPaint);
+  roof.position.set(0, 2.98, 0);
+  roof.castShadow = true;
+  bodyGroup.add(roof);
+
+  const acPod = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 3.2), roofPaint);
+  acPod.position.set(0, 3.28, 0.2);
+  acPod.castShadow = true;
+  bodyGroup.add(acPod);
+
+  // Glowing Amber LED Destination Board above Panoramic Windshield!
+  const ledMat = new THREE.MeshStandardMaterial({
+    map: getBusDestinationLedTexture(),
+    emissive: 0xfbbf24,
+    emissiveMap: getBusDestinationLedTexture(),
+    emissiveIntensity: 0.95,
+    roughness: 0.3
+  });
+  const ledBoard = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.30, 0.08), ledMat);
+  ledBoard.position.set(0, 2.74, len * 0.5 - 0.01);
+  bodyGroup.add(ledBoard);
+
+  // Front Sculpted Bus Bumper, Chrome/Dark Slatted Grille, Twin Wipers & Tall Bus Wing Mirrors
+  const fBumper = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.06, 0.36, 0.20), darkMetalMat);
+  fBumper.position.set(0, 0.74, len * 0.5 + 0.06);
+  bodyGroup.add(fBumper);
+  const rBumper = fBumper.clone();
+  rBumper.position.z = -len * 0.5 - 0.06;
+  bodyGroup.add(rBumper);
+
+  const fGrille = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.42, 0.08), darkMetalMat);
+  fGrille.position.set(0, 1.18, len * 0.5 + 0.02);
+  bodyGroup.add(fGrille);
+
+  // Twin long bus windshield wipers + corner bus wing mirrors
+  [-0.55, 0.55].forEach((wx) => {
+    const wip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.68, 0.03), darkMetalMat);
+    wip.position.set(wx, 1.96, len * 0.5 + 0.04);
+    wip.rotation.z = 0.22;
+    bodyGroup.add(wip);
+  });
+  [-1, 1].forEach((s) => {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.26), darkMetalMat);
+    arm.position.set(s * (wid * 0.5 + 0.14), 2.52, len * 0.5 + 0.08);
+    bodyGroup.add(arm);
+    const mir = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.18), darkMetalMat);
+    mir.position.set(s * (wid * 0.5 + 0.26), 2.30, len * 0.5 + 0.18);
+    bodyGroup.add(mir);
+  });
+
+  // Rotatable Bus Steering Wheel inside RHD Front Cockpit (-X)!
+  const steerCol = new THREE.Group();
+  steerCol.position.set(-0.66, 1.88, len * 0.5 - 0.55);
+  steerCol.rotation.x = 0.62;
+  bodyGroup.add(steerCol);
+  const steerWheel = new THREE.Group();
+  steerWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.028, 6, 16), darkMetalMat));
+  steerWheel.add(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.032, 0.025), darkMetalMat));
+  steerCol.add(steerWheel);
+
+  // Dual Front Projector Headlights + Coronas + Controlled Road Light Pool
+  [-0.90, 0.90].forEach((hx) => {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.20, 0.09), lights.headMat);
+    hl.position.set(hx, 1.06, len * 0.5 + 0.02);
+    bodyGroup.add(hl);
+    addHeadlightCorona(bodyGroup, lights, hx, 1.06, len * 0.5 + 0.12);
+
+    // Tall vertical rear red bus taillights + soft brake glow halos!
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.09), lights.tailMat);
+    tl.position.set(hx * 1.12, 1.24, -len * 0.5 - 0.02);
+    bodyGroup.add(tl);
+    addBrakeGlow(bodyGroup, lights, hx * 1.12, 1.24, -len * 0.5 - 0.14, 0.68, 0.55);
+  });
+  addHeadlightRoadPool(g, lights, len * 0.5 + 0.08);
+  addIndicatorPair(bodyGroup, lights, { x: 1.12, y: 1.06, z: len * 0.5 + 0.04, w: 0.18, h: 0.16, d: 0.08, glowScale: 1.05 });
+  addIndicatorPair(bodyGroup, lights, { x: 1.02, y: 1.56, z: -len * 0.5 - 0.04, w: 0.22, h: 0.16, d: 0.08, glowScale: 1.05 });
+
+  // Commercial Yellow IND Plates (Front & Rear)
+  const fPlate = makePlate(plateCode, true, 0.62, 0.15);
+  fPlate.position.set(0, 0.74, len * 0.5 + 0.18);
+  bodyGroup.add(fPlate);
+  const rPlate = makePlate(plateCode, true, 0.62, 0.15);
+  rPlate.position.set(0, 0.78, -len * 0.5 - 0.18);
+  rPlate.rotation.y = Math.PI;
+  bodyGroup.add(rPlate);
+
+  // 4 Heavy Bus Wheels (Front 2 steerable pivots + 2 heavy wide rear wheels!)
+  const wheelR = 0.52;
+  [
+    [-wid * 0.5 - 0.02, wheelR, 2.75, true],
+    [wid * 0.5 + 0.02, wheelR, 2.75, true],
+    [-wid * 0.5 - 0.02, wheelR, -2.55, false],
+    [wid * 0.5 + 0.02, wheelR, -2.55, false]
+  ].forEach(([wx, wy, wz, isFront]) => {
+    const w = makeWheel(wheelR, isFront ? 0.30 : 0.38, 0x94a3b8, false, isFront, wx > 0 ? -1 : 1);
+    if (isFront) {
+      const pivot = new THREE.Group();
+      pivot.position.set(wx, wy, wz);
+      pivot.add(w);
+      g.add(pivot);
+      frontWheelPivots.push(pivot);
+    } else {
+      w.position.set(wx, wy, wz);
+      g.add(w);
+    }
+    wheels.push(w);
+  });
+
+  // Visible Bus Driver inside front panoramic cockpit
+  let npcDriver = null;
+  if (withNpcDriver) {
+    npcDriver = createHumanNPC({ seed: Math.random() * 500, role: 'driver', forcedTopColor: 0x94a3b8 });
+    npcDriver.group.position.set(-0.66, 1.02, len * 0.5 - 0.98);
+    bodyGroup.add(npcDriver.group);
+  }
+
+  return {
+    group: g,
+    bodyGroup,
+    wheels,
+    wheelRadius: wheelR,
+    frontWheelPivots,
+    steerWheel,
+    interior: null,
+    lodSpec: { len, wid },
+    lights,
+    npcDriver,
+    seatPos: new THREE.Vector3(-0.66, 1.02, len * 0.5 - 0.98),
+    halfLength: len * 0.51,
+    halfWidth: wid * 0.54,
+    headLightPos: new THREE.Vector3(0, 1.15, len * 0.5 + 0.15),
+    tailLightPos: new THREE.Vector3(0, 1.24, -len * 0.5 - 0.35)
+  };
+}
+
+/**
+ * 4. INDIAN MOTORCYCLE (Royal Enfield Classic 350 / Hero Splendor Plus / Honda CB Shine 125 / Bajaj Pulsar)
  * Uses an articulated inner `bodyGroup` so WHEELIE (rear wheel pivot) & STOPPIE (front wheel pivot)
  * keep the planted rubber tire right on the asphalt!
  */
-function buildIndianBike(colorHex, plateCode, withNpcDriver) {
+function buildIndianBike(colorHex, plateCode, withNpcDriver, variant = 'enfield') {
   const g = new THREE.Group();
   const bodyGroup = new THREE.Group();
   g.add(bodyGroup);
   const wheels = [];
   const lights = createVehicleLightRig('bike');
-  const tankPaint = paintMat(colorHex, 0.18, 0.55);
+  const isSplendor = variant === 'splendor';
+  const isShine = variant === 'shine';
+  const isCommuter = isSplendor || isShine;
+  const tankPaint = paintMat(colorHex, isShine ? 0.16 : 0.19, isShine ? 0.48 : 0.42);
+  const wheelStyle = isCommuter ? 'alloy5' : 'wire';
+  const alloyHubColor = isSplendor ? 0x1e293b : (isShine ? 0x262a33 : null);
+  const rearTireW = isSplendor ? 0.115 : (isShine ? 0.125 : 0.14);
+  const frontTireW = isSplendor ? 0.102 : (isShine ? 0.112 : 0.12);
 
-  // Rear Wire-Spoked Wheel with Brake Disc inside ground-locked rearWheelPivot (never sinks during brake suspension dive!)
+  // Rear Wheel inside ground-locked rearWheelPivot (never sinks during brake suspension dive!)
   const rearWheelPivot = new THREE.Group();
   rearWheelPivot.position.set(0, 0.35, -0.72);
   bodyGroup.add(rearWheelPivot);
 
-  const rWheel = makeWheel(0.35, 0.14, null, true, true, -1);
+  const rWheel = makeWheel(0.35, rearTireW, alloyHubColor, true, !isSplendor, -1, wheelStyle);
   rearWheelPivot.add(rWheel);
 
   // Dark fuel filler mouth recessed on top of sculpted Lathe fuel tank
@@ -1108,15 +1343,18 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
     grip.position.set(gx, 0.12, 0);
     steeringAssembly.add(grip);
 
-    const mirStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6), chromeMat);
-    mirStem.position.set(gx * 0.78, 0.19, 0.02);
-    mirStem.rotation.z = gx > 0 ? -0.28 : 0.28;
-    steeringAssembly.add(mirStem);
+    // Classic round chrome mirrors for Enfield/Pulsar (Splendor & Shine build their own rectangular/angular mirrors!)
+    if (!isCommuter) {
+      const mirStem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6), chromeMat);
+      mirStem.position.set(gx * 0.78, 0.19, 0.02);
+      mirStem.rotation.z = gx > 0 ? -0.28 : 0.28;
+      steeringAssembly.add(mirStem);
 
-    const mirHead = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.02, 10), chromeMat);
-    mirHead.rotation.x = Math.PI / 2;
-    mirHead.position.set(gx * 0.88, 0.26, 0.02);
-    steeringAssembly.add(mirHead);
+      const mirHead = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.02, 10), chromeMat);
+      mirHead.rotation.x = Math.PI / 2;
+      mirHead.position.set(gx * 0.88, 0.26, 0.02);
+      steeringAssembly.add(mirHead);
+    }
   });
 
   // Left Handlebar (+X) Chrome Clutch Lever & Right Handlebar (-X) Front Brake Lever!
@@ -1157,49 +1395,74 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
     frontForkLower.add(lowerFork);
   });
 
-  // Front Wire-Spoked Wheel with Ventilated Brake Disc (index 0 in wheels array for wheelie/stoppie spin compatibility!)
-  const fWheel = makeWheel(0.35, 0.12, null, true, true, 1);
+  // Front Wheel (index 0 in wheels array for wheelie/stoppie spin compatibility!)
+  const fWheel = makeWheel(0.35, frontTireW, alloyHubColor, true, true, 1, wheelStyle);
   fWheel.position.set(0, -0.61, 0.30);
   frontForkLower.add(fWheel);
   wheels.push(fWheel);
   wheels.push(rWheel);
 
-  // Highly detailed procedural motorcycle kit (tubular frame, finned engine, dual helical shocks, chain & sprockets,
-  // Lathe teardrop tank, contoured dual seat, swept chrome exhaust, headlight reflector+lens, mirrors & caliper!)
-  buildBikeDetailedKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint);
+  // Variant-Specific Exact Procedural Motorcycle Rebuild!
+  if (isSplendor) {
+    buildSplendorKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint, colorHex, lights);
+  } else if (isShine) {
+    buildHondaShineKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint, colorHex, lights);
+  } else {
+    // Classic Royal Enfield / Pulsar kit
+    buildBikeDetailedKit(bodyGroup, steeringAssembly, frontForkLower, tankPaint);
+  }
 
   // Curved Front Mudguard (centered on UPPER side +Y of front wheel!)
   const fGuard = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.395, 0.395, 0.145, 14, 1, true, Math.PI / 2 - 0.78, 1.56),
+    new THREE.CylinderGeometry(0.392, 0.392, isCommuter ? 0.125 : 0.145, 14, 1, true, Math.PI / 2 - 0.78, 1.56),
     fenderMat
   );
   fGuard.rotation.z = Math.PI / 2;
   fGuard.position.set(0, -0.61, 0.30);
   frontForkLower.add(fGuard);
 
-  // Round Chrome Headlight + Corona + Front Stalk Indicators turn with the Handlebar!
-  const hlRim = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.16, 12), chromeMat);
-  hlRim.rotation.x = Math.PI / 2;
-  hlRim.position.set(0, 0, 0.18);
-  steeringAssembly.add(hlRim);
-  const hlLens = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.04, 12), lights.headMat);
-  hlLens.rotation.x = Math.PI / 2;
-  hlLens.position.set(0, 0, 0.26);
-  steeringAssembly.add(hlLens);
+  // Classic Round Chrome Headlight ONLY for Enfield/Pulsar (Splendor & Shine build exact cowl/visor headlights!)
+  if (!isCommuter) {
+    const hlRim = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.16, 12), chromeMat);
+    hlRim.rotation.x = Math.PI / 2;
+    hlRim.position.set(0, 0, 0.18);
+    steeringAssembly.add(hlRim);
+    const hlLens = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.04, 12), lights.headMat);
+    hlLens.rotation.x = Math.PI / 2;
+    hlLens.position.set(0, 0, 0.26);
+    steeringAssembly.add(hlLens);
+  } else {
+    // Authentic Indian Front IND Number Plate mounted cleanly below the headlight visor!
+    const fPlate = makePlate(plateCode, false, 0.22, 0.068);
+    fPlate.position.set(0, -0.155, 0.215);
+    fPlate.rotation.x = -0.18;
+    steeringAssembly.add(fPlate);
+  }
 
-  addHeadlightCorona(steeringAssembly, lights, 0, 0, 0.32);
-  addIndicatorPair(steeringAssembly, lights, { x: 0.24, y: -0.02, z: 0.18, w: 0.08, h: 0.08, d: 0.09, glowScale: 0.62 });
+  addHeadlightCorona(steeringAssembly, lights, 0, 0, isCommuter ? 0.30 : 0.32);
+  addIndicatorPair(steeringAssembly, lights, {
+    x: isShine ? 0.23 : 0.22,
+    y: isCommuter ? -0.04 : -0.02,
+    z: isCommuter ? 0.17 : 0.18,
+    w: isCommuter ? 0.075 : 0.08,
+    h: isCommuter ? 0.055 : 0.08,
+    d: 0.08,
+    glowScale: 0.58
+  });
 
   // Ground road light pool stays flat on g!
   addHeadlightRoadPool(g, lights, 0.78);
 
-  // Rear Red Brake/Taillight + Soft Red Glow Halo + Rear Indicators
-  const tl = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.09), lights.tailMat);
-  tl.position.set(0, 0.76, -0.96);
+  // Rear Red Brake/Taillight + Soft Red Glow Halo + Rear Indicators (sculpted per bike model!)
+  const tlW = isSplendor ? 0.19 : (isShine ? 0.17 : 0.16);
+  const tlH = isSplendor ? 0.10 : (isShine ? 0.12 : 0.12);
+  const tlY = isShine ? 0.79 : 0.765;
+  const tl = new THREE.Mesh(new THREE.BoxGeometry(tlW, tlH, 0.085), lights.tailMat);
+  tl.position.set(0, tlY, -0.96);
   bodyGroup.add(tl);
 
-  addBrakeGlow(bodyGroup, lights, 0, 0.76, -1.06, 0.44, 0.36);
-  addIndicatorPair(bodyGroup, lights, { x: 0.22, y: 0.75, z: -0.94, w: 0.08, h: 0.08, d: 0.09, glowScale: 0.62 });
+  addBrakeGlow(bodyGroup, lights, 0, tlY, -1.06, 0.44, 0.36);
+  addIndicatorPair(bodyGroup, lights, { x: 0.22, y: tlY - 0.02, z: -0.94, w: 0.075, h: 0.058, d: 0.08, glowScale: 0.58 });
 
   const rPlate = makePlate(plateCode, false, 0.28, 0.11);
   rPlate.position.set(0, 0.6, -1.0);
@@ -1228,12 +1491,14 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver) {
     bodyGroup.add(pegStay);
   });
 
-  // Chrome rear pillion grab rail wrapping behind back seat
-  const grabBar = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.016, 6, 12, Math.PI), chromeMat);
-  grabBar.rotation.x = Math.PI / 2;
-  grabBar.rotation.z = Math.PI;
-  grabBar.position.set(0, 0.85, -0.74);
-  bodyGroup.add(grabBar);
+  // Chrome rear pillion grab rail wrapping behind back seat (Enfield/Pulsar only; Splendor has chrome rack & Shine has sculpted grab rail!)
+  if (!isCommuter) {
+    const grabBar = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.016, 6, 12, Math.PI), chromeMat);
+    grabBar.rotation.x = Math.PI / 2;
+    grabBar.rotation.z = Math.PI;
+    grabBar.position.set(0, 0.85, -0.74);
+    bodyGroup.add(grabBar);
+  }
 
   // Left side (+X): Indian Heel-Toe Gear Shift Lever (Front toe pad = DOWN for N->1 & downshifts; Back heel pad = UP shifts!)
   // Pivot at (0.24, 0.278, 0.06); front toePad at (+0.295, 0.294, +0.215), back heelPad at (+0.295, 0.294, -0.095), radius 0.018!
@@ -1361,9 +1626,9 @@ export function createIndianVehicle(spec) {
   const plate = PLATE_CODES[Math.floor(Math.random() * PLATE_CODES.length)];
   let built;
   if (category === 'truck') {
-    built = buildIndianTruck(color, plate, isTraffic);
+    built = variant === 'city_bus' ? buildIndianBus(color, plate, isTraffic) : buildIndianTruck(color, plate, isTraffic);
   } else if (category === 'bike') {
-    built = buildIndianBike(color, plate, isTraffic);
+    built = buildIndianBike(color, plate, isTraffic, variant);
   } else if (category === 'auto') {
     built = buildAutoRickshaw(plate, isTraffic);
   } else {
@@ -1395,6 +1660,21 @@ export function createIndianVehicle(spec) {
       { maxSpeed: 26.0, torque: 1.00 }, // 3rd
       { maxSpeed: 33.5, torque: 0.84 }, // 4th
       { maxSpeed: 40.5, torque: 0.70 }  // 5th (Top Speed)
+    ],
+    splendor: [
+      { maxSpeed: 0, torque: 0 },       // N
+      { maxSpeed: 9.2, torque: 1.42 },  // 1st (Peppy 97.2cc City Launch)
+      { maxSpeed: 15.8, torque: 1.18 }, // 2nd
+      { maxSpeed: 22.8, torque: 0.96 }, // 3rd
+      { maxSpeed: 28.5, torque: 0.78 }  // 4th (Authentic 4-Speed Hero Splendor+!)
+    ],
+    shine: [
+      { maxSpeed: 0, torque: 0 },       // N
+      { maxSpeed: 9.8, torque: 1.45 },  // 1st (Smooth 125cc Honda eSP Launch)
+      { maxSpeed: 16.8, torque: 1.20 }, // 2nd
+      { maxSpeed: 23.8, torque: 1.00 }, // 3rd
+      { maxSpeed: 29.8, torque: 0.84 }, // 4th
+      { maxSpeed: 34.8, torque: 0.72 }  // 5th (Authentic 5-Speed Honda CB Shine 125!)
     ],
     auto: [
       { maxSpeed: 0, torque: 0 },       // N
@@ -1822,7 +2102,7 @@ export function spawnAllVehicles(scene, trafficRoutes = [], safehouse = null) {
     });
   }
 
-  // 1. Hero Showcase Vehicles parked neatly along the Retail Shops / Central Bridge boulevard!
+  // 1. Hero Showcase & Aligned District Roadside Parked Vehicles (neatly aligned parallel to curbs!)
   const showcaseSpecs = [
     { category: 'bike', variant: 'enfield', name: 'ROYAL ENFIELD CLASSIC 350', color: 0x111827, x: 526, z: 684, rotY: 0.35, isTraffic: false },
     { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', color: 0xdc2626, x: 540, z: 676, rotY: 0.35, isTraffic: false },
@@ -1830,11 +2110,38 @@ export function spawnAllVehicles(scene, trafficRoutes = [], safehouse = null) {
     { category: 'car', variant: 'ambassador_taxi', name: 'HINDUSTAN AMBASSADOR TAXI', color: 0x111827, x: 516, z: 702, rotY: 0.35, isTraffic: false },
     { category: 'auto', variant: 'bajaj', name: 'BAJAJ RE AUTO-RICKSHAW', color: 0x15803d, x: 506, z: 712, rotY: 0.35, isTraffic: false },
     { category: 'truck', variant: 'tata', name: 'TATA 1613 HORN OK PLEASE TRUCK', color: 0xea580c, x: 566, z: 658, rotY: 0.35, isTraffic: false },
+    { category: 'truck', variant: 'city_bus', name: 'BHAARAT CITY EXPRESS BUS', color: 0xf4f7fb, x: 580, z: 648, rotY: 0.35, isTraffic: false },
     { category: 'bike', variant: 'pulsar', name: 'BAJAJ PULSAR 220F', color: 0x2563eb, x: 522, z: 676, rotY: 0.35, isTraffic: false },
-    // Extra district showcase vehicles (Sabzi Mandi, Port Area, Airport, Beach!)
-    { category: 'truck', variant: 'ashok', name: 'ASHOK LEYLAND CARGO TRUCK', color: 0x1d4ed8, x: -3120, z: -2690, rotY: 1.5, isTraffic: false },
+    { category: 'bike', variant: 'splendor', name: 'HERO SPLENDOR PLUS', color: 0x111827, x: 518, z: 682, rotY: 0.35, isTraffic: false },
+    { category: 'bike', variant: 'shine', name: 'HONDA CB SHINE 125', color: 0x991b1b, x: 514, z: 688, rotY: 0.35, isTraffic: false },
+    // Residency Colony Street (Hero Splendor Plus & Honda CB Shine 125 parked right outside Safehouse + colony curbs!)
+    { category: 'bike', variant: 'splendor', name: 'HERO SPLENDOR PLUS', color: 0x111827, x: 3434, z: -2524.2, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'bike', variant: 'shine', name: 'HONDA CB SHINE 125', color: 0x991b1b, x: 3440, z: -2524.2, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', color: 0xf8fafc, x: 3472, z: -2524.2, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'bike', variant: 'splendor', name: 'HERO SPLENDOR PLUS', color: 0x1e3a8a, x: 3505, z: -2515.8, rotY: -Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'mahindra_suv', name: 'MAHINDRA SCORPIO', color: 0x0f172a, x: 3560, z: -2524.2, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'auto', variant: 'bajaj', name: 'BAJAJ RE AUTO-RICKSHAW', color: 0x15803d, x: 3618, z: -2515.8, rotY: -Math.PI / 2, isTraffic: false },
+    { category: 'bike', variant: 'shine', name: 'HONDA CB SHINE 125', color: 0x334155, x: 3352, z: -2524.2, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', color: 0x2563eb, x: 3358, z: -2515.8, rotY: -Math.PI / 2, isTraffic: false },
+    // Corporate Zone Avenue curbside parking
+    { category: 'car', variant: 'mahindra_suv', name: 'MAHINDRA XUV / SCORPIO', color: 0x1e293b, x: 245, z: -1158, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'ambassador_taxi', name: 'KAALI-PEELI AMBASSADOR TAXI', color: 0x111827, x: 310, z: -1142, rotY: -Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', color: 0x94a3b8, x: -260, z: -1088, rotY: Math.PI / 2, isTraffic: false },
+    // Retail Shops High Street curbside parking
+    { category: 'auto', variant: 'bajaj', name: 'BAJAJ RE AUTO-RICKSHAW', color: 0x15803d, x: 1260, z: 1347, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'bike', variant: 'pulsar', name: 'BAJAJ PULSAR 220F', color: 0xb91c1c, x: 1310, z: 1332, rotY: -Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', color: 0xdc2626, x: 1765, z: 1247, rotY: Math.PI / 2, isTraffic: false },
+    // Sabzi Mandi loading trucks & market bikes
+    { category: 'truck', variant: 'tata', name: 'TATA 1613 MANDI GOODS CARRIER', color: 0xea580c, x: -2420, z: 187, rotY: Math.PI / 2, isTraffic: false },
     { category: 'bike', variant: 'enfield', name: 'ROYAL ENFIELD CLASSIC 350', color: 0x7f1d1d, x: -2140, z: 232, rotY: 0, isTraffic: false },
-    { category: 'car', variant: 'mahindra_suv', name: 'MAHINDRA THAR BEACH 4x4', color: 0x0f766e, x: 4490, z: 1340, rotY: -0.4, isTraffic: false }
+    { category: 'auto', variant: 'bajaj', name: 'BAJAJ RE AUTO-RICKSHAW', color: 0x15803d, x: -2460, z: 172, rotY: -Math.PI / 2, isTraffic: false },
+    // Port Area cargo trucks & Airport terminal taxis + Beach 4x4 & Hills cruiser!
+    { category: 'truck', variant: 'ashok', name: 'ASHOK LEYLAND CARGO TRUCK', color: 0x1d4ed8, x: -3120, z: -2690, rotY: 1.5, isTraffic: false },
+    { category: 'truck', variant: 'tata', name: 'TATA 1613 PORT LOGISTICS', color: 0x15803d, x: -3220, z: -2838, rotY: 1.57, isTraffic: false },
+    { category: 'car', variant: 'ambassador_taxi', name: 'AIRPORT PREPAID TAXI', color: 0x111827, x: -1630, z: 2128, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'swift', name: 'AIRPORT CAB SWIFT', color: 0xf8fafc, x: -1595, z: 2128, rotY: Math.PI / 2, isTraffic: false },
+    { category: 'car', variant: 'mahindra_suv', name: 'MAHINDRA THAR BEACH 4x4', color: 0x0f766e, x: 4490, z: 1340, rotY: -0.4, isTraffic: false },
+    { category: 'bike', variant: 'enfield', name: 'ROYAL ENFIELD HIMALAYAN', color: 0x111827, x: 115, z: -4732, rotY: Math.PI / 2, isTraffic: false }
   ];
 
   showcaseSpecs.forEach((sp) => {
@@ -1844,32 +2151,50 @@ export function spawnAllVehicles(scene, trafficRoutes = [], safehouse = null) {
     vehicles.push(v);
   });
 
-  // 2. 46 Roaming NPC-Driven Indian Vehicles smoothly cruising the curved 3D island highways & bridges!
+  // 2. 116 Roaming NPC-Driven Indian Vehicles across EVERY highway, district avenue & colony street!
   const trafficTemplates = [
-    { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', colors: [0xdc2626, 0xf8fafc, 0x2563eb, 0x94a3b8] },
+    { category: 'car', variant: 'swift', name: 'MARUTI SUZUKI SWIFT', colors: [0xdc2626, 0xf8fafc, 0x2563eb, 0x94a3b8, 0xf59e0b] },
     { category: 'car', variant: 'ambassador_taxi', name: 'KAALI-PEELI AMBASSADOR TAXI', colors: [0x111827] },
     { category: 'car', variant: 'mahindra_suv', name: 'MAHINDRA SCORPIO / THAR', colors: [0x0f172a, 0xf8fafc, 0x991b1b, 0x166534] },
     { category: 'auto', variant: 'bajaj', name: 'BAJAJ AUTO-RICKSHAW', colors: [0x15803d] },
-    { category: 'bike', variant: 'enfield', name: 'ROYAL ENFIELD / HERO SPLENDOR', colors: [0x111827, 0xb91c1c, 0x1d4ed8, 0x0f766e] },
+    { category: 'bike', variant: 'splendor', name: 'HERO SPLENDOR PLUS', colors: [0x111827, 0x991b1b, 0x1e3a8a, 0x334155] },
+    { category: 'bike', variant: 'shine', name: 'HONDA CB SHINE 125', colors: [0x991b1b, 0x334155, 0x111827, 0x1e3a8a] },
+    { category: 'bike', variant: 'enfield', name: 'ROYAL ENFIELD CLASSIC 350', colors: [0x111827, 0x7f1d1d, 0x0f766e] },
+    { category: 'bike', variant: 'pulsar', name: 'BAJAJ PULSAR 220F', colors: [0x2563eb, 0xdc2626, 0x111827] },
+    { category: 'truck', variant: 'city_bus', name: 'BHAARAT CITY EXPRESS BUS', colors: [0xf4f7fb, 0xeef2f6, 0xfdf4e7] },
     { category: 'truck', variant: 'tata', name: 'TATA 1613 GOODS CARRIER', colors: [0xea580c, 0x1d4ed8, 0x15803d, 0xb91c1c] }
   ];
 
+  const getLaneOffset = (route) => Math.max(2.45, Math.min(3.95, (route.width || 16) * 0.24));
+
   if (trafficRoutes.length > 0) {
-    for (let i = 0; i < 46; i++) {
-      const tpl = trafficTemplates[i % trafficTemplates.length];
-      const color = tpl.colors[i % tpl.colors.length];
+    const TOTAL_TRAFFIC = 116;
+    for (let i = 0; i < TOTAL_TRAFFIC; i++) {
       const rIdx = i % trafficRoutes.length;
       const route = trafficRoutes[rIdx];
+      // Keep heavy cargo trucks off narrow 11m residential colony streets (cars, autos & bikes only!)
+      const isNarrow = (route.width || 16) <= 11.5;
+      let tpl = trafficTemplates[i % trafficTemplates.length];
+      if (isNarrow && tpl.category === 'truck') {
+        tpl = trafficTemplates[i % 5];
+      }
+      const color = tpl.colors[i % tpl.colors.length];
       const pts = route.points;
-      const wpIdx = Math.floor(((i * 19) % Math.max(2, pts.length - 1)));
+      const stride = Math.max(1, Math.floor(pts.length / Math.max(2, Math.ceil(TOTAL_TRAFFIC / trafficRoutes.length))));
+      const routeSlot = Math.floor(i / trafficRoutes.length);
+      const wpIdx = Math.min(pts.length - 1, (routeSlot * stride + (i % 3) * 3) % Math.max(2, pts.length - 1));
       const routeDir = i % 2 === 0 ? 1 : -1;
       const pt = pts[wpIdx];
-      const nxt = pts[(wpIdx + routeDir + pts.length) % pts.length];
+      const nIdx = route.closed
+        ? (wpIdx + routeDir + pts.length) % pts.length
+        : Math.max(0, Math.min(pts.length - 1, wpIdx + routeDir));
+      const nxt = pts[nIdx];
       const yaw = Math.atan2(nxt.x - pt.x, nxt.z - pt.z);
 
-      // Left-hand Indian lane offset
-      const leftX = Math.cos(yaw) * 3.8;
-      const leftZ = -Math.sin(yaw) * 3.8;
+      // Left-hand Indian lane offset scaled neatly to each road's width!
+      const laneOff = getLaneOffset(route);
+      const leftX = Math.cos(yaw) * laneOff;
+      const leftZ = -Math.sin(yaw) * laneOff;
 
       const vx = pt.x + leftX;
       const vz = pt.z + leftZ;
@@ -1897,13 +2222,13 @@ export function spawnAllVehicles(scene, trafficRoutes = [], safehouse = null) {
 
 /**
  * Curved-Spline NPC Traffic AI across the 12.4 km 3D Island!
- * Follows terrain slopes & bridges smoothly, streams distant traffic onto nearby island highways,
+ * Follows terrain slopes & bridges smoothly, streams distant traffic onto EVERY nearby road (highways + district streets),
  * activates left/right turn indicators on bends, brake lights when blocked, and hazard lights if stopped > 1.8s!
  */
 export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, trafficRoutes = [], timeIndex = 0) {
   if (!trafficRoutes || trafficRoutes.length === 0) return;
-  const LANE_OFFSET = 3.8;
-  const RECYCLE_DIST_SQ = 520 * 520;
+  const getLaneOffset = (route) => Math.max(2.45, Math.min(3.95, (route.width || 16) * 0.24));
+  const RECYCLE_DIST_SQ = 440 * 440;
   const isNight = timeIndex === 2;
   const isSunset = timeIndex === 1;
   const isLowLight = isNight || isSunset;
@@ -1913,34 +2238,47 @@ export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, tr
     const v = vehicles[i];
     if (!v.isTraffic || v.drivenByPlayer) continue;
 
-    // Recycle distant NPC vehicles onto curved road waypoints 150m-380m around the player!
+    // Recycle distant NPC vehicles onto ANY nearby road waypoint 80m-330m around the player!
     const distPlayerSq = (v.group.position.x - playerPos.x) ** 2 + (v.group.position.z - playerPos.z) ** 2;
     if (distPlayerSq > RECYCLE_DIST_SQ) {
       let placed = false;
-      for (let attempt = 0; attempt < 18 && !placed; attempt++) {
+      for (let attempt = 0; attempt < 26 && !placed; attempt++) {
         const rIdx = Math.floor(Math.random() * trafficRoutes.length);
         const route = trafficRoutes[rIdx];
+        if (v.category === 'truck' && (route.width || 16) <= 11.5) continue;
         const pts = route.points;
-        const step = Math.max(1, Math.floor(pts.length / 24));
+        const step = Math.max(1, Math.floor(pts.length / 28));
         const start = Math.floor(Math.random() * pts.length);
+        const laneOff = getLaneOffset(route);
         for (let k = 0; k < pts.length; k += step) {
           const idx = (start + k) % pts.length;
           const pt = pts[idx];
           const dSq = (pt.x - playerPos.x) ** 2 + (pt.z - playerPos.z) ** 2;
-          if (dSq > 150 * 150 && dSq < 380 * 380) {
+          if (dSq > 80 * 80 && dSq < 330 * 330) {
             const dir = Math.random() < 0.5 ? 1 : -1;
             const nIdx = route.closed
               ? (idx + dir + pts.length) % pts.length
               : Math.max(0, Math.min(pts.length - 1, idx + dir));
             const nxt = pts[nIdx];
             const yaw = Math.atan2(nxt.x - pt.x, nxt.z - pt.z);
+            const rx = pt.x + Math.cos(yaw) * laneOff;
+            const rz = pt.z - Math.sin(yaw) * laneOff;
+            // Ensure spawn point isn't overlapping another vehicle!
+            let crowded = false;
+            for (let j = 0; j < vehicles.length; j++) {
+              if (j === i) continue;
+              const o = vehicles[j];
+              if ((o.group.position.x - rx) ** 2 + (o.group.position.z - rz) ** 2 < 16 * 16) {
+                crowded = true;
+                break;
+              }
+            }
+            if (crowded) continue;
             v.routeIdx = rIdx;
             v.wpIdx = idx;
             v.routeDir = dir;
             v.blockedTimer = 0;
             v.setIndicatorMode('none');
-            const rx = pt.x + Math.cos(yaw) * LANE_OFFSET;
-            const rz = pt.z - Math.sin(yaw) * LANE_OFFSET;
             v.group.position.set(rx, Math.max(0.3, getGroundHeight(rx, rz)), rz);
             v.group.rotation.set(0, yaw, 0);
             placed = true;
@@ -1954,6 +2292,7 @@ export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, tr
     const route = trafficRoutes[v.routeIdx || 0];
     const pts = route.points;
     const len = pts.length;
+    const laneOff = getLaneOffset(route);
 
     // Target waypoint along curved spline
     let nextIdx = v.wpIdx + v.routeDir;
@@ -1968,9 +2307,9 @@ export function updateTrafficAI(vehicles, playerPos, dt, blinkPhaseOn = true, tr
     const nextPt = pts[nextIdx];
     const segYaw = Math.atan2(nextPt.x - currPt.x, nextPt.z - currPt.z);
 
-    // Indian left-hand lane target point!
-    const targetX = nextPt.x + Math.cos(segYaw) * LANE_OFFSET;
-    const targetZ = nextPt.z - Math.sin(segYaw) * LANE_OFFSET;
+    // Indian left-hand lane target point scaled to road width!
+    const targetX = nextPt.x + Math.cos(segYaw) * laneOff;
+    const targetZ = nextPt.z - Math.sin(segYaw) * laneOff;
     const toX = targetX - v.group.position.x;
     const toZ = targetZ - v.group.position.z;
     const distToWp = Math.hypot(toX, toZ);

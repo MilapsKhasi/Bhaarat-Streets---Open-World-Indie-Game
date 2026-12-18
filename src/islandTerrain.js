@@ -183,8 +183,9 @@ export const OFFSHORE_ISLETS = [
   { x: 5580, z: -2920, r: 125, h: 10 }  // NE rocky skerry
 ];
 
-// Registered 3D bridges & road/ramp surfaces (populated by roadNetwork.js for exact road-touch grounding!)
+// Registered 3D bridges, road/ramp surfaces & elevated footpaths (for exact surface-touch grounding!)
 const registeredBridges = [];
+const registeredFootpaths = [];
 const ROAD_HEIGHT_CELL = 44;
 const roadSurfaceGrid = new Map();
 const roadPadGrid = new Map();
@@ -209,6 +210,7 @@ function addToSpatialGrid(grid, minX, maxX, minZ, maxZ, item) {
 
 export function clearRegisteredBridges() {
   registeredBridges.length = 0;
+  registeredFootpaths.length = 0;
   roadSurfaceGrid.clear();
   roadPadGrid.clear();
 }
@@ -242,6 +244,73 @@ export function registerRoadPad(x, z, radius, rampWidth, topY) {
   const padItem = { x, z, radius, rampWidth, topY };
   const ext = radius + rampWidth + 2;
   addToSpatialGrid(roadPadGrid, x - ext, x + ext, z - ext, z + ext, padItem);
+}
+
+/**
+ * Registers a terrain-hugging raised Footpath strip (with curb bevel + outer grass slider +
+ * smooth end-cap grass sliders) so vehicles, player, and NPCs ride/walk cleanly ON TOP of the
+ * footpath and glide smoothly down onto the natural ground with ZERO clipping or sharp drops!
+ */
+export function registerFootpathStrip(strip) {
+  registeredFootpaths.push(strip);
+}
+
+/**
+ * Evaluates exact 1:1 height of a single registered Footpath strip + its natural grass sliders at (x, z).
+ * Used by BOTH physics (`getGroundHeight`) and the 3D footpath/grass-slider mesh builder so visuals
+ * and collision match millimeter-for-millimeter!
+ */
+export function evaluateFootpathStripHeight(fp, x, z, terrainY, roadY = -Infinity) {
+  const minX = fp.xStart - fp.endSliderLen;
+  const maxX = fp.xEnd + fp.endSliderLen;
+  if (x < minX || x > maxX) return -Infinity;
+
+  const dOut = (z - fp.zRoadEdge) * fp.side;
+  if (dOut < -fp.curbRampW || dOut > fp.pavedWidth + fp.outerSliderW) return -Infinity;
+
+  // Longitudinal smooth cubic blend (1 on main footpath, smooth S-curve grass slider at both ends!)
+  let uX = 1;
+  if (x < fp.xStart) {
+    const t = Math.max(0, Math.min(1, (x - minX) / fp.endSliderLen));
+    uX = t * t * (3 - 2 * t);
+  } else if (x > fp.xEnd) {
+    const t = Math.max(0, Math.min(1, (maxX - x) / fp.endSliderLen));
+    uX = t * t * (3 - 2 * t);
+  }
+
+  // Lateral smooth cubic blend (curb bevel on road side, flat deck on footpath, organic grass slider on yard side!)
+  let uZ = 1;
+  if (dOut < 0) {
+    const t = Math.max(0, Math.min(1, (dOut + fp.curbRampW) / fp.curbRampW));
+    uZ = t * t * (3 - 2 * t);
+  } else if (dOut > fp.pavedWidth) {
+    const t = Math.max(0, Math.min(1, 1 - (dOut - fp.pavedWidth) / fp.outerSliderW));
+    uZ = t * t * (3 - 2 * t);
+  }
+
+  const w = uX * uZ;
+  if (w <= 0.0001) return -Infinity;
+
+  // Sample precomputed road-hugging footpath deck height along X
+  const samples = fp.deckSamples;
+  const normX = Math.max(0, Math.min(1, (x - minX) / (maxX - minX)));
+  const fIdx = normX * (samples.length - 1);
+  const i0 = Math.floor(fIdx);
+  const i1 = Math.min(samples.length - 1, i0 + 1);
+  const deckY = samples[i0] + (samples[i1] - samples[i0]) * (fIdx - i0);
+
+  const baseY = dOut < 0 && roadY > terrainY ? roadY : terrainY;
+  const topTarget = deckY > baseY ? deckY : baseY;
+  return baseY + (topTarget - baseY) * w;
+}
+
+export function getFootpathSurfaceHeight(x, z, terrainY, roadY = -Infinity) {
+  let bestY = -Infinity;
+  for (let i = 0; i < registeredFootpaths.length; i++) {
+    const y = evaluateFootpathStripHeight(registeredFootpaths[i], x, z, terrainY, roadY);
+    if (y > bestY) bestY = y;
+  }
+  return bestY;
 }
 
 /**
@@ -578,7 +647,11 @@ export function getTerrainSlope(x, z, step = 18) {
 export function getGroundHeight(x, z) {
   const terrainY = getTerrainHeight(x, z);
   const roadY = getRoadSurfaceHeight(x, z, terrainY);
-  return roadY > terrainY ? roadY : terrainY;
+  const fpY = getFootpathSurfaceHeight(x, z, terrainY, roadY);
+  let y = terrainY;
+  if (roadY > y) y = roadY;
+  if (fpY > y) y = fpY;
+  return y;
 }
 
 export function isWaterAt(x, z) {

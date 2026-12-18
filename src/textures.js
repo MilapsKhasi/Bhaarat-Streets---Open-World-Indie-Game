@@ -21,53 +21,53 @@ function finalizeTexture(canvas, { repeatX = 1, repeatY = 1, srgb = true, anisot
   return tex;
 }
 
-// 1. Ultra-Detailed Indian Road Asphalt (multi-scale aggregate, worn dual tire tracks, tar cracks, roadside dust & thermoplastic markings!)
+// 1. Ultra-Detailed Sunlit Indian Arterial Asphalt (realistic weathered charcoal-grey tarmac, dual tire tracks, white dashed lane lines & roadside grit!)
 export function getRoadTexture() {
   if (textureCache.has('road')) return textureCache.get('road');
   const { canvas, ctx } = makeCanvas(1024, 1024);
 
-  // Base dark weathered bitumen
-  ctx.fillStyle = '#292d34';
+  // Authentic sunlit Indian highway charcoal-grey bitumen (matches real daylight Indian tarmac!)
+  ctx.fillStyle = '#4e535b';
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // Subtle macro tonal variation (repaired asphalt patches & heat weathering)
-  for (let i = 0; i < 45; i++) {
+  // Subtle macro tonal variation (sun bleaching, resurfacing patches & bitumen weathering)
+  for (let i = 0; i < 55; i++) {
     const px = Math.random() * 1024;
     const py = Math.random() * 1024;
-    const rw = 60 + Math.random() * 160;
-    const rh = 80 + Math.random() * 220;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 20, 24, 0.14)' : 'rgba(66, 70, 78, 0.12)';
+    const rw = 55 + Math.random() * 170;
+    const rh = 75 + Math.random() * 230;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(42, 46, 52, 0.16)' : 'rgba(116, 122, 132, 0.13)';
     ctx.fillRect(px, py, rw, rh);
   }
 
-  // Polished darker dual wheel-track lanes (where tires & engine oil darken the tarmac!)
-  [185, 340, 684, 839].forEach((tx) => {
-    const trk = ctx.createLinearGradient(tx - 54, 0, tx + 54, 0);
-    trk.addColorStop(0, 'rgba(12, 14, 18, 0)');
-    trk.addColorStop(0.5, 'rgba(12, 14, 18, 0.24)');
-    trk.addColorStop(1, 'rgba(12, 14, 18, 0)');
+  // Polished darker dual wheel-track lanes on BOTH carriageways
+  [180, 336, 688, 844].forEach((tx) => {
+    const trk = ctx.createLinearGradient(tx - 58, 0, tx + 58, 0);
+    trk.addColorStop(0, 'rgba(30, 34, 40, 0)');
+    trk.addColorStop(0.5, 'rgba(30, 34, 40, 0.28)');
+    trk.addColorStop(1, 'rgba(30, 34, 40, 0)');
     ctx.fillStyle = trk;
-    ctx.fillRect(tx - 54, 0, 108, 1024);
+    ctx.fillRect(tx - 58, 0, 116, 1024);
   });
 
-  // Fine multi-scale stone aggregate (crushed basalt + subtle light quartz grit)
-  for (let i = 0; i < 26000; i++) {
+  // Fine multi-scale crushed stone aggregate (realistic granular sunlit tarmac look!)
+  for (let i = 0; i < 28000; i++) {
     const x = Math.random() * 1024;
     const y = Math.random() * 1024;
     const r = Math.random();
-    if (r < 0.08) {
-      const v = 95 + Math.floor(Math.random() * 35);
+    if (r < 0.14) {
+      const v = 122 + Math.floor(Math.random() * 42);
       ctx.fillStyle = `rgba(${v},${v},${v - 2},0.55)`;
       ctx.fillRect(x, y, 2, 2);
     } else {
-      const v = 26 + Math.floor(Math.random() * 34);
-      ctx.fillStyle = `rgb(${v},${v + 1},${v + 3})`;
-      ctx.fillRect(x, y, r > 0.7 ? 3 : 2, 2);
+      const v = 54 + Math.floor(Math.random() * 44);
+      ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      ctx.fillRect(x, y, r > 0.72 ? 3 : 2, 2);
     }
   }
 
   // Subtle hairline tar-sealed cracks
-  ctx.strokeStyle = 'rgba(14, 15, 18, 0.65)';
+  ctx.strokeStyle = 'rgba(28, 30, 35, 0.55)';
   ctx.lineWidth = 2;
   for (let c = 0; c < 8; c++) {
     let cx = 80 + Math.random() * 860;
@@ -82,39 +82,72 @@ export function getRoadTexture() {
     ctx.stroke();
   }
 
-  // Realistic sandy Indian roadside dust & fine grit along both curbs
+  // Realistic sunlit warm sandy Indian roadside dust & gutter grit along both edges
   const leftDust = ctx.createLinearGradient(0, 0, 96, 0);
-  leftDust.addColorStop(0, 'rgba(166, 144, 110, 0.58)');
-  leftDust.addColorStop(0.45, 'rgba(155, 134, 102, 0.24)');
-  leftDust.addColorStop(1, 'rgba(155, 134, 102, 0)');
+  leftDust.addColorStop(0, 'rgba(182, 164, 134, 0.62)');
+  leftDust.addColorStop(0.45, 'rgba(168, 152, 124, 0.24)');
+  leftDust.addColorStop(1, 'rgba(168, 152, 124, 0)');
   ctx.fillStyle = leftDust;
   ctx.fillRect(0, 0, 96, 1024);
 
   const rightDust = ctx.createLinearGradient(1024, 0, 928, 0);
-  rightDust.addColorStop(0, 'rgba(166, 144, 110, 0.58)');
-  rightDust.addColorStop(0.45, 'rgba(155, 134, 102, 0.24)');
-  rightDust.addColorStop(1, 'rgba(155, 134, 102, 0)');
+  rightDust.addColorStop(0, 'rgba(182, 164, 134, 0.62)');
+  rightDust.addColorStop(0.45, 'rgba(168, 152, 124, 0.24)');
+  rightDust.addColorStop(1, 'rgba(168, 152, 124, 0)');
   ctx.fillStyle = rightDust;
   ctx.fillRect(928, 0, 96, 1024);
 
-  // Crisp weathered white edge lines
-  ctx.fillStyle = 'rgba(238, 238, 232, 0.88)';
-  ctx.fillRect(42, 0, 12, 1024);
-  ctx.fillRect(970, 0, 12, 1024);
+  // Crisp white solid outer edge lines (signature Indian NH/SH highway markings!)
+  ctx.fillStyle = 'rgba(246, 248, 250, 0.90)';
+  ctx.fillRect(46, 0, 14, 1024);
+  ctx.fillRect(964, 0, 14, 1024);
 
-  // Dashed yellow thermoplastic center divider lines (with micro aggregate scuffing)
-  ctx.fillStyle = '#facc15';
-  for (let y = 32; y < 1024; y += 192) {
-    ctx.fillRect(502, y, 20, 106);
+  // White dashed sub-lane dividers on BOTH left & right carriageways (just like Indian 4-lane roads!)
+  ctx.fillStyle = 'rgba(242, 245, 248, 0.72)';
+  for (let y = 24; y < 1024; y += 170) {
+    ctx.fillRect(262, y, 10, 82);
+    ctx.fillRect(752, y, 10, 82);
   }
-  // Light asphalt speckles over paint lines so paint looks genuinely bonded to tarmac!
+
+  // Center yellow/white divider line (covered by planted B&W median on divided arteries, visible on 2-lane streets!)
+  ctx.fillStyle = '#f8d047';
+  for (let y = 32; y < 1024; y += 192) {
+    ctx.fillRect(503, y, 18, 104);
+  }
   for (let i = 0; i < 600; i++) {
-    ctx.fillStyle = 'rgba(38, 42, 48, 0.45)';
+    ctx.fillStyle = 'rgba(72, 76, 84, 0.42)';
     ctx.fillRect(500 + Math.random() * 24, Math.random() * 1024, 2, 2);
   }
 
   const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 16 });
   textureCache.set('road', tex);
+  return tex;
+}
+
+// 1a2. Crisp Black-and-White Painted Indian Highway Curb & Median Kerb Texture!
+export function getBWCurbTexture() {
+  if (textureCache.has('bw_curb')) return textureCache.get('bw_curb');
+  const { canvas, ctx } = makeCanvas(512, 128);
+  const segW = 64;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#edeff2' : '#262930';
+    ctx.fillRect(i * segW, 0, segW, 128);
+    // Subtle concrete mortar seam & lower dust weathering
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(i * segW, 0, 2, 128);
+  }
+  // Subtle dusty bottom edge where kerb meets tarmac
+  const dust = ctx.createLinearGradient(0, 90, 0, 128);
+  dust.addColorStop(0, 'rgba(140, 126, 104, 0)');
+  dust.addColorStop(1, 'rgba(130, 116, 94, 0.48)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, 90, 512, 38);
+  for (let i = 0; i < 1200; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 128, 2, 2);
+  }
+  const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 1, anisotropy: 8 });
+  textureCache.set('bw_curb', tex);
   return tex;
 }
 
@@ -1442,5 +1475,231 @@ export function getBrushedMetalBumpTexture() {
   }
   const tex = finalizeTexture(canvas, { repeatX: 2, repeatY: 2, srgb: false, anisotropy: 4 });
   textureCache.set('brushed_metal_bump', tex);
+  return tex;
+}
+
+// 27. Iconic Indian Commuter Bike Livery & Side Panel Decal Textures (Hero Splendor+ & Honda CB Shine 125!)
+export function getBikeDecalTexture(kind, baseHex = 0x111827, accentHex = 0xdc2626) {
+  const key = `bike_decal_${kind}_${baseHex.toString(16)}_${accentHex.toString(16)}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const { canvas, ctx } = makeCanvas(512, 256);
+
+  const baseCss = '#' + baseHex.toString(16).padStart(6, '0');
+  const accCss = '#' + accentHex.toString(16).padStart(6, '0');
+
+  // Glossy painted base with subtle curved metallic sheen
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, baseCss);
+  bg.addColorStop(0.35, baseCss);
+  bg.addColorStop(1, '#090b0f');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(0, 14, 512, 34);
+
+  if (kind === 'splendor_tank') {
+    // Classic Hero Splendor+ iconic dual parallel silver + crimson/gold speed stripes along tank flank!
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(28, 178);
+    ctx.lineTo(476, 84);
+    ctx.lineTo(486, 108);
+    ctx.lineTo(38, 198);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = accCss;
+    ctx.beginPath();
+    ctx.moveTo(42, 204);
+    ctx.lineTo(484, 118);
+    ctx.lineTo(490, 142);
+    ctx.lineTo(52, 224);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(64, 228);
+    ctx.lineTo(476, 152);
+    ctx.lineTo(478, 162);
+    ctx.lineTo(68, 236);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp red Hero H-emblem + white bold "Hero" wordmark
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(102, 54, 12, 42);
+    ctx.fillRect(128, 54, 12, 42);
+    ctx.fillRect(102, 70, 38, 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 42px Arial, sans-serif';
+    ctx.fillText('Hero', 152, 90);
+  } else if (kind === 'splendor_panel') {
+    // Iconic Splendor+ triangular side utility panel stripes + badge
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(24, 148);
+    ctx.lineTo(482, 58);
+    ctx.lineTo(488, 86);
+    ctx.lineTo(30, 174);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = accCss;
+    ctx.beginPath();
+    ctx.moveTo(34, 180);
+    ctx.lineTo(488, 96);
+    ctx.lineTo(492, 118);
+    ctx.lineTo(38, 200);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'italic bold 44px Arial, sans-serif';
+    ctx.fillText('Splendor+', 110, 118);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 20px Arial, sans-serif';
+    ctx.fillText('i3S  •  POWER START', 124, 212);
+  } else if (kind === 'shine_tank') {
+    // Honda CB Shine 125 aerodynamic sweeping metallic wing-chevron decal + bold HONDA chrome script!
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(24, 198);
+    ctx.quadraticCurveTo(220, 138, 492, 62);
+    ctx.lineTo(496, 98);
+    ctx.quadraticCurveTo(235, 166, 36, 222);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = accCss;
+    ctx.beginPath();
+    ctx.moveTo(46, 224);
+    ctx.quadraticCurveTo(245, 170, 494, 108);
+    ctx.lineTo(496, 136);
+    ctx.quadraticCurveTo(255, 194, 58, 240);
+    ctx.closePath();
+    ctx.fill();
+
+    // Classic Honda Wing emblem silhouette + clean metallic HONDA text
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(82, 92);
+    ctx.lineTo(138, 52);
+    ctx.lineTo(126, 74);
+    ctx.lineTo(150, 68);
+    ctx.lineTo(118, 96);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = 'bold 40px Arial, sans-serif';
+    ctx.fillText('HONDA', 164, 92);
+  } else if (kind === 'shine_panel') {
+    // Honda CB Shine 125 executive side panel with sculpted chrome-red stripe + "SHINE" emblem!
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(18, 174);
+    ctx.quadraticCurveTo(230, 124, 492, 62);
+    ctx.lineTo(494, 92);
+    ctx.quadraticCurveTo(235, 152, 24, 196);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = accCss;
+    ctx.beginPath();
+    ctx.moveTo(30, 200);
+    ctx.quadraticCurveTo(245, 156, 492, 102);
+    ctx.lineTo(494, 124);
+    ctx.quadraticCurveTo(250, 178, 38, 218);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'italic bold 52px Arial, sans-serif';
+    ctx.fillText('SHINE', 120, 114);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 26px Arial, sans-serif';
+    ctx.fillText('125  •  eSP', 298, 114);
+  }
+
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 8 });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 28. Realistic Twin-Pod Commuter Bike Meter Console Texture (Splendor+ & Honda Shine!)
+export function getBikeMeterTexture(variant = 'splendor') {
+  const key = `bike_meter_${variant}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const { canvas, ctx } = makeCanvas(256, 128);
+
+  ctx.fillStyle = '#111318';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Left Speedometer Dial + Right Fuel & Indicator Pod
+  const drawDial = (cx, cy, r, isSpeedo) => {
+    ctx.fillStyle = '#1e2430';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = variant === 'shine' ? '#cbd5e1' : '#64748b';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Tick marks
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * 0.78 + (i / 10) * Math.PI * 1.44;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12));
+      ctx.lineTo(cx + Math.cos(a) * (r - 4), cy + Math.sin(a) * (r - 4));
+      ctx.stroke();
+    }
+    // Economy green band (classic Hero Splendor / Honda Shine 40-60 km/h eco zone!)
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 9, Math.PI * 1.15, Math.PI * 1.55);
+    ctx.stroke();
+
+    // Needle
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx - r * 0.55, cy + r * 0.35);
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isSpeedo) {
+      ctx.fillStyle = '#090b0f';
+      ctx.fillRect(cx - 20, cy + 12, 40, 13);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 10px monospace';
+      ctx.fillText('04821', cx - 16, cy + 22);
+    }
+  };
+
+  drawDial(72, 66, 46, true);
+  drawDial(186, 66, 40, false);
+
+  // Neutral Green & High-Beam Blue telltale LEDs
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.arc(132, 32, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3b82f6';
+  ctx.beginPath();
+  ctx.arc(132, 52, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.arc(132, 72, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = finalizeTexture(canvas, { repeatX: 1, repeatY: 1, anisotropy: 4 });
+  textureCache.set(key, tex);
   return tex;
 }

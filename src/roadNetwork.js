@@ -8,7 +8,7 @@ import {
   registerRoadSurfaceSegment,
   registerRoadPad
 } from './islandTerrain.js';
-import { getRoadTexture, getCurbTexture, getAsphaltBumpTexture, getAsphaltRoughnessTexture, getPlasterBumpTexture } from './textures.js';
+import { getRoadTexture, getCurbTexture, getBWCurbTexture, getAsphaltBumpTexture, getAsphaltRoughnessTexture, getPlasterBumpTexture } from './textures.js';
 
 /**
  * BHAARAT STREETS — CURVED 3D ROAD NETWORK, ARCHITECTURAL BRIDGES,
@@ -190,12 +190,12 @@ export const ROAD_DEFINITIONS = [
       [-380, -3820]
     ]
   },
-  // 10. SECONDARY CURVED DISTRICT STREETS (Organic gentle bends, never sterile straight grids!)
+  // 10. SECONDARY CURVED DISTRICT STREETS (Live traffic & footpaths on EVERY district road!)
   {
     name: 'Corporate Inner Avenue',
     width: 13,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[-880, -1180], [-280, -1080], [280, -1150], [880, -1220], [1380, -1120]]
   },
@@ -203,7 +203,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Corporate North Boulevard',
     width: 12,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[-650, -2220], [180, -2380], [1080, -2250], [1780, -1980]]
   },
@@ -211,7 +211,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Residency Inner Crescent N',
     width: 13,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[2350, -3280], [2950, -3150], [3520, -3260], [4120, -3380], [4560, -3180]]
   },
@@ -219,7 +219,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Residency Spine Avenue',
     width: 13,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[3320, -4550], [3440, -3650], [3340, -2780], [3220, -1920], [3380, -1280]]
   },
@@ -227,7 +227,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Residency Colony Street',
     width: 11,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[3305, -2520], [3410, -2520], [3515, -2520], [3620, -2520], [3720, -2520]]
   },
@@ -235,7 +235,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Sabzi Mandi Inner Market Road',
     width: 13,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[-3550, 210], [-2980, 140], [-2450, 180], [-1820, 240], [-1240, 160]]
   },
@@ -243,7 +243,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Sabzi Mandi Cross Road',
     width: 13,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[-2480, -960], [-2390, -380], [-2450, 180], [-2520, 780], [-2420, 1380]]
   },
@@ -251,7 +251,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Retail Shops High Street',
     width: 13,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[720, 1240], [1280, 1340], [1780, 1240], [2280, 1320], [2720, 1180]]
   },
@@ -259,7 +259,7 @@ export const ROAD_DEFINITIONS = [
     name: 'Airport Terminal Approach',
     width: 14,
     closed: false,
-    traffic: false,
+    traffic: true,
     lamps: true,
     points: [[-2350, 1720], [-2120, 1980], [-1920, 2110], [-1620, 2120], [-1320, 1920], [-1150, 1450]]
   },
@@ -267,7 +267,8 @@ export const ROAD_DEFINITIONS = [
     name: 'SE Coastal Fort Spur',
     width: 11,
     closed: false,
-    traffic: false,
+    traffic: true,
+    lamps: true,
     points: [[4150, 3450], [4260, 3780], [4315, 4055]]
   }
 ];
@@ -328,6 +329,36 @@ export function buildCurvedRoadNetwork(scene) {
   const asphaltRoughTex = getAsphaltRoughnessTexture();
   const concreteBumpTex = getPlasterBumpTexture();
   const curbTex = getCurbTexture();
+  const bwCurbTex = getBWCurbTexture();
+  const bwCurbMat = new THREE.MeshStandardMaterial({
+    map: bwCurbTex,
+    bumpMap: concreteBumpTex,
+    bumpScale: 0.04,
+    roughness: 0.82
+  });
+  const medianHedgeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.90
+  });
+  const MEDIAN_HEDGE_COLORS = [0x2e662b, 0x3b7a33, 0x255824, 0x4b8036];
+  // Junction exclusion list so divided highway medians leave clean open crossings at intersections & roundabouts!
+  const junctionClearZones = [
+    { x: 620, z: 1050, r: 34 },
+    { x: 280, z: -720, r: 34 },
+    { x: -1150, z: 1450, r: 32 },
+    { x: -3250, z: -2850, r: 32 },
+    { x: 3650, z: 1050, r: 32 },
+    { x: 220, z: -1750, r: 44 },
+    { x: 1350, z: 760, r: 40 },
+    { x: -2450, z: 180, r: 40 }
+  ];
+  const isNearJunction = (px, pz) => {
+    for (let j = 0; j < junctionClearZones.length; j++) {
+      const jz = junctionClearZones[j];
+      if ((px - jz.x) ** 2 + (pz - jz.z) ** 2 < jz.r * jz.r) return true;
+    }
+    return false;
+  };
   const roadMat = new THREE.MeshStandardMaterial({
     map: baseRoadTex,
     bumpMap: asphaltBumpTex,
@@ -360,14 +391,19 @@ export function buildCurvedRoadNetwork(scene) {
   const saffronMat = new THREE.MeshStandardMaterial({ color: 0xff9933, roughness: 0.5 });
   const greenFlagMat = new THREE.MeshStandardMaterial({ color: 0x138808, roughness: 0.5 });
 
-  // Instanced Street Lamp collections (pooled across entire road network for ultra-low draw calls!)
+  // Instanced Street Lamp, Divided Center Median, Hedge, B&W Side Curbs & Overhead Power Line collections!
   const lampTransforms = [];
-  const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.7 });
+  const twinLampTransforms = []; // Iconic Indian Twin-Arm Y-Shaped Highway Median LED Lamps!
+  const medianCurbTransforms = [];
+  const medianHedgeTransforms = [];
+  const sideCurbTransforms = [];
+  const powerWirePositions = [];
+  const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.38, metalness: 0.72 });
   const lampHeadMat = new THREE.MeshStandardMaterial({
-    color: 0xfff7d6,
-    emissive: 0xffd166,
+    color: 0xfff8e4,
+    emissive: 0xffdf8e,
     emissiveIntensity: 0.25,
-    roughness: 0.3
+    roughness: 0.28
   });
 
   const pillarGeo = new THREE.CylinderGeometry(1.15, 1.45, 26, 8);
@@ -633,18 +669,84 @@ export function buildCurvedRoadNetwork(scene) {
             networkGroup.add(gRail);
           }
 
-          // Urban Highway Instanced Street Lamps (placed cleanly right outside the road-entry slider!)
-          if (def.lamps && i % 5 === 2 && curr.terrainY > 2.5) {
+          // Divided Indian Boulevard Center Median (B&W Striped Curb + Green Planted Hedges + Twin-Arm Y-Shaped LED Lamps!)
+          const isDividedBoulevard = def.width >= 15 && !def.mountain && curr.terrainY > 2.6;
+          const segLen = Math.hypot(nxt.x - curr.x, nxt.z - curr.z);
+          const midX = (curr.x + nxt.x) * 0.5;
+          const midZ = (curr.z + nxt.z) * 0.5;
+          const midY = (curr.y + nxt.y) * 0.5;
+          const segYaw = Math.atan2(nxt.x - curr.x, nxt.z - curr.z);
+          const segPitch = -Math.atan2(nxt.y - curr.y, segLen);
+
+          if (isDividedBoulevard && !isNearJunction(midX, midZ)) {
+            medianCurbTransforms.push({ x: midX, y: midY + 0.16, z: midZ, yaw: segYaw, pitch: segPitch, len: segLen + 0.45 });
+            // Lush trimmed green median hedge bushes lining the divider planter (just like Indian city highways!)
+            const hSteps = Math.max(2, Math.floor(segLen / 3.4));
+            for (let hs = 0; hs < hSteps; hs++) {
+              const ht = (hs + 0.5) / hSteps;
+              medianHedgeTransforms.push({
+                x: curr.x + (nxt.x - curr.x) * ht,
+                y: curr.y + (nxt.y - curr.y) * ht + 0.46,
+                z: curr.z + (nxt.z - curr.z) * ht,
+                yaw: segYaw + hs * 0.7,
+                sx: 0.52 + ((i + hs) % 3) * 0.08,
+                sy: 0.54 + ((i * 2 + hs) % 3) * 0.10,
+                sz: 1.35 + ((i + hs) % 2) * 0.25,
+                cIdx: (i + hs) % 4
+              });
+            }
+            // Iconic Indian Twin-Arm Y-Shaped LED Streetlights right down the center median!
+            if (def.lamps && i % 4 === 1) {
+              twinLampTransforms.push({ x: midX, y: midY + 0.24, z: midZ, rotY: segYaw });
+            }
+          } else if (def.lamps && i % 4 === 2 && curr.terrainY > 2.5) {
+            // Urban Roadside Street Lamps + Overhead Indian Power Lines along secondary district streets!
             const sideDist = halfW + rampW + 0.45;
-            const side = (i % 10 === 2) ? sideDist : -sideDist;
+            const side = (i % 8 === 2) ? sideDist : -sideDist;
             const lx = curr.x + rx * side;
             const lz = curr.z + rz * side;
+            const ly = getTerrainHeight(lx, lz) - 0.15;
             const yaw = Math.atan2(tx, tz);
-            lampTransforms.push({
-              x: lx,
-              y: getTerrainHeight(lx, lz) - 0.15,
-              z: lz,
-              rotY: yaw + (side > 0 ? Math.PI : 0)
+            lampTransforms.push({ x: lx, y: ly, z: lz, rotY: yaw + (side > 0 ? Math.PI : 0) });
+
+            // Connect overhead black power wires between consecutive poles on the same side!
+            if (i >= 8 && pts[i - 8]) {
+              const pPrev = pts[i - 8];
+              const dPrev = dirs[i - 8];
+              const prevDist = halfW + rampWidths[i - 8] + 0.45;
+              const px = pPrev.x + dPrev.rx * (side > 0 ? prevDist : -prevDist);
+              const pz = pPrev.z + dPrev.rz * (side > 0 ? prevDist : -prevDist);
+              if (Math.hypot(lx - px, lz - pz) < 130) {
+                const py = getTerrainHeight(px, pz) + 6.95;
+                const cy = ly + 7.10;
+                const mx = (px + lx) * 0.5;
+                const mz = (pz + lz) * 0.5;
+                const sagY = (py + cy) * 0.5 - 1.15; // Realistic catenary sag!
+                // Dual parallel overhead electric wires
+                [-0.38, 0.38].forEach((wOff) => {
+                  powerWirePositions.push(
+                    px + rx * wOff, py, pz + rz * wOff,
+                    mx + rx * wOff, sagY, mz + rz * wOff,
+                    mx + rx * wOff, sagY, mz + rz * wOff,
+                    lx + rx * wOff, cy, lz + rz * wOff
+                  );
+                });
+              }
+            }
+          }
+
+          // Alternating Black-and-White Striped Roadside Curbs along urban streets & highways!
+          if (!def.mountain && def.width >= 12 && curr.terrainY > 2.5 && !isNearJunction(midX, midZ)) {
+            const curbOff = halfW + 0.20;
+            [-curbOff, curbOff].forEach((cSide) => {
+              sideCurbTransforms.push({
+                x: midX + rx * cSide,
+                y: midY + 0.08,
+                z: midZ + rz * cSide,
+                yaw: segYaw,
+                pitch: segPitch,
+                len: segLen + 0.35
+              });
             });
           }
         }
@@ -950,6 +1052,117 @@ export function buildCurvedRoadNetwork(scene) {
     armInst.instanceMatrix.needsUpdate = true;
     bulbInst.instanceMatrix.needsUpdate = true;
     networkGroup.add(poleInst, armInst, bulbInst);
+  }
+
+  // --- INSTANCED TWIN-ARM Y-SHAPED INDIAN HIGHWAY MEDIAN LED STREETLIGHTS (3 GPU draw calls total!) ---
+  if (twinLampTransforms.length > 0) {
+    const tPoleGeo = new THREE.CylinderGeometry(0.11, 0.19, 9.2, 7);
+    tPoleGeo.translate(0, 4.6, 0);
+    // Twin angled Y-arms reaching cleanly over both left & right carriageways!
+    const armL = new THREE.BoxGeometry(2.35, 0.13, 0.13);
+    armL.rotateZ(0.24);
+    armL.translate(-1.12, 9.15, 0);
+    const armR = new THREE.BoxGeometry(2.35, 0.13, 0.13);
+    armR.rotateZ(-0.24);
+    armR.translate(1.12, 9.15, 0);
+    const bulbL = new THREE.BoxGeometry(0.95, 0.18, 0.42);
+    bulbL.translate(-2.05, 9.35, 0);
+    const bulbR = new THREE.BoxGeometry(0.95, 0.18, 0.42);
+    bulbR.translate(2.05, 9.35, 0);
+
+    const n = twinLampTransforms.length;
+    const tpInst = new THREE.InstancedMesh(tPoleGeo, lampPoleMat, n);
+    const alInst = new THREE.InstancedMesh(armL, lampPoleMat, n);
+    const arInst = new THREE.InstancedMesh(armR, lampPoleMat, n);
+    const blInst = new THREE.InstancedMesh(bulbL, lampHeadMat, n);
+    const brInst = new THREE.InstancedMesh(bulbR, lampHeadMat, n);
+    const dummy = new THREE.Object3D();
+
+    for (let i = 0; i < n; i++) {
+      const lt = twinLampTransforms[i];
+      dummy.position.set(lt.x, lt.y, lt.z);
+      dummy.rotation.set(0, lt.rotY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tpInst.setMatrixAt(i, dummy.matrix);
+      alInst.setMatrixAt(i, dummy.matrix);
+      arInst.setMatrixAt(i, dummy.matrix);
+      blInst.setMatrixAt(i, dummy.matrix);
+      brInst.setMatrixAt(i, dummy.matrix);
+    }
+    tpInst.instanceMatrix.needsUpdate = true;
+    alInst.instanceMatrix.needsUpdate = true;
+    arInst.instanceMatrix.needsUpdate = true;
+    blInst.instanceMatrix.needsUpdate = true;
+    brInst.instanceMatrix.needsUpdate = true;
+    networkGroup.add(tpInst, alInst, arInst, blInst, brInst);
+  }
+
+  // --- INSTANCED BLACK-AND-WHITE STRIPED CENTER MEDIANS, GREEN DIVIDERS & ROADSIDE CURBS ---
+  if (medianCurbTransforms.length > 0) {
+    const medGeo = new THREE.BoxGeometry(0.92, 0.36, 1.0);
+    const medInst = new THREE.InstancedMesh(medGeo, bwCurbMat, medianCurbTransforms.length);
+    medInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    dummy.rotation.order = 'YXZ';
+    for (let i = 0; i < medianCurbTransforms.length; i++) {
+      const m = medianCurbTransforms[i];
+      dummy.position.set(m.x, m.y, m.z);
+      dummy.rotation.set(m.pitch, m.yaw, 0);
+      dummy.scale.set(1, 1, m.len);
+      dummy.updateMatrix();
+      medInst.setMatrixAt(i, dummy.matrix);
+    }
+    medInst.instanceMatrix.needsUpdate = true;
+    networkGroup.add(medInst);
+  }
+
+  if (medianHedgeTransforms.length > 0) {
+    const hedgeGeo = new THREE.DodecahedronGeometry(0.85, 1);
+    const hedgeInst = new THREE.InstancedMesh(hedgeGeo, medianHedgeMat, medianHedgeTransforms.length);
+    hedgeInst.castShadow = true;
+    hedgeInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    for (let i = 0; i < medianHedgeTransforms.length; i++) {
+      const h = medianHedgeTransforms[i];
+      dummy.position.set(h.x, h.y, h.z);
+      dummy.rotation.set(0, h.yaw, 0);
+      dummy.scale.set(h.sx, h.sy, h.sz);
+      dummy.updateMatrix();
+      hedgeInst.setMatrixAt(i, dummy.matrix);
+      col.setHex(MEDIAN_HEDGE_COLORS[h.cIdx % MEDIAN_HEDGE_COLORS.length]);
+      hedgeInst.setColorAt(i, col);
+    }
+    hedgeInst.instanceMatrix.needsUpdate = true;
+    if (hedgeInst.instanceColor) hedgeInst.instanceColor.needsUpdate = true;
+    networkGroup.add(hedgeInst);
+  }
+
+  if (sideCurbTransforms.length > 0) {
+    const scGeo = new THREE.BoxGeometry(0.36, 0.24, 1.0);
+    const scInst = new THREE.InstancedMesh(scGeo, bwCurbMat, sideCurbTransforms.length);
+    scInst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    dummy.rotation.order = 'YXZ';
+    for (let i = 0; i < sideCurbTransforms.length; i++) {
+      const s = sideCurbTransforms[i];
+      dummy.position.set(s.x, s.y, s.z);
+      dummy.rotation.set(s.pitch, s.yaw, 0);
+      dummy.scale.set(1, 1, s.len);
+      dummy.updateMatrix();
+      scInst.setMatrixAt(i, dummy.matrix);
+    }
+    scInst.instanceMatrix.needsUpdate = true;
+    networkGroup.add(scInst);
+  }
+
+  // --- OVERHEAD INDIAN STREET POWER WIRES (1 single GPU draw call for the entire island!) ---
+  if (powerWirePositions.length > 0) {
+    const wireGeo = new THREE.BufferGeometry();
+    wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(powerWirePositions, 3));
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x1e242c, transparent: true, opacity: 0.72 });
+    networkGroup.add(new THREE.LineSegments(wireGeo, wireMat));
   }
 
   scene.add(networkGroup);

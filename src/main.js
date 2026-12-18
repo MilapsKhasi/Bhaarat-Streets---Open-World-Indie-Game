@@ -117,18 +117,19 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
 
-// Procedural Sky/Ground PMREM Environment Map (gives metallic chrome, mirrors & glossy bike/car paint true PBR reflections!)
+// Procedural Sky/Sun/Ground PMREM Environment Map (gives metallic chrome, glass facades & glossy bike/car paint true photorealistic PBR reflections!)
 (function buildProceduralEnvironment() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
   const envDome = new THREE.Mesh(
-    new THREE.SphereGeometry(50, 24, 16),
+    new THREE.SphereGeometry(50, 32, 20),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       uniforms: {
-        uTop: { value: new THREE.Color(0x3b82c4) },
-        uHoriz: { value: new THREE.Color(0xe6f2ff) },
-        uGround: { value: new THREE.Color(0x6d6354) }
+        uTop: { value: new THREE.Color(0x4a8fd6) },
+        uHoriz: { value: new THREE.Color(0xedf5fc) },
+        uGround: { value: new THREE.Color(0x5e5a53) },
+        uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() }
       },
       vertexShader: `
         varying vec3 vPos;
@@ -141,36 +142,46 @@ container.appendChild(renderer.domElement);
         uniform vec3 uTop;
         uniform vec3 uHoriz;
         uniform vec3 uGround;
+        uniform vec3 uSunDir;
         varying vec3 vPos;
         void main() {
-          float h = vPos.y;
+          vec3 d = normalize(vPos);
+          float h = d.y;
           vec3 col = h >= 0.0
-            ? mix(uHoriz, uTop, pow(clamp(h, 0.0, 1.0), 0.55))
-            : mix(uHoriz, uGround, pow(clamp(-h, 0.0, 1.0), 0.45));
+            ? mix(uHoriz, uTop, pow(clamp(h, 0.0, 1.0), 0.52))
+            : mix(uHoriz, uGround, pow(clamp(-h, 0.0, 1.0), 0.38));
+          // Soft studio-like solar specular highlight in IBL so chrome & clearcoat pop naturally!
+          float sun = max(dot(d, normalize(uSunDir)), 0.0);
+          col += vec3(1.0, 0.96, 0.86) * (pow(sun, 18.0) * 0.45 + pow(sun, 180.0) * 2.2);
           gl_FragColor = vec4(col, 1.0);
         }
       `
     })
   );
   envScene.add(envDome);
-  const envRT = pmrem.fromScene(envScene, 0.04);
+  const envRT = pmrem.fromScene(envScene, 0.035);
   scene.environment = envRT.texture;
   pmrem.dispose();
   envDome.geometry.dispose();
   envDome.material.dispose();
 })();
 
-// --- REALISTIC GRADIENT ATMOSPHERIC SKY DOME SHADER ---
+// --- PHOTOREALISTIC ATMOSPHERIC SKY DOME SHADER WITH DRIFTING CUMULUS CLOUDS & MIE HAZE ---
 const skyUniforms = {
-  uTopColor: { value: new THREE.Color(0x2d74c4) },
-  uHorizonColor: { value: new THREE.Color(0xcde6f9) },
-  uGroundColor: { value: new THREE.Color(0x9fb3c2) },
+  uTopColor: { value: new THREE.Color(0x4a8fd6) },
+  uHorizonColor: { value: new THREE.Color(0xdcebf8) },
+  uGroundColor: { value: new THREE.Color(0xa6b2bc) },
   uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
-  uSunColor: { value: new THREE.Color(0xfff4cf) },
-  uSunStrength: { value: 1.0 }
+  uSunColor: { value: new THREE.Color(0xfff6e0) },
+  uSunStrength: { value: 1.0 },
+  uCloudColor: { value: new THREE.Color(0xfcfdff) },
+  uCloudShadow: { value: new THREE.Color(0xb8c9dc) },
+  uCloudDensity: { value: 0.52 },
+  uNightAmount: { value: 0.0 },
+  uTime: { value: 0.0 }
 };
 const skyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(4200, 32, 20),
+  new THREE.SphereGeometry(4200, 36, 24),
   new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -190,16 +201,76 @@ const skyDome = new THREE.Mesh(
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform float uSunStrength;
+      uniform vec3 uCloudColor;
+      uniform vec3 uCloudShadow;
+      uniform float uCloudDensity;
+      uniform float uNightAmount;
+      uniform float uTime;
       varying vec3 vDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float fbmCloud(vec2 p) {
+        float v = 0.0;
+        float amp = 0.52;
+        for (int i = 0; i < 4; i++) {
+          v += amp * noise2(p);
+          p = p * 2.06 + vec2(11.3, 7.1);
+          amp *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
         vec3 sky = h >= 0.0
-          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.52))
+          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.54))
           : mix(uHorizonColor, uGroundColor, pow(clamp(-h, 0.0, 1.0), 0.42));
-        float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
-        // Soft atmospheric sun halo + crisp solar core
-        sky += uSunColor * (pow(sunAmt, 12.0) * 0.24 + pow(sunAmt, 220.0) * 1.15) * uSunStrength;
+
+        vec3 sunDirN = normalize(uSunDir);
+        float sunAmt = max(dot(d, sunDirN), 0.0);
+        // Realistic Mie forward-scattering warm glow + solar disc
+        sky += uSunColor * (pow(sunAmt, 8.0) * 0.16 + pow(sunAmt, 36.0) * 0.22 + pow(sunAmt, 280.0) * 1.25) * uSunStrength;
+
+        // Soft drifting multi-layer Indian cumulus clouds above horizon!
+        if (h > 0.02 && uCloudDensity > 0.01) {
+          vec2 uv = d.xz / (h + 0.22) * 1.35 + vec2(uTime * 0.0085, uTime * 0.0032);
+          float c1 = fbmCloud(uv);
+          float c2 = fbmCloud(uv * 1.85 - vec2(uTime * 0.004, 3.1));
+          float cloudMask = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.34);
+          // Fade clouds smoothly near the hazy horizon
+          float horizFade = smoothstep(0.02, 0.18, h);
+          float alpha = cloudMask * horizFade * uCloudDensity;
+          // Sunlit bright tops + softly shaded cloud bottoms
+          float shade = clamp(c2 * 0.65 + sunAmt * 0.45, 0.0, 1.0);
+          vec3 cCol = mix(uCloudShadow, uCloudColor, shade);
+          cCol += uSunColor * pow(sunAmt, 10.0) * 0.22 * uSunStrength;
+          sky = mix(sky, cCol, alpha);
+        }
+
+        // Crisp procedural night starfield when in Bazaar Night mode
+        if (uNightAmount > 0.1 && h > 0.08) {
+          vec2 stUv = floor(d.xz / (h + 0.15) * 180.0);
+          float st = hash21(stUv);
+          if (st > 0.9965) {
+            sky += vec3(0.85, 0.92, 1.0) * smoothstep(0.08, 0.35, h) * uNightAmount * 0.85;
+          }
+        }
+
         gl_FragColor = vec4(sky, 1.0);
       }
     `
@@ -207,6 +278,31 @@ const skyDome = new THREE.Mesh(
 );
 skyDome.frustumCulled = false;
 scene.add(skyDome);
+
+// Ambient Gliding Sky Birds circling above city rooftops for an alive open-world atmosphere!
+const birdFlockGroup = new THREE.Group();
+const birdMat = new THREE.MeshBasicMaterial({ color: 0x1e293b, side: THREE.DoubleSide });
+const birds = [];
+for (let b = 0; b < 14; b++) {
+  const bg = new THREE.Group();
+  const lw = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.18), birdMat);
+  lw.rotation.x = -Math.PI / 2;
+  lw.position.x = -0.32;
+  const rw = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.18), birdMat);
+  rw.rotation.x = -Math.PI / 2;
+  rw.position.x = 0.32;
+  bg.add(lw, rw);
+  birdFlockGroup.add(bg);
+  birds.push({
+    group: bg, lw, rw,
+    ang: (b / 14) * Math.PI * 2,
+    rad: 42 + (b % 5) * 18,
+    alt: 34 + (b % 4) * 9,
+    spd: 0.16 + (b % 3) * 0.045,
+    phase: b * 0.9
+  });
+}
+scene.add(birdFlockGroup);
 
 // --- LIGHTING & TIME-OF-DAY PRESETS ---
 const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0x8b7355, 0.92);
@@ -310,35 +406,39 @@ const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: tr
 const TIME_PRESETS = [
   {
     name: 'Afternoon', icon: '☀️',
-    sky: 0x7ec2f2, skyTop: 0x2a6fc2, skyHorizon: 0xd0e8fa, skyGround: 0xa2b3be,
-    fog: 0xc8e0f2, fogDensity: 0.0016,
-    sunColor: 0xfff4d9, sunInt: 2.05, sunStrength: 1.0,
-    hemiSky: 0xdff2ff, hemiGnd: 0x8c7758, hemiInt: 0.92,
-    sunDir: [80, 120, 60], lampGlow: 0.15, exposure: 1.08
+    sky: 0x8cc5f0, skyTop: 0x3b84cf, skyHorizon: 0xddecf8, skyGround: 0xa6b2bc,
+    cloudCol: 0xfdfeff, cloudShad: 0xb7c9dc, cloudDens: 0.62, nightAmt: 0.0,
+    fog: 0xd4e5f3, fogDensity: 0.00145,
+    sunColor: 0xfff6e5, sunInt: 2.25, sunStrength: 1.05,
+    hemiSky: 0xe6f3ff, hemiGnd: 0x8d7d66, hemiInt: 0.98,
+    sunDir: [85, 130, 62], lampGlow: 0.12, exposure: 1.10
   },
   {
     name: 'Indian Sunset', icon: '🌇',
     sky: 0xe8834a, skyTop: 0x3b4d82, skyHorizon: 0xf69a5c, skyGround: 0x6e4b3a,
-    fog: 0xe49664, fogDensity: 0.0021,
-    sunColor: 0xff934d, sunInt: 1.85, sunStrength: 1.25,
-    hemiSky: 0xffb380, hemiGnd: 0x5c3e30, hemiInt: 0.76,
-    sunDir: [-140, 38, -80], lampGlow: 1.6, exposure: 1.04
+    cloudCol: 0xffd0a0, cloudShad: 0x7a4e58, cloudDens: 0.68, nightAmt: 0.15,
+    fog: 0xe49664, fogDensity: 0.0020,
+    sunColor: 0xff934d, sunInt: 1.92, sunStrength: 1.25,
+    hemiSky: 0xffb380, hemiGnd: 0x5c3e30, hemiInt: 0.78,
+    sunDir: [-140, 38, -80], lampGlow: 1.65, exposure: 1.05
   },
   {
     name: 'Bazaar Night', icon: '🌙',
     sky: 0x091024, skyTop: 0x050914, skyHorizon: 0x15223e, skyGround: 0x0a101d,
-    fog: 0x0e1730, fogDensity: 0.0023,
-    sunColor: 0x8ea8d8, sunInt: 0.52, sunStrength: 0.35,
-    hemiSky: 0x354b7a, hemiGnd: 0x1c2436, hemiInt: 0.52,
-    sunDir: [-70, 105, -90], lampGlow: 2.25, exposure: 0.98
+    cloudCol: 0x26344f, cloudShad: 0x0e1526, cloudDens: 0.25, nightAmt: 1.0,
+    fog: 0x0e1730, fogDensity: 0.0022,
+    sunColor: 0x8ea8d8, sunInt: 0.54, sunStrength: 0.35,
+    hemiSky: 0x354b7a, hemiGnd: 0x1c2436, hemiInt: 0.54,
+    sunDir: [-70, 105, -90], lampGlow: 2.35, exposure: 0.98
   },
   {
     name: 'Fresh Morning', icon: '🌤️',
-    sky: 0x99d6ff, skyTop: 0x3e88d6, skyHorizon: 0xe4f2fc, skyGround: 0xb0b8b0,
-    fog: 0xdcedfa, fogDensity: 0.0018,
-    sunColor: 0xfff8e7, sunInt: 1.75, sunStrength: 0.95,
-    hemiSky: 0xe8f6ff, hemiGnd: 0x8a816b, hemiInt: 0.95,
-    sunDir: [130, 68, -45], lampGlow: 0.1, exposure: 1.08
+    sky: 0x9cd8ff, skyTop: 0x4692dc, skyHorizon: 0xe8f4fc, skyGround: 0xb4bcb2,
+    cloudCol: 0xffffff, cloudShad: 0xc2d5e6, cloudDens: 0.55, nightAmt: 0.0,
+    fog: 0xe0eff9, fogDensity: 0.00175,
+    sunColor: 0xfff8e7, sunInt: 1.88, sunStrength: 0.95,
+    hemiSky: 0xedf7ff, hemiGnd: 0x8e8670, hemiInt: 0.98,
+    sunDir: [130, 68, -45], lampGlow: 0.08, exposure: 1.09
   }
 ];
 let timeIndex = 0;
@@ -397,7 +497,7 @@ async function initGame() {
   vehicles = spawnAllVehicles(scene, world.trafficRoutes, world.safehouse);
 
   await glideProgressTo(88, 320, 'Loading... Populating Streets & Island Map...');
-  walkers = spawnPedestrians(scene);
+  walkers = spawnPedestrians(scene, world.trafficRoutes);
   mapRenderer = createMapRenderer({ mapRoadPolylines: world.mapRoadPolylines });
 
   applyTimePreset(0);
@@ -439,6 +539,11 @@ function applyTimePreset(idx) {
   skyUniforms.uSunColor.value.setHex(t.sunColor);
   skyUniforms.uSunDir.value.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]).normalize();
   skyUniforms.uSunStrength.value = t.sunStrength;
+  skyUniforms.uCloudColor.value.setHex(t.cloudCol);
+  skyUniforms.uCloudShadow.value.setHex(t.cloudShad);
+  skyUniforms.uCloudDensity.value = t.cloudDens;
+  skyUniforms.uNightAmount.value = t.nightAmt;
+  birdFlockGroup.visible = timeIndex !== 2;
   bloomPass.strength = timeIndex === 2 ? 0.34 : 0.18;
   sunDisc.material.color.setHex(timeIndex === 2 ? 0xdbeafe : 0xfff0b3);
   if (world) {
@@ -3950,7 +4055,7 @@ function gameLoop(now) {
       v.updateIndicators(blinkPhaseOn);
     }
   }
-  updatePedestrians(walkers, pPos, dt, scene);
+  updatePedestrians(walkers, pPos, dt, scene, world.trafficRoutes);
   world.animateVisibleVendors(pPos, dt);
   if (world.petrolStations) {
     for (let i = 0; i < world.petrolStations.length; i++) {
@@ -4135,6 +4240,21 @@ function gameLoop(now) {
   sunLight.target.position.set(snapX, pPos.y, snapZ);
   sunLight.target.updateMatrixWorld();
   skyDome.position.copy(camera.position);
+  skyUniforms.uTime.value += dt;
+  if (birdFlockGroup.visible) {
+    for (let b = 0; b < birds.length; b++) {
+      const bd = birds[b];
+      bd.ang += bd.spd * dt;
+      const bx = pPos.x + Math.cos(bd.ang) * bd.rad;
+      const bz = pPos.z + Math.sin(bd.ang) * bd.rad;
+      const by = pPos.y + bd.alt + Math.sin(skyUniforms.uTime.value * 0.8 + bd.phase) * 2.2;
+      bd.group.position.set(bx, by, bz);
+      bd.group.rotation.y = -bd.ang;
+      const flap = Math.sin(skyUniforms.uTime.value * 5.2 + bd.phase) * 0.34;
+      bd.lw.rotation.z = flap;
+      bd.rw.rotation.z = -flap;
+    }
+  }
 
   // 5. UPDATE SMOOTH CAMERA (Cinematic Cutscene Camera during Petrol Refueling!)
   if (petrolCutscene.active) {

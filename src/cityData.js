@@ -215,6 +215,78 @@ export const INDIAN_SHOPS = [
       '"Pakka bill aur wholesale rate milega."',
       '"Ghar ki marammat ka saara saman hai yahan!"'
     ]
+  },
+  {
+    title: 'AMAN ELECTRICALS',
+    hindi: 'अमन इलेक्ट्रिकल्स एवं वायरिंग हाउस',
+    subtitle: 'Havells • Crompton Fans • LED Lights • Inverters',
+    bg: '#dc2626', accent: '#991b1b', theme: 'kirana',
+    vendorName: 'Aman Electricals',
+    quotes: [
+      '"Inverter, stabilizer ya LED bulb sab original warranty ke saath!"',
+      '"Havells aur Polycab wire wholesale rate pe milega!"',
+      '"Ghar ki poori fitting ka saman hai yahan!"'
+    ]
+  },
+  {
+    title: 'STYLE BAZAR',
+    hindi: 'स्टाइल बाजार — फैमिली फैशन मॉल',
+    subtitle: 'Menswear • Sarees • Kids Wear • Footwear',
+    bg: '#b91c1c', accent: '#7f1d1d', theme: 'fashion',
+    vendorName: 'Rohan (Style Bazar)',
+    quotes: [
+      '"Naya festive collection aa gaya hai, andar dekhiye!"',
+      '"Flat 30% discount chal raha hai jeans aur hoodies pe!"',
+      '"Welcome to Style Bazar! Trial room upar hai."'
+    ]
+  },
+  {
+    title: 'SHARDA MEDICALS',
+    hindi: 'शारदा मेडिकल्स (24×7 केमिस्ट)',
+    subtitle: 'Allopathic • Ayurvedic • First Aid • BP Check',
+    bg: '#1d4ed8', accent: '#1e3a8a', theme: 'medical',
+    vendorName: 'Dr. Sharda Chemist',
+    quotes: [
+      '"Prescription dikhaiye bhaiya, saari dawai available hai."',
+      '"First-aid kit aur ORS packet rakhiye garmi mein!"',
+      '"24 ghante khula rehta hai apna medical store."'
+    ]
+  },
+  {
+    title: 'MAA TARA GENERAL STORE',
+    hindi: 'माँ तारा जनरल एवं प्रोविजन स्टोर',
+    subtitle: 'Groceries • Cold Drinks • Cosmetics • Stationery',
+    bg: '#d97706', accent: '#92400e', theme: 'kirana',
+    vendorName: 'Mishra Ji',
+    quotes: [
+      '"Aao bhaiya! Rozmarra ka saara saman mil jayega."',
+      '"Thandi lassi, biscuit, sab taaza stock aaya hai!"',
+      '"Cash ya UPI dono chalega!"'
+    ]
+  },
+  {
+    title: 'KRISHNA MOBILES',
+    hindi: 'कृष्णा मोबाइल्स एवं रिपेयरिंग सेंटर',
+    subtitle: '5G Smartphones • Tempered Glass • Covers • Recharge',
+    bg: '#0369a1', accent: '#0c4a6e', theme: 'medical',
+    vendorName: 'Krishna Mobile Wala',
+    quotes: [
+      '"Naya 5G phone dekhna hai ya screen guard lagwana hai?"',
+      '"10 minute mein tempered glass aur back cover set kar dunga!"',
+      '"Fast charger, earbuds — sab best price pe!"'
+    ]
+  },
+  {
+    title: 'BHAARAT BANK & ATM',
+    hindi: 'भारत कमर्शियल बैंक एवं 24×7 एटीएम',
+    subtitle: 'Savings • Personal Loan • UPI • 24 Hr Cash ATM',
+    bg: '#1e40af', accent: '#172554', theme: 'medical',
+    vendorName: 'Bank Guard Tiwari',
+    quotes: [
+      '"ATM mein cash full hai sir, line mein aaiye."',
+      '"Lunch break ke baad counter khul jayega bhaiya!"',
+      '"Bike side mein park kijiye, gate ke saamne mat lagaiye."'
+    ]
   }
 ];
 
