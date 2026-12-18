@@ -247,9 +247,17 @@
     <div class="fullmap-card">
       <div class="fullmap-header">
         <h2>BHAARAT STREETS — 12.4 KM ISLAND</h2>
-        <button id="close-map-btn">✕</button>
+        <div class="fullmap-tools">
+          <button class="map-tool-btn" id="map-zoom-out" title="Zoom Out">−</button>
+          <button class="map-tool-btn map-zoom-pct" id="map-zoom-reset" title="Reset Zoom (100%)">100%</button>
+          <button class="map-tool-btn" id="map-zoom-in" title="Zoom In (up to 500%)">+</button>
+          <button class="map-tool-btn" id="map-center-player" title="Center on Player">🎯</button>
+          <button id="close-map-btn">✕</button>
+        </div>
       </div>
-      <canvas id="fullmap-canvas" width="680" height="680"></canvas>
+      <div class="fullmap-stage">
+        <canvas id="fullmap-canvas" width="680" height="680"></canvas>
+      </div>
     </div>
   </div>
 

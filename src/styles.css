@@ -1338,12 +1338,47 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 
 .fullmap-header h2 {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   color: #ff9933;
   letter-spacing: 1px;
+}
+
+.fullmap-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-tool-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 1rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+.map-tool-btn:active {
+  transform: scale(0.94);
+  background: rgba(51, 65, 85, 0.95);
+}
+.map-zoom-pct {
+  min-width: 54px;
+  font-size: 0.78rem;
+  font-family: monospace;
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.45);
 }
 
 #close-map-btn {
@@ -1357,14 +1392,28 @@ html, body {
   cursor: pointer;
 }
 
+.fullmap-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
 #fullmap-canvas {
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  cursor: crosshair;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   max-width: 82vmin;
   max-height: 76vmin;
   width: auto;
   height: auto;
+}
+#fullmap-canvas.dragging {
+  cursor: grabbing;
 }
 
 /* ==================== 60-70% TRANSPARENT CONTROLS & COMPACT MOBILE LAYOUT (20-30% SCREEN FOOTPRINT) ==================== */

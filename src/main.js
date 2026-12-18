@@ -1288,9 +1288,10 @@ function toggleFullMap(force = null) {
   fullmapModal.classList.toggle('hidden', !mapOpen);
   if (mapOpen) {
     toggleMenu(false);
-    if (mapRenderer) {
-      mapRenderer.drawFullMap(getPlayerWorldPos(), vehicles, world ? world.renderMasterState.viewRange : 420);
-    }
+    refreshFullMapNow();
+  } else {
+    mapPointers.clear();
+    fullmapCanvas.classList.remove('dragging');
   }
 }
 
@@ -1507,11 +1508,131 @@ document.getElementById('m-tp-air').addEventListener('click', () => teleportTo(-
 document.getElementById('m-tp-beach').addEventListener('click', () => teleportTo(4520, 1350));
 document.getElementById('m-tp-pump').addEventListener('click', () => teleportTo(552, 725));
 document.getElementById('close-map-btn').addEventListener('click', () => toggleFullMap(false));
-document.getElementById('fullmap-canvas').addEventListener('click', (e) => {
+
+// --- INTERACTIVE FULL MAP: DRAG PAN, MOUSE WHEEL ZOOM, 2-FINGER PINCH ZOOM (100%..500%) & TAP-TO-TELEPORT ---
+const fullmapCanvas = document.getElementById('fullmap-canvas');
+const mapZoomPctBtn = document.getElementById('map-zoom-reset');
+const mapZoomInBtn = document.getElementById('map-zoom-in');
+const mapZoomOutBtn = document.getElementById('map-zoom-out');
+const mapCenterBtn = document.getElementById('map-center-player');
+
+function refreshFullMapNow() {
   if (!mapRenderer) return;
-  const pt = mapRenderer.mapClickToWorld(e.clientX, e.clientY);
-  teleportTo(pt.x, pt.z);
+  if (mapZoomPctBtn) mapZoomPctBtn.textContent = `${mapRenderer.getZoomPercent()}%`;
+  if (mapOpen) {
+    mapRenderer.drawFullMap(getPlayerWorldPos(), vehicles, world ? world.renderMasterState.viewRange : 420);
+  }
+}
+
+if (mapZoomInBtn) {
+  mapZoomInBtn.addEventListener('click', () => {
+    if (!mapRenderer) return;
+    mapRenderer.setZoom(mapRenderer.getZoomPercent() / 100 + 0.5);
+    refreshFullMapNow();
+  });
+}
+if (mapZoomOutBtn) {
+  mapZoomOutBtn.addEventListener('click', () => {
+    if (!mapRenderer) return;
+    mapRenderer.setZoom(mapRenderer.getZoomPercent() / 100 - 0.5);
+    refreshFullMapNow();
+  });
+}
+if (mapZoomPctBtn) {
+  mapZoomPctBtn.addEventListener('click', () => {
+    if (!mapRenderer) return;
+    mapRenderer.resetView();
+    refreshFullMapNow();
+  });
+}
+if (mapCenterBtn) {
+  mapCenterBtn.addEventListener('click', () => {
+    if (!mapRenderer) return;
+    const p = getPlayerWorldPos();
+    const curZ = mapRenderer.getZoomPercent() / 100;
+    mapRenderer.centerOnWorld(p.x, p.z, curZ < 2.0 ? 2.5 : curZ);
+    refreshFullMapNow();
+  });
+}
+
+// Mouse wheel zoom centered cleanly around cursor (100% -> 500%)
+fullmapCanvas.addEventListener('wheel', (e) => {
+  if (!mapRenderer || !mapOpen) return;
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+  mapRenderer.zoomBy(factor, e.clientX, e.clientY);
+  refreshFullMapNow();
+}, { passive: false });
+
+// Unified Pointer Events for 1-finger/mouse drag pan, 2-finger mobile pinch-to-zoom (up to 500%), and crisp tap-to-teleport!
+const mapPointers = new Map();
+let mapDragMoved = 0;
+let mapWasPinching = false;
+let mapLastPinchDist = 0;
+let mapLastPinchMidX = 0;
+let mapLastPinchMidY = 0;
+
+fullmapCanvas.addEventListener('pointerdown', (e) => {
+  if (!mapRenderer || !mapOpen) return;
+  fullmapCanvas.setPointerCapture(e.pointerId);
+  mapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (mapPointers.size === 1) {
+    mapDragMoved = 0;
+    mapWasPinching = false;
+    fullmapCanvas.classList.add('dragging');
+  } else if (mapPointers.size === 2) {
+    mapWasPinching = true;
+    const [p1, p2] = Array.from(mapPointers.values());
+    mapLastPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    mapLastPinchMidX = (p1.x + p2.x) * 0.5;
+    mapLastPinchMidY = (p1.y + p2.y) * 0.5;
+  }
 });
+
+fullmapCanvas.addEventListener('pointermove', (e) => {
+  if (!mapRenderer || !mapOpen || !mapPointers.has(e.pointerId)) return;
+  const prev = mapPointers.get(e.pointerId);
+  const dx = e.clientX - prev.x;
+  const dy = e.clientY - prev.y;
+  mapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (mapPointers.size === 1 && !mapWasPinching) {
+    mapDragMoved += Math.hypot(dx, dy);
+    mapRenderer.panByScreenDelta(dx, dy);
+    refreshFullMapNow();
+  } else if (mapPointers.size >= 2) {
+    const [p1, p2] = Array.from(mapPointers.values());
+    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const midX = (p1.x + p2.x) * 0.5;
+    const midY = (p1.y + p2.y) * 0.5;
+    if (mapLastPinchDist > 8) {
+      mapRenderer.zoomBy(dist / mapLastPinchDist, midX, midY);
+    }
+    mapRenderer.panByScreenDelta(midX - mapLastPinchMidX, midY - mapLastPinchMidY);
+    mapLastPinchDist = dist;
+    mapLastPinchMidX = midX;
+    mapLastPinchMidY = midY;
+    refreshFullMapNow();
+  }
+});
+
+function handleMapPointerEnd(e, allowTap) {
+  if (!mapPointers.has(e.pointerId)) return;
+  const wasSingleTap = allowTap && mapPointers.size === 1 && !mapWasPinching && mapDragMoved < 8;
+  mapPointers.delete(e.pointerId);
+  if (mapPointers.size < 2) mapLastPinchDist = 0;
+  if (mapPointers.size === 0) {
+    fullmapCanvas.classList.remove('dragging');
+    if (wasSingleTap && mapRenderer && mapOpen) {
+      const pt = mapRenderer.mapClickToWorld(e.clientX, e.clientY);
+      teleportTo(pt.x, pt.z);
+    }
+    mapWasPinching = false;
+  }
+}
+
+fullmapCanvas.addEventListener('pointerup', (e) => handleMapPointerEnd(e, true));
+fullmapCanvas.addEventListener('pointercancel', (e) => handleMapPointerEnd(e, false));
 
 // --- MOBILE ROTATE-TO-FULLSCREEN & VIEWPORT RESIZE HANDLER ---
 let pendingLandscapeFullscreen = false;
