@@ -41,6 +41,11 @@ export function createSmartRender({
   let lastViewRange = -1;
   let lastAerialMode = false;
   let dirtyStatic = true;
+  let lastPlanPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+  let lastPlanTime = -10;
+  let adaptiveDetailRadius = 165;
+  let adaptiveShadowRadius = 84;
+  let adaptiveFarScale = 1.0;
 
   const cMinX = minChunkX !== undefined ? minChunkX : minChunkIdx;
   const cMaxX = maxChunkX !== undefined ? maxChunkX : maxChunkIdx;
@@ -214,10 +219,10 @@ export function createSmartRender({
 
     missingContent.sort((a, b) => a.score - b.score);
 
-    // Synchronously build up to 2 urgent front-facing/immediate chunks within a tight frame budget
+    // Build at most 1 urgent immediate chunk synchronously within a tight 1.8ms budget to prevent frame hitches!
     let cBuilt = 0;
     const cStart = performance.now();
-    while (missingContent.length > 0 && cBuilt < 2 && (cBuilt === 0 || performance.now() - cStart < 2.6)) {
+    while (missingContent.length > 0 && cBuilt < 1 && (cBuilt === 0 || performance.now() - cStart < 1.8)) {
       const next = missingContent.shift();
       const ch = generateContentChunk(next.ix, next.iz);
       if (ch) ch.lastUsedTime = nowSec;
@@ -301,16 +306,20 @@ export function createSmartRender({
     projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreenMatrix);
 
-    // 1. Chunk Streaming & Hysteresis Unloading (pause fine street chunk building only in macro-only high-altitude World Atlas!)
-    if (!macroOnly) {
+    // 1. Throttled Chunk Streaming & Hysteresis Unloading (re-plan ONLY when focus moves >20m or every 0.28s!)
+    if (!macroOnly && (dirtyStatic || focusPos.distanceToSquared(lastPlanPos) > 400 || nowSec - lastPlanTime > 0.28)) {
+      lastPlanPos.copy(focusPos);
+      lastPlanTime = nowSec;
       planChunkStreaming(focusPos, nowSec);
     }
 
-    const viewRange = atlasStreamRadius || state.viewRange;
-    const terrainRangeSq = (isAerialMode ? Math.max(2600, viewRange + 950) : viewRange + 720) ** 2;
-    const roadRangeSq = (isAerialMode ? Math.max(2200, viewRange + 700) : viewRange + 540) ** 2;
-    const chunkRangeSq = (isAerialMode ? Math.max(1200, viewRange + 260) : viewRange + 220) ** 2;
-    const entityRangeSq = state.viewRange * state.viewRange;
+    const viewRange = (atlasStreamRadius || state.viewRange) * (atlasStreamRadius ? 1.0 : adaptiveFarScale);
+    const terrainRangeSq = (isAerialMode ? Math.max(2600, viewRange + 950) : viewRange + 540) ** 2;
+    const roadRangeSq = (isAerialMode ? Math.max(2200, viewRange + 700) : viewRange + 420) ** 2;
+    const chunkRangeSq = (isAerialMode ? Math.max(1200, viewRange + 260) : viewRange + 180) ** 2;
+    const entityRangeSq = Math.min(viewRange, 280) ** 2;
+    const detailDistSq = (adaptiveDetailRadius + 115) ** 2; // +115m accounts for chunk half-diagonal
+    const shadowDistSq = (adaptiveShadowRadius + 135) ** 2; // Strictly overlaps sunLight shadow camera frustum!
 
     // 2. STATIC WORLD FRUSTUM PASS (Terrain Tiles + Road Chunks + District Building Chunks + Landmarks)
     //    Recalculated immediately whenever camera moves/rotates or chunks change; skipped when completely still!
@@ -360,8 +369,11 @@ export function createSmartRender({
         if (vis) visRoads++;
       }
 
-      // 2C. District Content Chunks (240m × 240m — buildings, houses, shops, props, vegetation!)
+      // 2C. District Content Chunks — 3-TIER LOD (NEAR / MEDIUM / INVISIBLE) + SELECTIVE SHADOW CULLING!
       let visChunks = 0;
+      let nearChunks = 0;
+      let mediumChunks = 0;
+      let shadowChunks = 0;
       for (const chunk of contentChunks.values()) {
         if (macroOnly) {
           chunk.group.visible = false;
@@ -373,7 +385,30 @@ export function createSmartRender({
         const isImmediate = dSq < 155 * 155;
         const vis = isImmediate || (dSq <= chunkRangeSq && frustum.intersectsSphere(chunk.sphere));
         chunk.group.visible = vis;
-        if (vis) visChunks++;
+        if (!vis) {
+          chunk.lodTier = 'invisible';
+          continue;
+        }
+        visChunks++;
+
+        // Toggle NEAR fine streetscape detail vs MEDIUM core buildings cleanly!
+        const isNear = isImmediate || (!isAerialMode && dSq <= detailDistSq);
+        if (chunk.detailGroup) {
+          chunk.detailGroup.visible = isNear;
+        }
+        chunk.lodTier = isNear ? 'near' : 'medium';
+        if (isNear) nearChunks++;
+        else mediumChunks++;
+
+        // SELECTIVE SHADOW CASTING: ONLY enable shadows on chunks intersecting the player's shadow frustum!
+        const wantShadow = !isAerialMode && dSq <= shadowDistSq;
+        if (chunk.shadowMeshes && chunk.shadowsActive !== wantShadow) {
+          chunk.shadowsActive = wantShadow;
+          for (let s = 0; s < chunk.shadowMeshes.length; s++) {
+            chunk.shadowMeshes[s].castShadow = wantShadow;
+          }
+        }
+        if (wantShadow) shadowChunks++;
       }
 
       // 2D. Hero Landmarks (strict frustum + range visibility!)
@@ -428,6 +463,9 @@ export function createSmartRender({
       state.totalRoadChunks = roadSystem.roadChunks.size;
       state.visibleChunks = visChunks;
       state.loadedChunks = contentChunks.size;
+      state.nearChunks = nearChunks;
+      state.mediumChunks = mediumChunks;
+      state.shadowCastingChunks = shadowChunks;
     }
 
     // 3. DYNAMIC ENTITIES FRUSTUM PASS (Vehicles & NPCs — render visibility only; AI/physics keep simulating!)
@@ -479,6 +517,12 @@ export function createSmartRender({
   return {
     update,
     prewarmAt,
+    setAdaptiveParams({ detailRadius, shadowRadius, farRangeScale } = {}) {
+      if (detailRadius !== undefined) adaptiveDetailRadius = detailRadius;
+      if (shadowRadius !== undefined) adaptiveShadowRadius = shadowRadius;
+      if (farRangeScale !== undefined) adaptiveFarScale = farRangeScale;
+      dirtyStatic = true;
+    },
     markDirty() { dirtyStatic = true; }
   };
 }

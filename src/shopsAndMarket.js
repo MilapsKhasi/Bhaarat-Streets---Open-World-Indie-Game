@@ -24,6 +24,69 @@ const bulbGlowMat = new THREE.MeshStandardMaterial({
 });
 const floorTileMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.75 });
 const wallWarmMat = new THREE.MeshStandardMaterial({ color: 0xf5ecd7, roughness: 0.85 });
+const sharedTubeLightMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff,
+  emissive: 0xfff3c4,
+  emissiveIntensity: 1.8
+});
+const sharedShutterMat = new THREE.MeshStandardMaterial({
+  map: getShutterTexture(),
+  roughness: 0.55,
+  metalness: 0.5
+});
+const shopShelfMatCache = new Map();
+const shopPillarMatCache = new Map();
+const shopSignMatCache = new Map();
+const shopAwningMatCache = new Map();
+const sharedMarigoldMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.8 });
+const sharedLeafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
+const sharedCounterMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.75 });
+const sharedCounterTopMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4 });
+const sharedJarMats = [0xef4444, 0xfacc15, 0x22c55e, 0xf97316].map(
+  (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35 })
+);
+const sharedJarGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.26, 8);
+sharedJarGeo.userData.shared = true;
+
+function getCachedShopAwningMat(bg) {
+  let m = shopAwningMatCache.get(bg);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ map: getTarpaulinTexture(bg, '#f8fafc'), roughness: 0.7 });
+    shopAwningMatCache.set(bg, m);
+  }
+  return m;
+}
+
+function getCachedShopShelfMat(theme) {
+  let m = shopShelfMatCache.get(theme);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ map: getShopInteriorTexture(theme), roughness: 0.72 });
+    shopShelfMatCache.set(theme, m);
+  }
+  return m;
+}
+function getCachedShopPillarMat(bg) {
+  let m = shopPillarMatCache.get(bg);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color: bg, roughness: 0.8 });
+    shopPillarMatCache.set(bg, m);
+  }
+  return m;
+}
+function getCachedShopSignMat(cfg) {
+  const key = `${cfg.title}|${cfg.bg}`;
+  let m = shopSignMatCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      map: getShopSignTexture(cfg),
+      roughness: 0.42,
+      emissive: 0x221a0f,
+      emissiveIntensity: 0.25
+    });
+    shopSignMatCache.set(key, m);
+  }
+  return m;
+}
 
 const sharedGeo = {
   wheelRim: new THREE.TorusGeometry(0.32, 0.04, 8, 16),
@@ -232,6 +295,7 @@ export function createIndianThela({
     role: 'vendor'
   });
   vendor.group.position.set(0, 0, -1.05); // Right behind thela facing customers (+Z)
+  vendor.group.userData.isVendor = true;
   group.add(vendor.group);
 
   if (vendorsOut) {
@@ -287,21 +351,18 @@ export function createIndianShopUnit({
   floor.receiveShadow = true;
   group.add(floor);
 
-  // Back wall covered with colorful stocked retail shelves!
-  const shelfMat = new THREE.MeshStandardMaterial({
-    map: getShopInteriorTexture(cfg.theme),
-    roughness: 0.72
-  });
+  // Back wall covered with colorful stocked retail shelves (shared cached material!)
+  const shelfMat = getCachedShopShelfMat(cfg.theme);
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(width - 0.24, height - 0.3, 0.18), shelfMat);
   backWall.position.set(0, height * 0.5, -depth * 0.5 + 0.14);
   group.add(backWall);
 
-  // Left & Right interior walls + pillars
-  const pillarMat = new THREE.MeshStandardMaterial({ color: cfg.bg, roughness: 0.8 });
+  // Left & Right interior walls + pillars (shared cached material!)
+  const pillarMat = getCachedShopPillarMat(cfg.bg);
   [-width * 0.5 + 0.14, width * 0.5 - 0.14].forEach((sx) => {
     const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, height, depth), wallWarmMat);
     sideWall.position.set(sx, height * 0.5, 0);
-    sideWall.castShadow = true;
+    sideWall.castShadow = false;
     sideWall.receiveShadow = true;
     group.add(sideWall);
 
@@ -311,84 +372,59 @@ export function createIndianShopUnit({
     group.add(frontPillar);
   });
 
-  // Ceiling slab with warm glowing tube-light strip
+  // Ceiling slab with warm glowing tube-light strip (shared material!)
   const ceiling = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, depth), wallWarmMat);
   ceiling.position.set(0, height - 0.1, 0);
   group.add(ceiling);
 
-  const tubeLight = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 0.62, 0.08, 0.14),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xfff3c4,
-      emissiveIntensity: 1.8
-    })
-  );
+  const tubeLight = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, 0.08, 0.14), sharedTubeLightMat);
   tubeLight.position.set(0, height - 0.26, 0.35);
   group.add(tubeLight);
 
-  // Partially rolled-up Indian iron rolling shutter at top of entrance
-  const shutterMat = new THREE.MeshStandardMaterial({ map: getShutterTexture(), roughness: 0.55, metalness: 0.5 });
-  const shutter = new THREE.Mesh(new THREE.BoxGeometry(width - 0.5, 0.52, 0.12), shutterMat);
+  // Partially rolled-up Indian iron rolling shutter at top of entrance (shared material!)
+  const shutter = new THREE.Mesh(new THREE.BoxGeometry(width - 0.5, 0.52, 0.12), sharedShutterMat);
   shutter.position.set(0, height - 0.42, depth * 0.5 - 0.06);
   group.add(shutter);
 
-  // Vibrant Hindi + English Painted Signboard above the shop!
-  const signMat = new THREE.MeshStandardMaterial({
-    map: getShopSignTexture(cfg),
-    roughness: 0.42,
-    emissive: 0x221a0f,
-    emissiveIntensity: 0.28
-  });
+  // Vibrant Hindi + English Painted Signboard above the shop (shared cached material!)
+  const signMat = getCachedShopSignMat(cfg);
   const signBoard = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 1.05, 0.18), signMat);
   signBoard.position.set(0, height + 0.45, depth * 0.5 + 0.06);
-  signBoard.castShadow = true;
+  signBoard.castShadow = false;
   group.add(signBoard);
 
-  // Slanted corrugated sun-awning (chajja / tirpal) over storefront
-  const awningMat = new THREE.MeshStandardMaterial({
-    map: getTarpaulinTexture(cfg.bg, '#f8fafc'),
-    roughness: 0.7
-  });
-  const awning = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 0.07, 1.15), awningMat);
+  // Slanted corrugated sun-awning (chajja / tirpal) over storefront (shared material!)
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 0.07, 1.15), getCachedShopAwningMat(cfg.bg));
   awning.position.set(0, height - 0.18, depth * 0.5 + 0.52);
   awning.rotation.x = 0.28;
-  awning.castShadow = true;
+  awning.castShadow = false;
   group.add(awning);
 
-  // Festive Marigold Garland (Toran) across shop front!
-  const marigoldMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.8 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 });
-  const steps = 10;
+  // Festive Marigold Garland (Toran) across shop front (shared materials & geometry!)
+  const steps = 6;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const gx = -width * 0.42 + t * width * 0.84;
     const droop = Math.sin(t * Math.PI) * 0.24;
-    const bead = new THREE.Mesh(sharedGeo.marigold, i % 2 === 0 ? marigoldMat : leafMat);
+    const bead = new THREE.Mesh(sharedGeo.marigold, i % 2 === 0 ? sharedMarigoldMat : sharedLeafMat);
     bead.position.set(gx, height - 0.7 - droop, depth * 0.5 + 0.05);
     group.add(bead);
   }
 
-  // Interior Front Retail Counter + Display Jars / Goods
-  const counterMat = new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.75 });
-  const counterTopMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4 });
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(width - 1.1, 0.96, 0.72), counterMat);
+  // Interior Front Retail Counter + Display Jars / Goods (shared materials!)
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(width - 1.1, 0.96, 0.72), sharedCounterMat);
   counter.position.set(0, 0.58, depth * 0.5 - 0.95);
-  counter.castShadow = true;
+  counter.castShadow = false;
   group.add(counter);
 
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(width - 1.04, 0.07, 0.8), counterTopMat);
+  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(width - 1.04, 0.07, 0.8), sharedCounterTopMat);
   counterTop.position.set(0, 1.08, depth * 0.5 - 0.95);
   group.add(counterTop);
 
-  // Colorful sweet trays / biscuit jars / chai kettle on counter
-  const jarColors = [0xef4444, 0xfacc15, 0x22c55e, 0xf97316];
+  // Colorful sweet trays / biscuit jars / chai kettle on counter (shared geo & mats!)
   for (let j = 0; j < 4; j++) {
     const jx = -1.2 + j * 0.8;
-    const jar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.11, 0.26, 8),
-      new THREE.MeshStandardMaterial({ color: jarColors[j], roughness: 0.35 })
-    );
+    const jar = new THREE.Mesh(sharedJarGeo, sharedJarMats[j]);
     jar.position.set(jx, 1.24, depth * 0.5 - 0.88);
     group.add(jar);
   }
@@ -400,6 +436,7 @@ export function createIndianShopUnit({
     gender: shopIndex === 3 ? 'female' : null // Meena Didi at Saree House!
   });
   shopkeeper.group.position.set(0, 0.16, depth * 0.5 - 1.65); // Clearly visible inside behind counter facing +Z
+  shopkeeper.group.userData.isVendor = true;
   group.add(shopkeeper.group);
 
   if (vendorsOut) {

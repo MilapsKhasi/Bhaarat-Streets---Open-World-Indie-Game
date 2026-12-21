@@ -33,6 +33,7 @@ import {
   SAFEHOUSE_POS
 } from './safehouse.js';
 import { createSmartRender } from './smartRender.js';
+import { batchGroupByMaterial } from './renderOptimizer.js';
 import {
   buildWorldRegistry,
   inProtectedZone,
@@ -818,6 +819,74 @@ function createFishingBoat(x, z, rotY, colorIdx = 0) {
   return g;
 }
 
+// Cached shared materials for Indian residential & commercial buildings (zero per-building material leaks + enables 95% draw-call batching!)
+const _bldgUpperMatCache = new Map();
+const _bldgGroundMatCache = new Map();
+const _bldgSolidMatCache = new Map();
+const _bldgAccentMatCache = new Map();
+const _bldgBoardMatCache = new Map();
+
+function getCachedBldgMaterials(paletteIndex, upperFloors) {
+  const pIdx = Math.abs(paletteIndex) % BUILDING_PALETTES.length;
+  const pal = BUILDING_PALETTES[pIdx];
+  const uKey = `${pIdx}|${upperFloors}`;
+  let upperMat = _bldgUpperMatCache.get(uKey);
+  if (!upperMat) {
+    upperMat = new THREE.MeshStandardMaterial({
+      map: getBuildingFacadeTexture(pal.base, pal.accent, upperFloors),
+      bumpMap: PLASTER_BUMP_TEX,
+      bumpScale: 0.055,
+      roughness: 0.84
+    });
+    _bldgUpperMatCache.set(uKey, upperMat);
+  }
+  let groundMat = _bldgGroundMatCache.get(pIdx);
+  if (!groundMat) {
+    groundMat = new THREE.MeshStandardMaterial({
+      map: getBuildingFacadeTexture(pal.base, pal.accent, 1),
+      roughness: 0.86
+    });
+    _bldgGroundMatCache.set(pIdx, groundMat);
+  }
+  let solidWallMat = _bldgSolidMatCache.get(pIdx);
+  if (!solidWallMat) {
+    solidWallMat = new THREE.MeshStandardMaterial({
+      color: pal.base,
+      bumpMap: PLASTER_BUMP_TEX,
+      bumpScale: 0.055,
+      roughness: 0.87
+    });
+    _bldgSolidMatCache.set(pIdx, solidWallMat);
+  }
+  let accentMat = _bldgAccentMatCache.get(pIdx);
+  if (!accentMat) {
+    accentMat = new THREE.MeshStandardMaterial({ color: pal.accent, roughness: 0.78 });
+    _bldgAccentMatCache.set(pIdx, accentMat);
+  }
+  return { upperMat, groundMat, solidWallMat, accentMat };
+}
+
+function getCachedHoardingMat(shopIdx) {
+  const key = Math.abs(shopIdx) % INDIAN_SHOPS.length;
+  let m = _bldgBoardMatCache.get(key);
+  if (!m) {
+    const boardShop = INDIAN_SHOPS[key];
+    m = new THREE.MeshStandardMaterial({
+      map: getShopSignTexture({
+        title: boardShop.title,
+        hindi: boardShop.hindi,
+        subtitle: boardShop.subtitle,
+        bg: boardShop.bg,
+        accent: boardShop.accent
+      }),
+      roughness: 0.42,
+      metalness: 0.12
+    });
+    _bldgBoardMatCache.set(key, m);
+  }
+  return m;
+}
+
 // --- MULTI-STORY INDIAN RESIDENTIAL / RETAIL BUILDING (with deep sloped-ground plinth!) ---
 function createIndianBuilding({
   x,
@@ -845,16 +914,12 @@ function createIndianBuilding({
   plinth.position.y = -3.05;
   group.add(plinth);
 
-  const pal = BUILDING_PALETTES[Math.abs(paletteIndex) % BUILDING_PALETTES.length];
   const groundH = withShops ? 3.8 : 3.2;
   const upperFloors = Math.max(1, floors - 1);
   const upperH = upperFloors * 3.15;
   const totalH = groundH + upperH;
 
-  const facadeTex = getBuildingFacadeTexture(pal.base, pal.accent, upperFloors);
-  const upperMat = new THREE.MeshStandardMaterial({ map: facadeTex, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.055, roughness: 0.84 });
-  const solidWallMat = new THREE.MeshStandardMaterial({ color: pal.base, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.055, roughness: 0.87 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: pal.accent, roughness: 0.78 });
+  const { upperMat, groundMat, solidWallMat, accentMat } = getCachedBldgMaterials(paletteIndex, upperFloors);
 
   if (withShops) {
     const numShops = Math.max(1, Math.floor(width / 5.4));
@@ -889,10 +954,7 @@ function createIndianBuilding({
       group.add(shopUnit);
     }
   } else {
-    const groundMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(width, groundH, depth),
-      new THREE.MeshStandardMaterial({ map: getBuildingFacadeTexture(pal.base, pal.accent, 1), roughness: 0.86 })
-    );
+    const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(width, groundH, depth), groundMat);
     groundMesh.position.y = groundH * 0.5;
     groundMesh.castShadow = true;
     groundMesh.receiveShadow = true;
@@ -920,19 +982,11 @@ function createIndianBuilding({
       group.add(glassPane);
     }
 
-    // 2. Bold Upper-Floor Commercial Hoarding / Flex Signboard (e.g. AMAN ELECTRICALS / STYLE BAZAR / SHARDA MEDICALS!)
-    const boardShop = INDIAN_SHOPS[(shopStartIndex + 2) % INDIAN_SHOPS.length];
-    const boardTex = getShopSignTexture({
-      title: boardShop.title,
-      hindi: boardShop.hindi,
-      subtitle: boardShop.subtitle,
-      bg: boardShop.bg,
-      accent: boardShop.accent
-    });
+    // 2. Bold Upper-Floor Commercial Hoarding / Flex Signboard (shared cached material!)
     const boardW = Math.min(width * 0.44, 6.8);
     const boardMesh = new THREE.Mesh(
       new THREE.BoxGeometry(boardW, 1.38, 0.14),
-      new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.42, metalness: 0.12 })
+      getCachedHoardingMat(shopStartIndex + 2)
     );
     const boardX = (seed % 4 === 0 ? -1 : 1) * (width * 0.22);
     boardMesh.position.set(boardX, groundH + 0.92, depth * 0.5 + 0.18);
@@ -2076,6 +2130,11 @@ export function buildIndianCityWorld(scene) {
 
     const group = new THREE.Group();
     group.visible = false; // SmartRender frustum pass reveals only chunks inside camera view!
+    const coreGroup = new THREE.Group();
+    coreGroup.userData.keepGroup = true;
+    const detailGroup = new THREE.Group();
+    detailGroup.userData.keepGroup = true;
+    group.add(coreGroup, detailGroup);
     const vendors = [];
     const interactables = [];
     const colliders = [];
@@ -2083,7 +2142,8 @@ export function buildIndianCityWorld(scene) {
     const landAtCenter = getLandMask(cx, cz);
     if (landAtCenter < -150) {
       const emptyChunk = {
-        key, ix, iz, cx, cz, group,
+        key, ix, iz, cx, cz, group, coreGroup, detailGroup, shadowMeshes: [],
+        shadowsActive: false, lodTier: 'near',
         sphere: new THREE.Sphere(new THREE.Vector3(cx, 5, cz), 150),
         vendors, interactables, colliders
       };
@@ -2172,7 +2232,7 @@ export function buildIndianCityWorld(scene) {
     // =========================================================================
     const chunkUrbanBlocks = worldRegistry.getChunkUrbanBlocks ? worldRegistry.getChunkUrbanBlocks(key) : [];
     for (let u = 0; u < chunkUrbanBlocks.length; u++) {
-      group.add(createUrbanBlockFoundation(chunkUrbanBlocks[u]));
+      coreGroup.add(createUrbanBlockFoundation(chunkUrbanBlocks[u]));
     }
 
     // =========================================================================
@@ -2320,7 +2380,7 @@ export function buildIndianCityWorld(scene) {
 
       if (meshGroup) {
         meshGroup.userData.worldObjectId = b.id;
-        group.add(meshGroup);
+        coreGroup.add(meshGroup);
       }
     }
     worldRegistry.setChunkRenderedState(key, true);
@@ -2443,45 +2503,64 @@ export function buildIndianCityWorld(scene) {
       }
     }
 
-    // Add all instanced vegetation, rock & aligned district prop batches to this chunk!
-    const instList = [
+    // Split macro instanced assets (coreGroup: visible NEAR+MEDIUM+FAR) vs fine street furniture/bushes (detailGroup: NEAR only!)
+    const coreInstList = [
       makeInstanced(plazaPadGeo, plazaPadMat, plazaPadItems, null, false),
+      makeInstanced(containerGeo, containerMat, containerItems, CONTAINER_COLORS, true),
+      makeInstanced(fuelTankGeo, fuelTankMat, fuelTankItems, null, true),
+      makeInstanced(treeTrunkGeo, trunkMat, broadleafItems, null, true),
+      makeInstanced(treeCrownGeo, treeFoliageMat, broadleafItems, BROADLEAF_COLORS, true),
+      makeInstanced(pineTrunkGeo, pineBarkMat, pineItems, null, true),
+      makeInstanced(pineConeLowGeo, pineFoliageMat, pineItems, PINE_COLORS, true),
+      makeInstanced(pineConeTopGeo, pineFoliageMat, pineItems, PINE_COLORS, false),
+      makeInstanced(palmTrunkGeo, palmBarkMat, palmItems, null, false),
+      makeInstanced(palmCrownGeo, palmLeafMat, palmItems, null, false)
+    ];
+    for (let i = 0; i < coreInstList.length; i++) {
+      if (coreInstList[i]) coreGroup.add(coreInstList[i]);
+    }
+
+    const detailInstList = [
       makeInstanced(benchSeatGeo, benchWoodMat, benchItems, null, false),
       makeInstanced(benchBackGeo, benchWoodMat, benchItems, null, false),
       makeInstanced(dustbinGeo, dustbinMat, dustbinItems, DUSTBIN_COLORS, false),
       makeInstanced(planterBoxGeo, planterConcreteMat, planterItems, null, false),
       makeInstanced(planterShrubGeo, planterLeafMat, planterItems, null, false),
       makeInstanced(bollardGeo, bollardMat, bollardItems, null, false),
-      makeInstanced(busShelterRoofGeo, busShelterMat, busShelterItems, null, true),
+      makeInstanced(busShelterRoofGeo, busShelterMat, busShelterItems, null, false),
       makeInstanced(busShelterFrameGeo, busShelterBackMat, busShelterItems, null, false),
       makeInstanced(elecPoleGeo, elecPoleMat, elecPoleItems, null, false),
       makeInstanced(elecCrossGeo, elecPoleMat, elecPoleItems, null, false),
-      makeInstanced(containerGeo, containerMat, containerItems, CONTAINER_COLORS, true),
       makeInstanced(crateGeo, crateMat, crateItems, null, false),
       makeInstanced(sackGeo, sackMat, sackItems, null, false),
-      makeInstanced(fuelTankGeo, fuelTankMat, fuelTankItems, null, true),
       makeInstanced(roadSignPoleGeo, elecPoleMat, roadSignItems, null, false),
       makeInstanced(roadSignBoardGeo, roadSignBoardMat, roadSignItems, null, false),
       makeInstanced(drainGrateGeo, drainGrateMat, drainGrateItems, null, false),
       makeInstanced(parkingBayGeo, parkingBayMat, parkingBayItems, null, false),
-      makeInstanced(treeTrunkGeo, trunkMat, broadleafItems),
-      makeInstanced(treeCrownGeo, treeFoliageMat, broadleafItems, BROADLEAF_COLORS),
-      makeInstanced(pineTrunkGeo, pineBarkMat, pineItems),
-      makeInstanced(pineConeLowGeo, pineFoliageMat, pineItems, PINE_COLORS),
-      makeInstanced(pineConeTopGeo, pineFoliageMat, pineItems, PINE_COLORS),
-      makeInstanced(palmTrunkGeo, palmBarkMat, palmItems),
-      makeInstanced(palmCrownGeo, palmLeafMat, palmItems),
       makeInstanced(bushGeo, bushMat, bushItems, BUSH_COLORS, false),
-      makeInstanced(rockGeo, rockMat, rockItems, ROCK_COLORS, true)
+      makeInstanced(rockGeo, rockMat, rockItems, ROCK_COLORS, false)
     ];
-    for (let i = 0; i < instList.length; i++) {
-      if (instList[i]) group.add(instList[i]);
+    for (let i = 0; i < detailInstList.length; i++) {
+      if (detailInstList[i]) detailGroup.add(detailInstList[i]);
     }
+
+    // MERGE ALL STATIC BUILDING / BLOCK / PARK / SCHOOL MESHES BY SHARED MATERIAL (~95% fewer draw calls!)
+    const batchStats = batchGroupByMaterial(coreGroup);
+
+    // Pre-cache shadow casters so SmartRender toggles selective chunk shadows in O(k) with zero scene traversal!
+    const shadowMeshes = [];
+    coreGroup.traverse((obj) => {
+      if (obj.isMesh && obj.castShadow) {
+        obj.userData.defaultCastShadow = true;
+        shadowMeshes.push(obj);
+      }
+    });
 
     worldRoot.add(group);
     const chY = Math.max(8, getTerrainHeight(cx, cz) + 12);
     const chunk = {
-      key, ix, iz, cx, cz, group,
+      key, ix, iz, cx, cz, group, coreGroup, detailGroup, shadowMeshes,
+      shadowsActive: true, lodTier: 'near', batchStats,
       sphere: new THREE.Sphere(new THREE.Vector3(cx, chY, cz), 185),
       vendors, interactables, colliders
     };
@@ -2593,22 +2672,32 @@ export function buildIndianCityWorld(scene) {
   }
 
   function animateVisibleVendors(playerPos, dt) {
+    // Distance-tiered vendor animation: full rate < 32m, throttled 15Hz 32..62m, hidden/paused > 62m!
+    const nearSq = 32 * 32;
+    const medSq = 62 * 62;
+    const stepVendor = (v) => {
+      const dSq = (v.x - playerPos.x) ** 2 + (v.z - playerPos.z) ** 2;
+      if (dSq > medSq) {
+        if (v.npc.group.visible) v.npc.group.visible = false;
+        return;
+      }
+      if (!v.npc.group.visible) v.npc.group.visible = true;
+      if (dSq <= nearSq) {
+        v.npc.animate(dt, 'vendor', 0);
+      } else {
+        v._animAcc = (v._animAcc || 0) + dt;
+        if (v._animAcc >= 0.066) {
+          v.npc.animate(v._animAcc, 'vendor', 0);
+          v._animAcc = 0;
+        }
+      }
+    };
     forNearbyChunks(playerPos.x, playerPos.z, (ch) => {
       if (!ch.group.visible) return;
-      for (let i = 0; i < ch.vendors.length; i++) {
-        const v = ch.vendors[i];
-        if ((v.x - playerPos.x) ** 2 + (v.z - playerPos.z) ** 2 < 85 * 85) {
-          v.npc.animate(dt, 'vendor', 0);
-        }
-      }
+      for (let i = 0; i < ch.vendors.length; i++) stepVendor(ch.vendors[i]);
     });
     if (sabziBazarGroup.visible) {
-      for (let i = 0; i < landmarkVendors.length; i++) {
-        const v = landmarkVendors[i];
-        if ((v.x - playerPos.x) ** 2 + (v.z - playerPos.z) ** 2 < 85 * 85) {
-          v.npc.animate(dt, 'vendor', 0);
-        }
-      }
+      for (let i = 0; i < landmarkVendors.length; i++) stepVendor(landmarkVendors[i]);
     }
   }
 

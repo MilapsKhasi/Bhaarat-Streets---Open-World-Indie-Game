@@ -28,6 +28,7 @@ import {
   buildResidencyUrbanStreets,
   buildResidencyIntersections
 } from './urbanPlanner.js';
+import { batchGroupByMaterial } from './renderOptimizer.js';
 
 /**
  * BHAARAT STREETS — CURVED 3D ROAD NETWORK, ARCHITECTURAL BRIDGES,
@@ -1887,6 +1888,9 @@ export function buildCurvedRoadNetwork(scene) {
       wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(ch.powerWires, 3));
       ch.group.add(new THREE.LineSegments(wireGeo, wireMat));
     }
+
+    // Merge static road pads, zebra crosswalks, traffic signals & roundabout details by material (~90% fewer road draw calls!)
+    batchGroupByMaterial(ch.group);
 
     // Free temporary raw JS arrays immediately after GPU buffers are uploaded!
     ch.majorBuf = null;

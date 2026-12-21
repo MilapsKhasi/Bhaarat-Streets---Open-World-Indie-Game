@@ -15,6 +15,7 @@ import { createWorldAtlas3D } from './worldAtlas3D.js';
 import { PETROL_PRICE_PER_LTR } from './petrolPump.js';
 import { soundEngine } from './audio.js';
 import { assetManager } from './assets/assetManager.js';
+import { createSmartPerfProfiler } from './renderOptimizer.js';
 
 if (typeof window !== 'undefined') {
   window.__BHAARAT_ASSET_MANAGER__ = assetManager;
@@ -120,6 +121,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // SmartRender throttled shadow updates (zero wasted static shadow passes!)
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
@@ -382,15 +385,40 @@ composer.addPass(bloomPass);
 composer.addPass(vignettePass);
 composer.addPass(outputPass);
 
-// Graphics Quality Presets (Low / Medium / High) for smooth ~60 FPS on any PC or mobile!
+// Graphics Quality Presets (Low / Medium / High) + SmartRender Adaptive Quality Controller!
 const QUALITY_PRESETS = [
   { id: 'low', label: 'Low', maxDpr: 1.0, shadows: false, shadowSize: 512, shadowSpan: 45, postFx: false, rangeIdx: 0 },
-  { id: 'medium', label: 'Medium', maxDpr: 1.5, shadows: true, shadowSize: 1024, shadowSpan: 65, postFx: false, rangeIdx: 1 },
-  { id: 'high', label: 'High', maxDpr: 2.0, shadows: true, shadowSize: 2048, shadowSpan: 85, postFx: true, rangeIdx: 1 }
+  { id: 'medium', label: 'Medium', maxDpr: 1.35, shadows: true, shadowSize: 1024, shadowSpan: 64, postFx: false, rangeIdx: 1 },
+  { id: 'high', label: 'High', maxDpr: 1.75, shadows: true, shadowSize: 1536, shadowSpan: 76, postFx: true, rangeIdx: 1 }
 ];
-let qualityIdx = 2; // Default: High (auto-disables postFx if FPS drops!)
+let qualityIdx = 2; // Default: High (with hysteresis Adaptive Quality Controller!)
 let postFxEnabled = true;
 let lowFpsStreak = 0;
+let shadowFrameCounter = 0;
+let lastShadowAnchorX = Infinity;
+let lastShadowAnchorZ = Infinity;
+
+const perfProfiler = createSmartPerfProfiler({
+  renderer,
+  onTierChange(cfg) {
+    const basePreset = QUALITY_PRESETS[qualityIdx];
+    const targetDpr = Math.min(window.devicePixelRatio || 1, basePreset.maxDpr, cfg.dprCap);
+    renderer.setPixelRatio(targetDpr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    postFxEnabled = basePreset.postFx && cfg.postFxAllowed;
+    if (world && world.smartRender && world.smartRender.setAdaptiveParams) {
+      world.smartRender.setAdaptiveParams({
+        detailRadius: cfg.detailRadius,
+        shadowRadius: cfg.shadowRadius,
+        farRangeScale: cfg.farRangeScale
+      });
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
+});
+if (typeof window !== 'undefined') {
+  window.__BHAARAT_PERF__ = perfProfiler;
+}
 
 // Dynamic Real-Time Headlight SpotLight & Rear Red Brake/Tail PointLight on active vehicle
 // Physically accurate inverse-square falloff (decay = 2.0) & soft penumbra prevent harsh polygon edges or white blowout!
@@ -606,6 +634,8 @@ function applyTimePreset(idx) {
       v.syncHeadlightVisuals();
     }
   }
+  sunLight.position.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]);
+  renderer.shadowMap.needsUpdate = true;
   menuTimeEl.textContent = `${t.icon} ${t.name}`;
   document.querySelectorAll('.bnav-time-chip').forEach((btn) => {
     btn.classList.toggle('active-preset', Number(btn.dataset.timeIdx) === timeIndex);
@@ -3491,6 +3521,7 @@ let prevBlinkPhase = false;
 
 function gameLoop(now) {
   requestAnimationFrame(gameLoop);
+  perfProfiler.beginFrame();
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
@@ -3511,24 +3542,10 @@ function gameLoop(now) {
     }
   }
 
-  // FPS tracking + automatic post-processing disable if FPS drops below 42 for 3s!
+  // Real FPS & Adaptive Quality telemetry is driven cleanly by perfProfiler (zero fake FPS!)
   fpsFrames++;
   fpsAcc += dt;
   if (fpsAcc >= 0.5) {
-    const curFps = Math.round(fpsFrames / fpsAcc);
-    menuFpsEl.textContent = `${curFps} FPS`;
-    if (postFxEnabled) {
-      if (curFps < 42) {
-        lowFpsStreak += fpsAcc;
-        if (lowFpsStreak >= 3.0) {
-          postFxEnabled = false;
-          lowFpsStreak = 0;
-          if (menuQualityBtn) menuQualityBtn.textContent = `⚙️ Graphics Quality: ${QUALITY_PRESETS[qualityIdx].label} (FX Auto-Off)`;
-        }
-      } else {
-        lowFpsStreak = Math.max(0, lowFpsStreak - fpsAcc);
-      }
-    }
     fpsFrames = 0;
     fpsAcc = 0;
   }
@@ -4702,7 +4719,7 @@ function gameLoop(now) {
     }
   }
 
-  // 4. FOLLOW SHADOW LIGHT WITH PLAYER (texel-snapped around player so 12.4 km map stays sharp & fast!)
+  // 4. FOLLOW SHADOW LIGHT WITH PLAYER (texel-snapped + SmartRender throttled shadow-map cadence!)
   const sunDir = TIME_PRESETS[timeIndex].sunDir;
   const snapStep = sunLight.castShadow ? (shadowBounds * 2) / Math.max(512, sunLight.shadow.mapSize.width) : 1;
   const snapX = Math.round(pPos.x / snapStep) * snapStep;
@@ -4710,6 +4727,17 @@ function gameLoop(now) {
   sunLight.position.set(snapX + sunDir[0], pPos.y + sunDir[1], snapZ + sunDir[2]);
   sunLight.target.position.set(snapX, pPos.y, snapZ);
   sunLight.target.updateMatrixWorld();
+  if (renderer.shadowMap.enabled && sunLight.castShadow && !mapOpen) {
+    shadowFrameCounter++;
+    const cadence = perfProfiler.getTierConfig().shadowCadence || 1;
+    const movedForShadow = Math.abs(snapX - lastShadowAnchorX) > 0.01 || Math.abs(snapZ - lastShadowAnchorZ) > 0.01;
+    if (shadowFrameCounter >= cadence && (movedForShadow || playerState.speed > 0.1 || (playerState.currentVehicle && Math.abs(playerState.currentVehicle.speed) > 0.1) || shadowFrameCounter >= cadence * 3)) {
+      shadowFrameCounter = 0;
+      lastShadowAnchorX = snapX;
+      lastShadowAnchorZ = snapZ;
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
   skyUniforms.uTime.value += dt;
   if (birdFlockGroup.visible) {
     for (let b = 0; b < birds.length; b++) {
@@ -4942,10 +4970,14 @@ function gameLoop(now) {
     menuRmEl.textContent = `👁️ T:${rm.visibleTerrainTiles} R:${rm.visibleRoadChunks} B:${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
   }
 
-  if (postFxEnabled) {
+  if (postFxEnabled && !mapOpen) {
     composer.render();
   } else {
     renderer.render(scene, camera);
+  }
+  const perfRep = perfProfiler.endFrame(dt, world ? world.renderMasterState : null, !mapOpen && !mapDive.active);
+  if (uiTick === 0 && menuFpsEl) {
+    menuFpsEl.textContent = `${Math.round(perfRep.fps)} FPS • ${perfRep.drawCalls} DC • ${perfRep.adaptiveLabel}`;
   }
 }
 
