@@ -1,0 +1,339 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "Bhaarat Streets 3D",
+  "updatedAt": "2026-12-21",
+  "sourcingPolicy": {
+    "primarySource": "RigModels (https://rigmodels.com)",
+    "secondarySource": "Sketchfab (https://sketchfab.com) — Free downloadable models with game-compatible Creative Commons licences (CC0 / CC-BY) only",
+    "strictRules": [
+      "Never purchase, bypass paywalls, bypass authentication, or download paid/exclusive assets.",
+      "Never integrate models without an explicit licence label.",
+      "Never substitute static or 0-clip character meshes for the animated player model.",
+      "Inspect triangles, textures, PBR materials, bounding box, origin, skeleton, and animation clips prior to integration."
+    ],
+    "legalNotes": "RigModels displays 'Royalty Free' on individual model pages but does not publish a central Terms-of-Use licence text. Only models explicitly marked 'Royalty Free' on their inspected RigModels page are integrated; unlabeled RigModels entries are held pending author clearance or CC0/CC-BY replacement.",
+    "acquisitionBlockerLog": "Live Sketchfab model-page verification and additional RigModels downloads were interrupted by a platform browser perception outage (webview_browser stopped injecting screenshots/DOM HUDs after a host restart). No URLs or downloads were fabricated; only host-verified files downloaded prior to the outage are bundled."
+  },
+  "categories": [
+    { "id": "characters", "label": "Player Characters & NPCs", "directory": "/assets/models/characters/" },
+    { "id": "vehicles", "label": "Vehicles (Cars, Bikes, Autos, Buses, Trucks)", "directory": "/assets/models/vehicles/" },
+    { "id": "buildings", "label": "Buildings & Architecture", "directory": "/assets/models/buildings/" },
+    { "id": "roads", "label": "Roads, Bridges & Street Infrastructure", "directory": "/assets/models/roads/" },
+    { "id": "nature", "label": "Trees, Plants & Natural Environments", "directory": "/assets/models/nature/" },
+    { "id": "furniture", "label": "Furniture & Household Objects", "directory": "/assets/models/furniture/" },
+    { "id": "shops", "label": "Shops, Market Stalls & Business Interiors", "directory": "/assets/models/shops/" },
+    { "id": "props", "label": "Public Facilities & Urban Props", "directory": "/assets/models/props/" },
+    { "id": "interactive", "label": "Interactive Objects & Gameplay Equipment", "directory": "/assets/models/interactive/" }
+  ],
+  "assets": [
+    {
+      "id": "auto_rickshaw_1980s",
+      "name": "Auto Rickshaw 1980's",
+      "category": "vehicles",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Auto_Rickshaw_198039s-3d-model__9bc865e693ee44d0a5f3b10d688622f1",
+      "licence": "Royalty Free (RigModels page label; verify commercial terms before commercial release)",
+      "attribution": "Auto Rickshaw 1980's via RigModels (ID: 9bc865e693ee44d0a5f3b10d688622f1)",
+      "localPath": "/assets/models/vehicles/auto_rickshaw_1980s.glb",
+      "fileSizeBytes": 1777256,
+      "format": "glb",
+      "geometry": {
+        "meshes": 5,
+        "triangles": 12989,
+        "vertices": 24423,
+        "rawBbox": { "width": 148.238, "height": 202.064, "depth": 388.321, "minY": -61.147, "maxY": 140.917 }
+      },
+      "textures": {
+        "count": 8,
+        "formats": ["image/webp"],
+        "pbr": true,
+        "materials": 5
+      },
+      "rig": {
+        "rigged": false,
+        "joints": 0,
+        "animations": []
+      },
+      "normalization": {
+        "mode": "height",
+        "targetSize": 1.74,
+        "facingYaw": 0,
+        "groundOrigin": true,
+        "offsetY": 0.0
+      },
+      "collision": { "type": "obb", "halfWidth": 0.78, "halfLength": 1.35 },
+      "interactivity": {
+        "type": "vehicle",
+        "actions": ["enter", "exit", "drive", "headlights", "indicators", "horn"]
+      },
+      "lod": { "nearDistance": 0, "farProxyDistance": 54, "cullDistance": 220 },
+      "status": "integrated",
+      "notes": "Centimeter-scale GLB with offset origin (minY=-61.15); automatically centered, grounded, and scaled to 2.72m length by AssetManager. Integrated asynchronously into Indian Auto-Rickshaws while preserving procedural wheels, lights, suspension physics, E-key driving, and far-distance LOD proxy."
+    },
+    {
+      "id": "indian_store_stall",
+      "name": "Indian Store 3 (Market Stall)",
+      "category": "shops",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Indian_Store_3-3d-model__ae13feed18354dbea3f4f0766f07a678",
+      "licence": "Royalty Free (RigModels page label; verify commercial terms before commercial release)",
+      "attribution": "Indian Store 3 via RigModels (ID: ae13feed18354dbea3f4f0766f07a678)",
+      "localPath": "/assets/models/shops/indian_store_stall.glb",
+      "fileSizeBytes": 775200,
+      "format": "glb",
+      "geometry": {
+        "meshes": 3,
+        "triangles": 1192,
+        "vertices": 2193,
+        "rawBbox": { "width": 482.159, "height": 651.544, "depth": 567.976, "minY": 850.867, "maxY": 1502.411 }
+      },
+      "textures": {
+        "count": 3,
+        "formats": ["image/webp"],
+        "pbr": true,
+        "materials": 1
+      },
+      "rig": {
+        "rigged": false,
+        "joints": 0,
+        "animations": []
+      },
+      "normalization": {
+        "mode": "height",
+        "targetSize": 3.45,
+        "facingYaw": 0,
+        "groundOrigin": true,
+        "offsetY": 0
+      },
+      "collision": { "type": "cylinder", "radius": 2.15 },
+      "interactivity": {
+        "type": "shop",
+        "actions": ["talk_vendor", "browse_shop"]
+      },
+      "lod": { "nearDistance": 0, "farProxyDistance": 110, "cullDistance": 260 },
+      "status": "integrated",
+      "notes": "Low-poly (1,192 tris) PBR WebP Indian market shopfront. Raw GLB had a +850.87 unit vertical origin offset; AssetManager grounds minY=0 and scales to 3.45m height. Integrated into Azadpur Sabzi Bazar showcase storefronts with interactive vendor dialogue hooks and SmartRender chunk visibility."
+    },
+    {
+      "id": "stylized_boy_rigged_no_clips",
+      "name": "Stylized Boy Character – Game Ready 3D Character",
+      "category": "characters",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Stylized_Boy_Character_Game_Ready_3D_Character-3d-model__401e9a9a-b842-4c28-a97c-7deb99a8b041",
+      "licence": "Royalty Free (RigModels page label)",
+      "attribution": "Stylized Boy Character via RigModels (ID: 401e9a9a-b842-4c28-a97c-7deb99a8b041)",
+      "localPath": null,
+      "fileSizeBytes": 808776,
+      "format": "glb",
+      "geometry": {
+        "meshes": 1,
+        "triangles": 49982,
+        "vertices": 30039
+      },
+      "textures": {
+        "count": 1,
+        "formats": ["image/webp"],
+        "pbr": true,
+        "materials": 1
+      },
+      "rig": {
+        "rigged": true,
+        "joints": 28,
+        "animations": []
+      },
+      "interactivity": { "type": "character", "actions": [] },
+      "status": "held_needs_animation_clips",
+      "notes": "Inspected from RigModels download. Contains a 28-joint Armature skeleton but ZERO embedded animation clips (animations: []) and 49,982 triangles. Held out of public/ because static/unanimated characters must NOT replace the fully animated player avatar. Retarget Idle/Walk/Run/Jump/Sit clips in Blender/Mixamo and decimate to <=15k tris before integrating."
+    },
+    {
+      "id": "casual_male_running_unlicensed",
+      "name": "Casual Male (Animated Running)",
+      "category": "characters",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Casual_Male-3d-model__5DPXHBXPTR8FHTXTEDSPESNS6",
+      "licence": "UNSPECIFIED — No licence displayed on RigModels page",
+      "attribution": "Unverified — held pending licence confirmation",
+      "localPath": null,
+      "fileSizeBytes": 31907549,
+      "format": "glb (inside zip)",
+      "geometry": {
+        "meshes": 1,
+        "triangles": 19202,
+        "vertices": 13943
+      },
+      "textures": {
+        "count": 2,
+        "formats": ["image/png"],
+        "pbr": true,
+        "materials": 1
+      },
+      "rig": {
+        "rigged": true,
+        "joints": 71,
+        "animations": ["Running"]
+      },
+      "interactivity": { "type": "character", "actions": [] },
+      "status": "rejected_unlicensed_and_oversized",
+      "notes": "Inspected inner GLB header: 30.43 MB (uncompressed PNGs), 71 joints, only 1 clip ('Running' — missing Idle/Walk/Jump/Sit), and NO licence label on RigModels. Excluded from public/ for legal compliance and web memory budget."
+    },
+    {
+      "id": "hatchback_car_rigmodels",
+      "name": "Hatchback Car",
+      "category": "vehicles",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Hatchback_Car-3d-model__MSQE49K80TSGBKSBOAC0Q0PK7",
+      "licence": "Royalty Free (RigModels page label)",
+      "attribution": "Hatchback Car via RigModels (ID: MSQE49K80TSGBKSBOAC0Q0PK7)",
+      "localPath": "/assets/models/vehicles/hatchback_car.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "geometry": { "triangles": 7238 },
+      "textures": { "pbr": true },
+      "rig": { "rigged": false, "joints": 0, "animations": [] },
+      "normalization": { "mode": "length", "targetSize": 3.85, "facingYaw": 0, "groundOrigin": true },
+      "interactivity": { "type": "vehicle", "actions": ["enter", "exit", "drive", "door_open"] },
+      "lod": { "nearDistance": 0, "farProxyDistance": 54, "cullDistance": 220 },
+      "status": "catalogued_pending_download",
+      "notes": "Inspected on RigModels (7,238 faces, Royalty Free). Download paused due to browser perception outage; drop GLB at localPath to activate automatically via AssetManager."
+    },
+    {
+      "id": "city_bus_interior_rigmodels",
+      "name": "Bus with Interior Details",
+      "category": "vehicles",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Bus_with_interior_details-3d-model__YMRFMYZHK5TIVJV6I70JHFGRP",
+      "licence": "Royalty Free (RigModels page label)",
+      "attribution": "Bus with interior details via RigModels (ID: YMRFMYZHK5TIVJV6I70JHFGRP)",
+      "localPath": "/assets/models/vehicles/city_bus_interior.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "geometry": { "triangles": 18437 },
+      "textures": { "pbr": true },
+      "rig": { "rigged": false, "joints": 0, "animations": [] },
+      "normalization": { "mode": "length", "targetSize": 9.8, "facingYaw": 0, "groundOrigin": true },
+      "interactivity": { "type": "vehicle", "actions": ["enter", "exit", "drive"] },
+      "lod": { "nearDistance": 0, "farProxyDistance": 65, "cullDistance": 260 },
+      "status": "catalogued_pending_download",
+      "notes": "Inspected on RigModels (18,437 faces, Royalty Free). Ideal for Indian city bus routes once downloaded."
+    },
+    {
+      "id": "street_bench_steel_rigmodels",
+      "name": "Street Bench - Steel",
+      "category": "props",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Street_bench_-_steel-3d-model__e3ec688452ec4c82ab3210b6fedc0c50",
+      "licence": "Royalty Free (RigModels page label)",
+      "attribution": "Street bench - steel via RigModels (ID: e3ec688452ec4c82ab3210b6fedc0c50)",
+      "localPath": "/assets/models/props/street_bench_steel.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "geometry": { "triangles": 4534 },
+      "textures": { "pbr": true },
+      "rig": { "rigged": false, "joints": 0, "animations": [] },
+      "normalization": { "mode": "height", "targetSize": 0.92, "facingYaw": 0, "groundOrigin": true },
+      "interactivity": { "type": "furniture", "actions": ["sit"] },
+      "lod": { "nearDistance": 0, "farProxyDistance": 60, "cullDistance": 160 },
+      "status": "catalogued_pending_download",
+      "notes": "Inspected on RigModels (4,534 faces, Royalty Free). Supports InstancedMesh placement along footpaths and parks."
+    },
+    {
+      "id": "street_lamp_rigmodels",
+      "name": "Street Lamp",
+      "category": "roads",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=Street_Lamp-3d-model__5b7f1123fd104b0f82ecfbc7b7d63bcc",
+      "licence": "Royalty Free (RigModels page label)",
+      "attribution": "Street Lamp via RigModels (ID: 5b7f1123fd104b0f82ecfbc7b7d63bcc)",
+      "localPath": "/assets/models/roads/street_lamp.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "geometry": { "triangles": 3576 },
+      "textures": { "pbr": true },
+      "rig": { "rigged": false, "joints": 0, "animations": [] },
+      "normalization": { "mode": "height", "targetSize": 6.8, "facingYaw": 0, "groundOrigin": true },
+      "interactivity": { "type": "street_prop", "actions": ["inspect"] },
+      "lod": { "nearDistance": 0, "farProxyDistance": 85, "cullDistance": 210 },
+      "status": "catalogued_pending_download",
+      "notes": "Inspected on RigModels (3,576 faces, Royalty Free). Candidate for instanced street lighting upgrades."
+    },
+    {
+      "id": "wooden_office_chair_rigmodels",
+      "name": "[Game-Ready] Wooden Office Chair",
+      "category": "furniture",
+      "source": "RigModels",
+      "sourceUrl": "https://rigmodels.com/model.php?view=%5BGame-Ready%5D_Wooden_Office_Chair-3d-model__8dd7a22652b64bfdb6e89c706dc2659e",
+      "licence": "Royalty Free (RigModels page label)",
+      "attribution": "Wooden Office Chair via RigModels (ID: 8dd7a22652b64bfdb6e89c706dc2659e)",
+      "localPath": "/assets/models/furniture/wooden_office_chair.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "geometry": { "triangles": 3226 },
+      "textures": { "pbr": true },
+      "rig": { "rigged": false, "joints": 0, "animations": [] },
+      "normalization": { "mode": "height", "targetSize": 0.95, "facingYaw": 0, "groundOrigin": true },
+      "interactivity": { "type": "furniture", "actions": ["sit"] },
+      "lod": { "nearDistance": 0, "farProxyDistance": 35, "cullDistance": 90 },
+      "status": "catalogued_pending_download",
+      "notes": "Inspected on RigModels (3,226 faces, Royalty Free). Ready for Safehouse & Corporate office interiors."
+    },
+    {
+      "id": "rigged_player_multiclip_missing",
+      "name": "Rigged Human Character (Idle/Walk/Run/Jump/Sit)",
+      "category": "characters",
+      "source": "Sketchfab / Mixamo-compatible CC0/CC-BY",
+      "sourceUrl": "https://sketchfab.com/search?q=rigged+animated+male+character&type=models&features=downloadable&licenses=7c23a1ba438d4306920229c12afcb5f9",
+      "licence": "Required: CC0 or CC-BY 4.0",
+      "attribution": "Pending asset selection",
+      "localPath": "/assets/models/characters/player_rigged.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "rig": { "rigged": true, "animations": ["Idle", "Walk", "Run", "Jump", "Sit"] },
+      "interactivity": { "type": "character", "actions": ["walk", "run", "jump", "sit", "drive"] },
+      "status": "missing_using_procedural_fallback",
+      "notes": "Existing detailed articulated procedural player (white hoodie, sunglasses, blue jeans, full IK bike/car/stair animations) remains active. AssetManager includes full THREE.AnimationMixer crossfade controller ready to bind once a licensed multi-clip rigged GLB is placed."
+    },
+    {
+      "id": "indian_building_kit_missing",
+      "name": "Indian Residential & Commercial Building Pack",
+      "category": "buildings",
+      "source": "Sketchfab Free CC0/CC-BY",
+      "sourceUrl": "https://sketchfab.com/search?q=indian+building+low+poly&type=models&features=downloadable&licenses=7c23a1ba438d4306920229c12afcb5f9",
+      "licence": "Required: CC0 or CC-BY 4.0",
+      "attribution": "Pending asset selection",
+      "localPath": "/assets/models/buildings/indian_building_pack.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "status": "missing_using_procedural_fallback",
+      "notes": "Existing PBR Indian colony buildings, 2BHK Safehouse, Corporate Zone towers, Airport, Port & Lighthouse remain active."
+    },
+    {
+      "id": "indian_trees_nature_missing",
+      "name": "Neem, Banyan & Coconut Palm Foliage Pack",
+      "category": "nature",
+      "source": "Sketchfab Free CC0/CC-BY",
+      "sourceUrl": "https://sketchfab.com/search?q=tropical+tree+palm+low+poly&type=models&features=downloadable&licenses=7c23a1ba438d4306920229c12afcb5f9",
+      "licence": "Required: CC0 or CC-BY 4.0",
+      "attribution": "Pending asset selection",
+      "localPath": "/assets/models/nature/indian_trees.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "status": "missing_using_procedural_fallback",
+      "notes": "Existing SmartRender InstancedMesh broadleaf, pine, coconut palm, bush, and coastal rock batches remain active."
+    },
+    {
+      "id": "interactive_office_computer_missing",
+      "name": "Interactive Office Computer, ATM & Hinged Door Pack",
+      "category": "interactive",
+      "source": "Sketchfab Free CC0/CC-BY",
+      "sourceUrl": "https://sketchfab.com/search?q=desktop+computer+low+poly&type=models&features=downloadable&licenses=7c23a1ba438d4306920229c12afcb5f9",
+      "licence": "Required: CC0 or CC-BY 4.0",
+      "attribution": "Pending asset selection",
+      "localPath": "/assets/models/interactive/office_computer.glb",
+      "fileSizeBytes": null,
+      "format": "glb",
+      "interactivity": { "type": "computer", "actions": ["use_terminal"] },
+      "status": "missing_using_procedural_fallback",
+      "notes": "InteractiveAssetBridge already implements door, vehicle, furniture, shop, computer, and street_prop gameplay hooks for immediate drop-in binding."
+    }
+  ]
+}

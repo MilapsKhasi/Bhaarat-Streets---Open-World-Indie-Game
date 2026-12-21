@@ -4,15 +4,22 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { WORLD_HALF, getDistrictAt, DISTRICTS } from './cityData.js';
+import { WORLD_HALF, WORLD_BOUNDS, getDistrictAt, getIslandAt, DISTRICTS } from './cityData.js';
 import { getGroundHeight } from './islandTerrain.js';
 import { buildIndianCityWorld } from './worldBuilder.js';
 import { createPlayerAvatar } from './characters.js';
 import { spawnAllVehicles, updateTrafficAI } from './vehicles.js';
 import { spawnPedestrians, updatePedestrians, dismountPillionFriend } from './pedestrians.js';
 import { createMapRenderer } from './minimap.js';
+import { createWorldAtlas3D } from './worldAtlas3D.js';
 import { PETROL_PRICE_PER_LTR } from './petrolPump.js';
 import { soundEngine } from './audio.js';
+import { assetManager } from './assets/assetManager.js';
+
+if (typeof window !== 'undefined') {
+  window.__BHAARAT_ASSET_MANAGER__ = assetManager;
+  window.__BHAARAT_ASSET_REGISTRY__ = assetManager.getRegistry();
+}
 
 // --- DOM REFERENCES ---
 const container = document.getElementById('game-container');
@@ -405,43 +412,61 @@ const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: tr
 
 const TIME_PRESETS = [
   {
+    name: 'Early Morning', icon: '🌅',
+    sky: 0x9ab0d8, skyTop: 0x2e4575, skyHorizon: 0xf4c2a1, skyGround: 0x7c6a5c,
+    cloudCol: 0xffe4cc, cloudShad: 0x877b96, cloudDens: 0.56, nightAmt: 0.14,
+    fog: 0xead0bf, fogDensity: 0.00205,
+    sunColor: 0xffc899, sunInt: 1.38, sunStrength: 1.12,
+    hemiSky: 0xcfdbf5, hemiGnd: 0x6f6255, hemiInt: 0.86,
+    sunDir: [165, 28, -75], lampGlow: 0.95, windowGlow: 0.22, indoorNight: 0.35, lowLight: false, envScale: 0.35, exposure: 1.04
+  },
+  {
+    name: 'Morning', icon: '🌤️',
+    sky: 0x9cd8ff, skyTop: 0x3f8de0, skyHorizon: 0xe6f4fc, skyGround: 0xb4bcb2,
+    cloudCol: 0xffffff, cloudShad: 0xc2d5e6, cloudDens: 0.54, nightAmt: 0.0,
+    fog: 0xe0eff9, fogDensity: 0.00155,
+    sunColor: 0xfff5de, sunInt: 2.05, sunStrength: 0.98,
+    hemiSky: 0xedf7ff, hemiGnd: 0x8e8670, hemiInt: 0.96,
+    sunDir: [135, 76, -42], lampGlow: 0.08, windowGlow: 0.0, indoorNight: 0.05, lowLight: false, envScale: 0.14, exposure: 1.08
+  },
+  {
     name: 'Afternoon', icon: '☀️',
-    sky: 0x8cc5f0, skyTop: 0x3b84cf, skyHorizon: 0xddecf8, skyGround: 0xa6b2bc,
-    cloudCol: 0xfdfeff, cloudShad: 0xb7c9dc, cloudDens: 0.62, nightAmt: 0.0,
-    fog: 0xd4e5f3, fogDensity: 0.00145,
-    sunColor: 0xfff6e5, sunInt: 2.25, sunStrength: 1.05,
-    hemiSky: 0xe6f3ff, hemiGnd: 0x8d7d66, hemiInt: 0.98,
-    sunDir: [85, 130, 62], lampGlow: 0.12, exposure: 1.10
+    sky: 0x8cc5f0, skyTop: 0x2f7ac9, skyHorizon: 0xdcebf7, skyGround: 0xa6b2bc,
+    cloudCol: 0xfdfeff, cloudShad: 0xb7c9dc, cloudDens: 0.58, nightAmt: 0.0,
+    fog: 0xd4e5f3, fogDensity: 0.00138,
+    sunColor: 0xfff8ea, sunInt: 2.35, sunStrength: 1.05,
+    hemiSky: 0xe6f3ff, hemiGnd: 0x948064, hemiInt: 1.00,
+    sunDir: [72, 145, 58], lampGlow: 0.05, windowGlow: 0.0, indoorNight: 0.0, lowLight: false, envScale: 0.12, exposure: 1.10
   },
   {
-    name: 'Indian Sunset', icon: '🌇',
-    sky: 0xe8834a, skyTop: 0x3b4d82, skyHorizon: 0xf69a5c, skyGround: 0x6e4b3a,
-    cloudCol: 0xffd0a0, cloudShad: 0x7a4e58, cloudDens: 0.68, nightAmt: 0.15,
-    fog: 0xe49664, fogDensity: 0.0020,
-    sunColor: 0xff934d, sunInt: 1.92, sunStrength: 1.25,
-    hemiSky: 0xffb380, hemiGnd: 0x5c3e30, hemiInt: 0.78,
-    sunDir: [-140, 38, -80], lampGlow: 1.65, exposure: 1.05
+    name: 'Golden Hour', icon: '🌇',
+    sky: 0xe8834a, skyTop: 0x2e467d, skyHorizon: 0xf9a054, skyGround: 0x6e4b3a,
+    cloudCol: 0xffd0a0, cloudShad: 0x7a4e58, cloudDens: 0.66, nightAmt: 0.12,
+    fog: 0xe9a068, fogDensity: 0.00185,
+    sunColor: 0xff9a44, sunInt: 2.05, sunStrength: 1.28,
+    hemiSky: 0xffb884, hemiGnd: 0x614132, hemiInt: 0.80,
+    sunDir: [-155, 34, -68], lampGlow: 1.35, windowGlow: 0.30, indoorNight: 0.45, lowLight: true, envScale: 0.55, exposure: 1.07
   },
   {
-    name: 'Bazaar Night', icon: '🌙',
-    sky: 0x091024, skyTop: 0x050914, skyHorizon: 0x15223e, skyGround: 0x0a101d,
-    cloudCol: 0x26344f, cloudShad: 0x0e1526, cloudDens: 0.25, nightAmt: 1.0,
-    fog: 0x0e1730, fogDensity: 0.0022,
-    sunColor: 0x8ea8d8, sunInt: 0.54, sunStrength: 0.35,
-    hemiSky: 0x354b7a, hemiGnd: 0x1c2436, hemiInt: 0.54,
-    sunDir: [-70, 105, -90], lampGlow: 2.35, exposure: 0.98
+    name: 'Evening', icon: '🌆',
+    sky: 0x3b355c, skyTop: 0x16224a, skyHorizon: 0xb55d64, skyGround: 0x282132,
+    cloudCol: 0xd48486, cloudShad: 0x342c4a, cloudDens: 0.48, nightAmt: 0.52,
+    fog: 0x453554, fogDensity: 0.00205,
+    sunColor: 0xe87a5e, sunInt: 0.78, sunStrength: 0.72,
+    hemiSky: 0x6c7db0, hemiGnd: 0x3b2d36, hemiInt: 0.68,
+    sunDir: [-170, 14, -82], lampGlow: 2.05, windowGlow: 0.52, indoorNight: 0.78, lowLight: true, envScale: 0.82, exposure: 1.02
   },
   {
-    name: 'Fresh Morning', icon: '🌤️',
-    sky: 0x9cd8ff, skyTop: 0x4692dc, skyHorizon: 0xe8f4fc, skyGround: 0xb4bcb2,
-    cloudCol: 0xffffff, cloudShad: 0xc2d5e6, cloudDens: 0.55, nightAmt: 0.0,
-    fog: 0xe0eff9, fogDensity: 0.00175,
-    sunColor: 0xfff8e7, sunInt: 1.88, sunStrength: 0.95,
-    hemiSky: 0xedf7ff, hemiGnd: 0x8e8670, hemiInt: 0.98,
-    sunDir: [130, 68, -45], lampGlow: 0.08, exposure: 1.09
+    name: 'Night', icon: '🌙',
+    sky: 0x081024, skyTop: 0x040814, skyHorizon: 0x121f3b, skyGround: 0x090f1c,
+    cloudCol: 0x22304c, cloudShad: 0x0c1322, cloudDens: 0.24, nightAmt: 1.0,
+    fog: 0x0c152b, fogDensity: 0.00215,
+    sunColor: 0x8aa8dc, sunInt: 0.50, sunStrength: 0.34,
+    hemiSky: 0x2c4270, hemiGnd: 0x182032, hemiInt: 0.52,
+    sunDir: [-75, 110, -85], lampGlow: 2.65, windowGlow: 0.72, indoorNight: 1.0, lowLight: true, envScale: 1.0, exposure: 0.98
   }
 ];
-let timeIndex = 0;
+let timeIndex = 2; // Start in sunlit Indian Afternoon!
 
 const VIEW_RANGE_PRESETS = [
   { range: 280, loadChunks: 2, fogScale: 1.15, label: '280m' },
@@ -451,7 +476,7 @@ const VIEW_RANGE_PRESETS = [
 let viewRangeIdx = 1;
 
 // --- WORLD & ENTITIES ---
-let world, player, vehicles, walkers, mapRenderer;
+let world, player, vehicles, walkers, mapRenderer, worldAtlas3D;
 
 async function initGame() {
   const MIN_LOAD_MS = 2500; // Smooth 0% -> 100% progress over ~2.5 seconds (2-3s target)
@@ -498,9 +523,20 @@ async function initGame() {
 
   await glideProgressTo(88, 320, 'Loading... Populating Streets & Island Map...');
   walkers = spawnPedestrians(scene, world.trafficRoutes);
-  mapRenderer = createMapRenderer({ mapRoadPolylines: world.mapRoadPolylines });
+  mapRenderer = createMapRenderer({
+    worldRegistry: world.worldRegistry,
+    mapRoadPolylines: world.mapRoadPolylines
+  });
+  worldAtlas3D = createWorldAtlas3D({
+    scene,
+    camera,
+    worldRegistry: world.worldRegistry
+  });
+  if (typeof window !== 'undefined') {
+    window.__BHAARAT_WORLD_ATLAS_3D__ = worldAtlas3D;
+  }
 
-  applyTimePreset(0);
+  applyTimePreset(2); // Start in crisp Indian Afternoon!
   applyGraphicsQuality(2); // High quality default (auto-disables bloom/vignette if FPS drops!)
 
   // Smoothly finish 88% -> 100% so total loading screen duration lands right in the 2-3 second sweet spot!
@@ -543,15 +579,24 @@ function applyTimePreset(idx) {
   skyUniforms.uCloudShadow.value.setHex(t.cloudShad);
   skyUniforms.uCloudDensity.value = t.cloudDens;
   skyUniforms.uNightAmount.value = t.nightAmt;
-  birdFlockGroup.visible = timeIndex !== 2;
-  bloomPass.strength = timeIndex === 2 ? 0.34 : 0.18;
-  sunDisc.material.color.setHex(timeIndex === 2 ? 0xdbeafe : 0xfff0b3);
+  birdFlockGroup.visible = t.nightAmt < 0.75;
+  bloomPass.strength = t.nightAmt >= 0.5 ? 0.34 : (t.nightAmt > 0.08 ? 0.24 : 0.18);
+  sunDisc.material.color.setHex(t.nightAmt >= 0.75 ? 0xdbeafe : (t.nightAmt > 0.1 ? 0xffb36b : 0xfff0b3));
   if (world) {
     world.streetLights.forEach((m) => { m.emissiveIntensity = t.lampGlow; });
+    if (world.nightWindowMats) {
+      world.nightWindowMats.forEach((m) => { m.emissiveIntensity = t.windowGlow; });
+    }
+    if (world.colonyGlassMat) {
+      world.colonyGlassMat.emissiveIntensity = 0.02 + t.indoorNight * 0.95;
+    }
+    if (world.safehouse && world.safehouse.setNightLevel) {
+      world.safehouse.setNightLevel(t.indoorNight);
+    }
   }
   if (vehicles) {
-    const envScale = timeIndex === 2 ? 1.0 : timeIndex === 1 ? 0.68 : 0.14;
-    const lowLight = timeIndex === 1 || timeIndex === 2;
+    const envScale = t.envScale;
+    const lowLight = !!t.lowLight;
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
       v.envLightScale = envScale;
@@ -562,6 +607,9 @@ function applyTimePreset(idx) {
     }
   }
   menuTimeEl.textContent = `${t.icon} ${t.name}`;
+  document.querySelectorAll('.bnav-time-chip').forEach((btn) => {
+    btn.classList.toggle('active-preset', Number(btn.dataset.timeIdx) === timeIndex);
+  });
 }
 
 function applyViewRangePreset(idx) {
@@ -573,9 +621,13 @@ function applyViewRangePreset(idx) {
     world.renderMasterState.unloadRadiusChunks = p.loadChunks + 2;
     if (world.smartRender) world.smartRender.markDirty();
   }
-  camera.far = playerState.camMode === 4 ? 14000 : p.range + 1600;
+  camera.near = playerState.camMode === 4 ? 8 : 0.2;
+  camera.far = playerState.camMode === 4 ? 48000 : p.range + 1600;
   camera.updateProjectionMatrix();
-  scene.fog.density = TIME_PRESETS[timeIndex].fogDensity * p.fogScale * (playerState.camMode === 4 ? 0.12 : 1.0);
+  scene.fog.density = TIME_PRESETS[timeIndex].fogDensity * p.fogScale * (playerState.camMode === 4 ? 0.04 : 1.0);
+  if (worldAtlas3D && !mapOpen && !mapDive.active) {
+    worldAtlas3D.setMacroVisible(playerState.camMode === 4);
+  }
   menuRmEl.textContent = `👁️ ${p.label}`;
 }
 
@@ -1273,10 +1325,127 @@ window.addEventListener('blur', () => {
   touchState.kick = false;
 });
 
-// --- MENU DRAWER & MAP CONTROLS ---
+// --- ORIGINAL ROTATING HORIZONTAL BOTTOM NAVIGATION & FULL-SCREEN MAP CONTROLS ---
+const bnavCards = Array.from(document.querySelectorAll('.bnav-card'));
+const bnavTabBodies = Array.from(document.querySelectorAll('.bnav-tab-body'));
+const bnavViewport = document.getElementById('bnav-viewport');
+let bnavActiveIdx = 0;
+
+function renderBottomNavWheel(idx) {
+  const n = bnavCards.length;
+  if (!n) return;
+  bnavActiveIdx = ((idx % n) + n) % n;
+  const isCompact = window.innerWidth <= 720;
+  const spacing = isCompact ? 114 : 136;
+
+  bnavCards.forEach((card, i) => {
+    // Circular shortest-path horizontal offset (-3..+3) for endless rotating feel!
+    let delta = i - bnavActiveIdx;
+    if (delta > n / 2) delta -= n;
+    if (delta < -n / 2) delta += n;
+    const absD = Math.abs(delta);
+    const tx = delta * spacing;
+    const tz = absD === 0 ? 40 : -absD * 44;
+    const ry = -delta * 17;
+    const sc = absD === 0 ? 1.12 : Math.max(0.72, 1.0 - absD * 0.11);
+    const op = absD > 3 ? 0 : Math.max(0.28, 1.0 - absD * 0.22);
+
+    card.style.transform = `translate3d(${tx}px, 0, ${tz}px) rotateY(${ry}deg) scale(${sc})`;
+    card.style.opacity = String(op);
+    card.style.zIndex = String(20 - absD);
+    card.classList.toggle('is-selected', delta === 0);
+  });
+
+  const activeKey = bnavCards[bnavActiveIdx]?.dataset.bnavKey || 'map';
+  bnavTabBodies.forEach((panel) => {
+    panel.classList.toggle('hidden', panel.dataset.bnavTab !== activeKey);
+  });
+}
+
+function refreshBottomNavStats() {
+  const p = getPlayerWorldPos();
+  const dist = getDistrictAt(p.x, p.z);
+  const isl = getIslandAt(p.x, p.z);
+  const hpEl = document.getElementById('bnav-hp-val');
+  const locEl = document.getElementById('bnav-loc-val');
+  const islEl = document.getElementById('bnav-isl-val');
+  const modeEl = document.getElementById('bnav-mode-val');
+  const fuelEl = document.getElementById('bnav-fuel-val');
+  const vehNameEl = document.getElementById('bnav-veh-name');
+  const vehGearEl = document.getElementById('bnav-veh-gear');
+  const vehEngEl = document.getElementById('bnav-veh-eng');
+
+  if (hpEl) hpEl.textContent = `${Math.round(playerState.health)} / ${playerState.maxHealth}`;
+  if (locEl) locEl.textContent = dist.name;
+  if (islEl) islEl.textContent = `Island ${isl.id} (${isl.areaKm2} km²)`;
+  const v = playerState.currentVehicle;
+  if (modeEl) modeEl.textContent = v ? `Driving ${v.name}` : 'On Foot';
+  if (fuelEl) fuelEl.textContent = v ? `${v.fuelLiters.toFixed(1)} / ${v.maxFuelLiters.toFixed(1)} L` : '4.5 / 12.0 L';
+  if (vehNameEl) vehNameEl.textContent = v ? v.name : 'On Foot (Nearest Vehicle Ready)';
+  if (vehGearEl) {
+    vehGearEl.textContent = v
+      ? (v.gearPattern === 'all_up' ? `All-Up (N-1-2-3-4) • G${v.gear || 'N'}` : (v.category === 'bike' ? `1-Down 5-Up • G${v.gear || 'N'}` : `H-Gate • G${v.gear || 'N'}`))
+      : '—';
+  }
+  if (vehEngEl) vehEngEl.textContent = v ? (v.engineOn ? 'Running' : 'OFF (Shift + K)') : 'Standby';
+}
+
+bnavCards.forEach((card, i) => {
+  card.addEventListener('click', () => {
+    if (i === bnavActiveIdx && card.dataset.bnavKey === 'map') {
+      toggleFullMap(true);
+    } else {
+      renderBottomNavWheel(i);
+      refreshBottomNavStats();
+    }
+  });
+});
+const bnavPrevBtn = document.getElementById('bnav-prev');
+const bnavNextBtn = document.getElementById('bnav-next');
+if (bnavPrevBtn) bnavPrevBtn.addEventListener('click', () => { renderBottomNavWheel(bnavActiveIdx - 1); refreshBottomNavStats(); });
+if (bnavNextBtn) bnavNextBtn.addEventListener('click', () => { renderBottomNavWheel(bnavActiveIdx + 1); refreshBottomNavStats(); });
+
+if (bnavViewport) {
+  let swipeStartX = null;
+  bnavViewport.addEventListener('pointerdown', (e) => { swipeStartX = e.clientX; });
+  bnavViewport.addEventListener('pointerup', (e) => {
+    if (swipeStartX === null) return;
+    const dx = e.clientX - swipeStartX;
+    swipeStartX = null;
+    if (Math.abs(dx) > 36) {
+      renderBottomNavWheel(bnavActiveIdx + (dx < 0 ? 1 : -1));
+      refreshBottomNavStats();
+    }
+  });
+  bnavViewport.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    renderBottomNavWheel(bnavActiveIdx + (e.deltaY > 0 || e.deltaX > 0 ? 1 : -1));
+    refreshBottomNavStats();
+  }, { passive: false });
+}
+
+document.querySelectorAll('.bnav-time-chip').forEach((btn) => {
+  btn.addEventListener('click', () => applyTimePreset(Number(btn.dataset.timeIdx) || 0));
+});
+document.querySelectorAll('[data-tp-x]').forEach((btn) => {
+  btn.addEventListener('click', () => teleportTo(Number(btn.dataset.tpX), Number(btn.dataset.tpZ)));
+});
+const bnavGoHomeBtn = document.getElementById('bnav-go-home');
+if (bnavGoHomeBtn) bnavGoHomeBtn.addEventListener('click', () => respawnAtSafehouse());
+
+window.addEventListener('keydown', (e) => {
+  if (!menuOpen || mapOpen) return;
+  if (e.code === 'ArrowLeft') { e.preventDefault(); renderBottomNavWheel(bnavActiveIdx - 1); refreshBottomNavStats(); }
+  else if (e.code === 'ArrowRight') { e.preventDefault(); renderBottomNavWheel(bnavActiveIdx + 1); refreshBottomNavStats(); }
+});
+
 function toggleMenu(force = null) {
   menuOpen = force !== null ? force : !menuOpen;
   menuOverlay.classList.toggle('hidden', !menuOpen);
+  if (menuOpen) {
+    renderBottomNavWheel(bnavActiveIdx);
+    refreshBottomNavStats();
+  }
 }
 
 function cycleCamera() {
@@ -1284,15 +1453,62 @@ function cycleCamera() {
   applyViewRangePreset(viewRangeIdx);
 }
 
+function getPlayerHeadingYaw() {
+  if (playerState.currentVehicle) return playerState.currentVehicle.group.rotation.y;
+  return playerState.yaw;
+}
+
+// Cinematic Pure-3D World Atlas -> Ground Dive -> Swoop Beside Player!
+const mapDive = {
+  active: false,
+  timer: 0,
+  approachDur: 0.72,    // Smoothly glides from current 3D World Atlas camera position over the clicked target
+  swoopPhaseDur: 1.55,  // Dives straight down through live 3D LODs onto teleported player & arcs beside/behind them!
+  targetX: 0,
+  targetZ: 0,
+  groundY: 0,
+  startPos: new THREE.Vector3(),
+  startLook: new THREE.Vector3(),
+  midAlt: 96
+};
+
+function cancelMapDive() {
+  if (!mapDive.active) return;
+  mapDive.active = false;
+  if (worldAtlas3D) worldAtlas3D.close();
+  fullmapModal.classList.remove('diving');
+  fullmapModal.style.opacity = '';
+  if (fullmapCanvas) fullmapCanvas.style.transform = '';
+  applyViewRangePreset(viewRangeIdx);
+}
+
 function toggleFullMap(force = null) {
+  if (mapDive.active) cancelMapDive();
   mapOpen = force !== null ? force : !mapOpen;
   fullmapModal.classList.toggle('hidden', !mapOpen);
+  fullmapModal.classList.remove('diving');
+  fullmapModal.style.opacity = '';
+  if (fullmapCanvas) fullmapCanvas.style.transform = '';
   if (mapOpen) {
     toggleMenu(false);
+    // Hide on-foot / vehicle HUD controls cleanly while inspecting the Live 3D World Atlas!
+    onfootControls.classList.add('hidden');
+    vehicleControls.classList.add('hidden');
+    menuBtn.classList.add('hidden');
+    if (worldAtlas3D) {
+      const p = getPlayerWorldPos();
+      worldAtlas3D.openAtPlayer(p.x, p.z);
+    }
+    if (world && world.smartRender) world.smartRender.markDirty();
     refreshFullMapNow();
   } else {
     mapPointers.clear();
     fullmapCanvas.classList.remove('dragging');
+    if (worldAtlas3D) worldAtlas3D.close();
+    menuBtn.classList.remove('hidden');
+    if (playerState.currentVehicle) vehicleControls.classList.remove('hidden');
+    else onfootControls.classList.remove('hidden');
+    applyViewRangePreset(viewRangeIdx);
   }
 }
 
@@ -1336,7 +1552,7 @@ function respawnAtSafehouse() {
   showVendorSpeech('HOME', '"Welcome home! Your 2BHK Hall & Attached Garage."', 2.8);
 }
 
-function teleportTo(x, z) {
+function teleportTo(x, z, { keepMapOpen = false } = {}) {
   if (petrolModalOpen) closePetrolModal();
   if (petrolCutscene.active) finishPetrolCutscene();
   if (doorAnim.active) {
@@ -1357,7 +1573,7 @@ function teleportTo(x, z) {
 
   // Ensure teleport target is dry land (if clicking ocean, ignore safely)
   const gy = getGroundHeight(x, z);
-  if (gy < 0.25) return;
+  if (gy < 0.25) return false;
   if (world) world.prewarmAround(x, z);
 
   if (playerState.currentVehicle) {
@@ -1388,13 +1604,70 @@ function teleportTo(x, z) {
     playerState.lastSafeFloor = 0;
     playerState.hasSafePos = true;
   }
-  toggleFullMap(false);
-  toggleMenu(false);
+  if (!keepMapOpen) {
+    toggleFullMap(false);
+    toggleMenu(false);
+  }
+  return true;
+}
+
+/**
+ * Click anywhere on the Live 3D World Atlas -> teleport player (and current vehicle!)
+ * immediately -> stream real 3D chunks around target -> smoothly swoop the SAME live 3D camera
+ * straight down from aerial altitude onto the player and glide beside them into gameplay camera!
+ */
+function startMapZoomTeleport(x, z) {
+  if (mapDive.active) return;
+  const ok = teleportTo(x, z, { keepMapOpen: true });
+  if (!ok) {
+    showVendorSpeech('WORLD ATLAS', '"Click anywhere on dry land to zoom & teleport there!"', 2.2);
+    return;
+  }
+
+  const gy = getGroundHeight(x, z);
+  const startFocus = worldAtlas3D ? worldAtlas3D.getFocus() : { x, z };
+  const startAlt = worldAtlas3D ? worldAtlas3D.getAltitude() : 1200;
+
+  mapDive.active = true;
+  mapDive.timer = 0;
+  mapDive.targetX = x;
+  mapDive.targetZ = z;
+  mapDive.groundY = gy;
+  mapDive.startPos.copy(camera.position);
+  mapDive.startLook.set(startFocus.x, Math.max(0, getTerrainHeight(startFocus.x, startFocus.z)), startFocus.z);
+  mapDive.midAlt = THREE.MathUtils.clamp(startAlt * 0.28, 86, 260);
+  // Longer glide if diving all the way down from 25km orbit, snappy if already zoomed into neighbourhood!
+  mapDive.approachDur = startAlt > 3500 ? 0.85 : 0.45;
+  mapDive.swoopPhaseDur = 1.48;
+
+  // Hide atlas overlay immediately so the player watches the pure, unobstructed 3D world rush closer!
+  mapOpen = false;
+  fullmapModal.classList.add('hidden');
+  fullmapModal.classList.remove('diving');
+  mapPointers.clear();
+  fullmapCanvas.classList.remove('dragging');
+  menuBtn.classList.remove('hidden');
+  if (playerState.currentVehicle) vehicleControls.classList.remove('hidden');
+  else onfootControls.classList.remove('hidden');
+
+  if (playerState.camMode === 4) playerState.camMode = 0;
+
+  // Keep Macro 3D archipelago visible during the upper half of the descent while SmartRender prewarms street 3D!
+  if (worldAtlas3D) {
+    worldAtlas3D.close();
+    worldAtlas3D.setMacroVisible(true);
+  }
+  if (world) {
+    if (world.smartRender) world.smartRender.markDirty();
+    world.updateRenderMaster(getPlayerWorldPos(), camera, vehicles, walkers, 0.016);
+  }
 }
 
 menuBtn.addEventListener('click', () => toggleMenu());
 menuCloseBtn.addEventListener('click', () => toggleMenu(false));
-menuOverlay.addEventListener('click', (e) => { if (e.target === menuOverlay) toggleMenu(false); });
+menuOverlay.addEventListener('click', (e) => {
+  if (e.target === menuOverlay || e.target.classList.contains('bnav-backdrop')) toggleMenu(false);
+});
 document.getElementById('m-respawn-home').addEventListener('click', () => respawnAtSafehouse());
 document.getElementById('m-open-map').addEventListener('click', () => toggleFullMap(true));
 document.getElementById('m-cam').addEventListener('click', () => { cycleCamera(); toggleMenu(false); });
@@ -1508,6 +1781,22 @@ document.getElementById('m-tp-res').addEventListener('click', () => teleportTo(3
 document.getElementById('m-tp-air').addEventListener('click', () => teleportTo(-1650, 2200));
 document.getElementById('m-tp-beach').addEventListener('click', () => teleportTo(4520, 1350));
 document.getElementById('m-tp-pump').addEventListener('click', () => teleportTo(552, 725));
+// Island 2 (24×24 km) & Island 3 (15×15 km) District Teleports
+[
+  ['m-tp-i2-mega', 18400, -600],
+  ['m-tp-i2-biz', 12200, -1200],
+  ['m-tp-i2-ind', 24200, -5600],
+  ['m-tp-i2-res', 24400, -600],
+  ['m-tp-i2-uni', 12400, 4600],
+  ['m-tp-i2-park', 18400, 5400],
+  ['m-tp-i2-trade', 24200, 5400],
+  ['m-tp-i3-valley', 37200, -2400],
+  ['m-tp-i3-fish', 41200, -200],
+  ['m-tp-i3-tour', 38400, 3600]
+].forEach(([id, tx, tz]) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', () => teleportTo(tx, tz));
+});
 document.getElementById('close-map-btn').addEventListener('click', () => toggleFullMap(false));
 
 // --- INTERACTIVE FULL MAP: DRAG PAN, MOUSE WHEEL ZOOM, 2-FINGER PINCH ZOOM (100%..500%) & TAP-TO-TELEPORT ---
@@ -1518,54 +1807,50 @@ const mapZoomOutBtn = document.getElementById('map-zoom-out');
 const mapCenterBtn = document.getElementById('map-center-player');
 
 function refreshFullMapNow() {
-  if (!mapRenderer) return;
-  if (mapZoomPctBtn) mapZoomPctBtn.textContent = `${mapRenderer.getZoomPercent()}%`;
-  if (mapOpen) {
-    mapRenderer.drawFullMap(getPlayerWorldPos(), vehicles, world ? world.renderMasterState.viewRange : 420);
-  }
+  if (!worldAtlas3D) return;
+  if (mapZoomPctBtn) mapZoomPctBtn.textContent = `${worldAtlas3D.getZoomPercent()}%`;
 }
 
 if (mapZoomInBtn) {
   mapZoomInBtn.addEventListener('click', () => {
-    if (!mapRenderer) return;
-    mapRenderer.setZoom(mapRenderer.getZoomPercent() / 100 + 0.5);
+    if (!worldAtlas3D) return;
+    worldAtlas3D.zoomBy(1.55);
     refreshFullMapNow();
   });
 }
 if (mapZoomOutBtn) {
   mapZoomOutBtn.addEventListener('click', () => {
-    if (!mapRenderer) return;
-    mapRenderer.setZoom(mapRenderer.getZoomPercent() / 100 - 0.5);
+    if (!worldAtlas3D) return;
+    worldAtlas3D.zoomBy(1 / 1.55);
     refreshFullMapNow();
   });
 }
 if (mapZoomPctBtn) {
   mapZoomPctBtn.addEventListener('click', () => {
-    if (!mapRenderer) return;
-    mapRenderer.resetView();
+    if (!worldAtlas3D) return;
+    worldAtlas3D.resetToArchipelago();
     refreshFullMapNow();
   });
 }
 if (mapCenterBtn) {
   mapCenterBtn.addEventListener('click', () => {
-    if (!mapRenderer) return;
+    if (!worldAtlas3D) return;
     const p = getPlayerWorldPos();
-    const curZ = mapRenderer.getZoomPercent() / 100;
-    mapRenderer.centerOnWorld(p.x, p.z, curZ < 2.0 ? 2.5 : curZ);
+    worldAtlas3D.returnToPlayer(p.x, p.z);
     refreshFullMapNow();
   });
 }
 
-// Mouse wheel zoom centered cleanly around cursor (100% -> 500%)
+// Mouse wheel zoom directly on the Live 3D World Atlas Camera
 fullmapCanvas.addEventListener('wheel', (e) => {
-  if (!mapRenderer || !mapOpen) return;
+  if (!worldAtlas3D || !mapOpen) return;
   e.preventDefault();
-  const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-  mapRenderer.zoomBy(factor, e.clientX, e.clientY);
+  const factor = e.deltaY < 0 ? 1.24 : 1 / 1.24;
+  worldAtlas3D.zoomBy(factor);
   refreshFullMapNow();
 }, { passive: false });
 
-// Unified Pointer Events for 1-finger/mouse drag pan, 2-finger mobile pinch-to-zoom (up to 500%), and crisp tap-to-teleport!
+// Unified Pointer Events for 1-finger/mouse 3D pan, 2-finger mobile pinch-to-zoom, District fly-to & 3D terrain raycast teleport!
 const mapPointers = new Map();
 let mapDragMoved = 0;
 let mapWasPinching = false;
@@ -1574,7 +1859,7 @@ let mapLastPinchMidX = 0;
 let mapLastPinchMidY = 0;
 
 fullmapCanvas.addEventListener('pointerdown', (e) => {
-  if (!mapRenderer || !mapOpen) return;
+  if (!worldAtlas3D || !mapOpen) return;
   fullmapCanvas.setPointerCapture(e.pointerId);
   mapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (mapPointers.size === 1) {
@@ -1591,7 +1876,7 @@ fullmapCanvas.addEventListener('pointerdown', (e) => {
 });
 
 fullmapCanvas.addEventListener('pointermove', (e) => {
-  if (!mapRenderer || !mapOpen || !mapPointers.has(e.pointerId)) return;
+  if (!worldAtlas3D || !mapOpen || !mapPointers.has(e.pointerId)) return;
   const prev = mapPointers.get(e.pointerId);
   const dx = e.clientX - prev.x;
   const dy = e.clientY - prev.y;
@@ -1599,7 +1884,7 @@ fullmapCanvas.addEventListener('pointermove', (e) => {
 
   if (mapPointers.size === 1 && !mapWasPinching) {
     mapDragMoved += Math.hypot(dx, dy);
-    mapRenderer.panByScreenDelta(dx, dy);
+    worldAtlas3D.panByScreenDelta(dx, dy);
     refreshFullMapNow();
   } else if (mapPointers.size >= 2) {
     const [p1, p2] = Array.from(mapPointers.values());
@@ -1607,9 +1892,9 @@ fullmapCanvas.addEventListener('pointermove', (e) => {
     const midX = (p1.x + p2.x) * 0.5;
     const midY = (p1.y + p2.y) * 0.5;
     if (mapLastPinchDist > 8) {
-      mapRenderer.zoomBy(dist / mapLastPinchDist, midX, midY);
+      worldAtlas3D.zoomBy(dist / mapLastPinchDist);
     }
-    mapRenderer.panByScreenDelta(midX - mapLastPinchMidX, midY - mapLastPinchMidY);
+    worldAtlas3D.panByScreenDelta(midX - mapLastPinchMidX, midY - mapLastPinchMidY);
     mapLastPinchDist = dist;
     mapLastPinchMidX = midX;
     mapLastPinchMidY = midY;
@@ -1624,9 +1909,15 @@ function handleMapPointerEnd(e, allowTap) {
   if (mapPointers.size < 2) mapLastPinchDist = 0;
   if (mapPointers.size === 0) {
     fullmapCanvas.classList.remove('dragging');
-    if (wasSingleTap && mapRenderer && mapOpen) {
-      const pt = mapRenderer.mapClickToWorld(e.clientX, e.clientY);
-      teleportTo(pt.x, pt.z);
+    if (wasSingleTap && worldAtlas3D && mapOpen && !mapDive.active) {
+      // Clicking a projected 3D District Pill smoothly flies the 3D World Atlas right over that district!
+      const hitDist = worldAtlas3D.pickDistrictPill(e.clientX, e.clientY);
+      if (hitDist) {
+        worldAtlas3D.flyToDistrict(hitDist);
+      } else {
+        const pt = worldAtlas3D.screenToWorld3D(e.clientX, e.clientY);
+        if (pt) startMapZoomTeleport(pt.x, pt.z);
+      }
     }
     mapWasPinching = false;
   }
@@ -2043,9 +2334,8 @@ function getPlayerWorldPos() {
 
 // --- COLLISION RESOLUTION ---
 function resolveCollisions(pos, radius) {
-  const lim = WORLD_HALF - 15;
-  pos.x = THREE.MathUtils.clamp(pos.x, -lim, lim);
-  pos.z = THREE.MathUtils.clamp(pos.z, -lim, lim);
+  pos.x = THREE.MathUtils.clamp(pos.x, WORLD_BOUNDS.minX + 15, WORLD_BOUNDS.maxX - 15);
+  pos.z = THREE.MathUtils.clamp(pos.z, WORLD_BOUNDS.minZ + 15, WORLD_BOUNDS.maxZ - 15);
 
   const cols = world.getCollidersNear(pos.x, pos.z);
   for (let i = 0; i < cols.length; i++) {
@@ -2840,12 +3130,21 @@ function shiftGear(v, targetGear, shiftHeld = false) {
   if (!v) return;
   if (targetGear > v.maxGear) return;
 
-  // Authentic 1-Down / 4-Up bike foot shift animation:
-  //  - Click DOWN (+1): ONLY when shifting into 1st gear from Neutral (0 -> 1) OR downshifting from a higher gear (targetGear < prevGear)!
-  //  - Click UPWARD BACK (-1): All other upshifts (1 -> 2 -> 3 -> 4 -> 5)!
+  // Bike foot & heel-toe lever shift patterns:
+  //  - Hero Splendor Plus ('all_up': N-1-2-3-4):
+  //      * Upshifts (N->1 via Shift+1, 1->2->3->4): BACKWARD heel press (-1)
+  //      * Downshifts & Neutral (4->3->2->1->N via Shift+N): DOWNWARD front toe press (+1)
+  //  - All other bikes ('1_down_5_up': 1-N-2-3-4-5):
+  //      * 1st from Neutral (N->1) & downshifts from gears 2..5 (5->4->3->2->1, 2..5->N): DOWNWARD front toe press (+1)
+  //      * Upshifts (1->2->3->4->5, 0->2..5) & Neutral from 1st (1->N): BACKWARD heel press (-1)
   const prevGear = v.gear;
   if (v.category === 'bike' && targetGear !== prevGear) {
-    const clickDown = (prevGear === 0 && targetGear === 1) || (targetGear < prevGear);
+    let clickDown;
+    if (v.gearPattern === 'all_up' || v.variant === 'splendor') {
+      clickDown = targetGear < prevGear; // All-Up: N->1..4 presses BACKWARDS (-1), down/Neutral presses DOWN (+1)
+    } else {
+      clickDown = (prevGear === 0 && targetGear === 1) || (prevGear >= 2 && targetGear < prevGear);
+    }
     playerState.gearShiftDir = clickDown ? 1 : -1;
     playerState.gearShiftTimer = GEAR_SHIFT_DUR;
   }
@@ -4361,7 +4660,6 @@ function gameLoop(now) {
   sunLight.position.set(snapX + sunDir[0], pPos.y + sunDir[1], snapZ + sunDir[2]);
   sunLight.target.position.set(snapX, pPos.y, snapZ);
   sunLight.target.updateMatrixWorld();
-  skyDome.position.copy(camera.position);
   skyUniforms.uTime.value += dt;
   if (birdFlockGroup.visible) {
     for (let b = 0; b < birds.length; b++) {
@@ -4378,10 +4676,88 @@ function gameLoop(now) {
     }
   }
 
-  // 5. UPDATE SMOOTH CAMERA (Cinematic Cutscene Camera during Petrol Refueling!)
-  if (petrolCutscene.active) {
+  // 5. UPDATE SMOOTH CAMERA (Live 3D World Atlas / Petrol Refueling Cutscene / Pure-3D Dive Swoop / Gameplay!)
+  let atlasStreamState = null;
+  if (mapOpen && worldAtlas3D) {
+    scene.fog.density = 0.000016; // Crystal-clear atmospheric aerial clarity across all 945 km²!
+    atlasStreamState = worldAtlas3D.updateAndDrawOverlay(dt, pPos, getPlayerHeadingYaw(), world);
+    if (mapZoomPctBtn) mapZoomPctBtn.textContent = `${worldAtlas3D.getZoomPercent()}%`;
+  } else if (petrolCutscene.active) {
     camera.position.lerp(petrolCutscene.camPos, Math.min(1, dt * 6.5));
     camera.lookAt(petrolCutscene.camLook);
+  } else if (mapDive.active) {
+    mapDive.timer += dt;
+    const lookTarget = new THREE.Vector3(pPos.x, pPos.y + (playerState.currentVehicle ? 1.65 : 1.48), pPos.z);
+
+    // Desired final gameplay follow camera position (exact match so handoff has ZERO jump!)
+    const endDist = playerState.currentVehicle
+      ? Math.max(playerState.camDist, playerState.currentVehicle.category === 'truck' ? 11.5 : 7.8)
+      : playerState.camDist;
+    const endPitch = playerState.camPitch;
+    const endYaw = getPlayerHeadingYaw() + Math.PI + (playerState.currentVehicle ? 0 : 0.24);
+    const AERIAL_PITCH = 1.38;
+
+    const midCamPos = new THREE.Vector3(
+      lookTarget.x,
+      lookTarget.y + Math.sin(AERIAL_PITCH) * mapDive.midAlt,
+      lookTarget.z + Math.cos(AERIAL_PITCH) * mapDive.midAlt
+    );
+
+    if (mapDive.timer < mapDive.approachDur) {
+      // PHASE 1: Smoothly glide the live 3D camera from its World Atlas orbit straight over the clicked spot!
+      const u = THREE.MathUtils.clamp(mapDive.timer / mapDive.approachDur, 0, 1);
+      const ease = u * u * (3 - 2 * u);
+      camera.position.lerpVectors(mapDive.startPos, midCamPos, ease);
+      const curLook = new THREE.Vector3().lerpVectors(mapDive.startLook, lookTarget, ease);
+      camera.near = THREE.MathUtils.lerp(camera.position.y > 4000 ? 24 : 2.0, 0.8, ease);
+      camera.far = Math.max(6000, camera.position.y * 3.0);
+      camera.updateProjectionMatrix();
+      camera.lookAt(curLook);
+      scene.fog.density = THREE.MathUtils.lerp(0.000018, TIME_PRESETS[timeIndex].fogDensity * 0.24, ease);
+    } else {
+      // PHASE 2: Live 3D Aerial Zoom-In Swoop straight down to teleported player & sweeping beside/behind them!
+      const rawS = THREE.MathUtils.clamp((mapDive.timer - mapDive.approachDur) / mapDive.swoopPhaseDur, 0, 1);
+      const e = rawS < 0.5
+        ? 4 * rawS * rawS * rawS
+        : 1 - Math.pow(-2 * rawS + 2, 3) / 2;
+
+      // Turn off macro LOD0 once we descend cleanly inside street-level SmartRender chunks!
+      if (worldAtlas3D && e > 0.35) {
+        worldAtlas3D.setMacroVisible(false);
+      }
+
+      const curDist = Math.exp(THREE.MathUtils.lerp(Math.log(mapDive.midAlt), Math.log(Math.max(2.5, endDist)), e));
+      const curPitch = THREE.MathUtils.lerp(AERIAL_PITCH, endPitch, e);
+
+      let yawDelta = endYaw;
+      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+      const besideArc = Math.sin(e * Math.PI) * 0.68;
+      const curYaw = yawDelta * e + besideArc;
+
+      const camX = lookTarget.x + Math.sin(curYaw) * Math.cos(curPitch) * curDist;
+      let camY = lookTarget.y + Math.sin(curPitch) * curDist;
+      const camZ = lookTarget.z + Math.cos(curYaw) * Math.cos(curPitch) * curDist;
+      const camGroundY = getGroundHeight(camX, camZ);
+      camY = Math.max(camGroundY + 1.25, camY);
+
+      camera.near = THREE.MathUtils.lerp(0.8, 0.2, e);
+      const preset = VIEW_RANGE_PRESETS[viewRangeIdx];
+      camera.far = THREE.MathUtils.lerp(6000, preset.range + 1600, e);
+      camera.updateProjectionMatrix();
+      camera.position.set(camX, camY, camZ);
+      camera.lookAt(lookTarget);
+
+      const targetFog = TIME_PRESETS[timeIndex].fogDensity * preset.fogScale;
+      scene.fog.density = THREE.MathUtils.lerp(TIME_PRESETS[timeIndex].fogDensity * 0.24, targetFog, e);
+
+      if (rawS >= 1) {
+        mapDive.active = false;
+        playerState.camYaw = endYaw;
+        if (worldAtlas3D) worldAtlas3D.setMacroVisible(false);
+        applyViewRangePreset(viewRangeIdx);
+      }
+    }
   } else {
   const lookTarget = new THREE.Vector3(pPos.x, pPos.y + (playerState.currentVehicle ? 1.65 : 1.48), pPos.z);
 
@@ -4444,8 +4820,20 @@ function gameLoop(now) {
   camera.lookAt(camTarget);
   }
 
-  // 5.5 RENDER-MASTER STREAMING, 3D VEHICLE LOD + INTERIOR LOD & DEBUG PART BOXES
-  world.updateRenderMaster(pPos, camera, vehicles, walkers, dt);
+  // Keep atmospheric skyDome centered on camera during street play, and hide it during high-altitude World Atlas so distant 3D islands up to 65km away are never occluded!
+  skyDome.visible = !mapOpen && !mapDive.active && camera.position.y < 1600;
+  if (skyDome.visible) skyDome.position.copy(camera.position);
+
+  // 5.5 RENDER-MASTER STREAMING (Multi-LOD: streams around live 3D World Atlas focus when zoomed in, or player during gameplay!)
+  assetManager.updateAssetMixers(dt);
+  if (atlasStreamState) {
+    world.updateRenderMaster(pPos, camera, vehicles, walkers, dt, atlasStreamState.focusPos, {
+      macroOnly: atlasStreamState.macroOnly,
+      streamRadius: atlasStreamState.streamRadius
+    });
+  } else {
+    world.updateRenderMaster(pPos, camera, vehicles, walkers, dt);
+  }
 
   for (let i = 0; i < vehicles.length; i++) {
     const v = vehicles[i];
@@ -4485,7 +4873,16 @@ function gameLoop(now) {
     }
   }
 
-  // 6. UPDATE MENU STATS & FULL MAP WHEN OPEN
+  // 5.5. LIVE INDIAN INTERSECTION TRAFFIC SIGNAL CYCLE (0 extra lights — 3 shared emissive materials!)
+  if (world && world.signalMats) {
+    const cycle = (performance.now() * 0.001) % 16;
+    const isNightBoost = TIME_PRESETS[timeIndex].nightAmt >= 0.45 ? 1.35 : 1.0;
+    world.signalMats.green.emissiveIntensity = cycle < 7 ? 2.4 * isNightBoost : 0.12;
+    world.signalMats.amber.emissiveIntensity = cycle >= 7 && cycle < 9 ? 2.4 * isNightBoost : 0.12;
+    world.signalMats.red.emissiveIntensity = cycle >= 9 ? 2.4 * isNightBoost : 0.12;
+  }
+
+  // 6. UPDATE MENU STATS
   uiTick += dt;
   if (uiTick > 0.12) {
     uiTick = 0;
@@ -4493,7 +4890,6 @@ function gameLoop(now) {
     menuDistrictEl.textContent = district.name;
     const rm = world.renderMasterState;
     menuRmEl.textContent = `👁️ T:${rm.visibleTerrainTiles} R:${rm.visibleRoadChunks} B:${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
-    if (mapOpen) mapRenderer.drawFullMap(pPos, vehicles, rm.viewRange);
   }
 
   if (postFxEnabled) {

@@ -1,6 +1,14 @@
 import * as THREE from 'three';
-import { WORLD_HALF, SEA_LEVEL } from './cityData.js';
+import { WORLD_HALF, WORLD_BOUNDS, SEA_LEVEL } from './cityData.js';
 import { getTerrainBumpTexture, getTerrainDetailTexture } from './textures.js';
+import {
+  getIsland2LandMask,
+  getIsland2TerrainHeight,
+  getIsland2TerrainColor,
+  getIsland3LandMask,
+  getIsland3TerrainHeight,
+  getIsland3TerrainColor
+} from './expandedIslandsGeo.js';
 
 /**
  * BHAARAT STREETS — 12.4 km × 12.4 km ORGANIC 3D ISLAND GEOGRAPHY & HEIGHTFIELD ENGINE
@@ -433,6 +441,12 @@ export function getBridgeDeckHeight(x, z) {
  *   < 0 : Ocean, River, Cove, or North Lagoon water!
  */
 export function getLandMask(x, z) {
+  // Fast island-isolated routing: Island 2 (x ∈ [6100..30500]) & Island 3 (x >= 30500)
+  // Island 1 (x < 6100 && |z| < 6250) executes bit-for-bit identical original math!
+  if (x >= 30500) return getIsland3LandMask(x, z);
+  if (x >= 6100) return Math.max(getIsland2LandMask(x, z), x > 30100 ? getIsland3LandMask(x, z) : -2000);
+  if (Math.abs(z) >= 6250) return Math.max(-2000, getIsland2LandMask(x, z));
+
   // Multi-scale irregular coastal fracture (large bays + medium headlands + fine rocky jaggedness)
   const coastNoise =
     fbm(x * 0.00055 + 3.1, z * 0.00055 - 1.7, 4) * 330 +
@@ -499,6 +513,20 @@ export function getLandMask(x, z) {
  * Returns meters above Sea Level (Y = 0). Negative values are underwater seabed/riverbed.
  */
 export function getTerrainHeight(x, z) {
+  if (x >= 30500) {
+    const ld = getIsland3LandMask(x, z);
+    return getIsland3TerrainHeight(x, z, ld);
+  }
+  if (x >= 6100) {
+    const ld2 = getIsland2LandMask(x, z);
+    const ld3 = x > 30100 ? getIsland3LandMask(x, z) : -2000;
+    return ld3 > ld2 ? getIsland3TerrainHeight(x, z, ld3) : getIsland2TerrainHeight(x, z, ld2);
+  }
+  if (Math.abs(z) >= 6250) {
+    const ld = getIsland2LandMask(x, z);
+    return ld > -1900 ? getIsland2TerrainHeight(x, z, ld) : -16;
+  }
+
   const landDist = getLandMask(x, z);
 
   // Underwater seabed & riverbed slope (gentler shallow shelf near sandy beaches!)
@@ -668,6 +696,9 @@ export function isWaterAt(x, z) {
  *  - Distinct district urban concrete/paver/sandstone ground undertones
  */
 export function getTerrainColor(x, z, h, landDist, slope = 0) {
+  if (x >= 30500) return getIsland3TerrainColor(x, z, h, landDist, slope);
+  if (x >= 6100) return getIsland2TerrainColor(x, z, h, landDist, slope);
+
   // 1. Underwater seabed (warm pale turquoise sand near shore -> deep ocean floor)
   if (h < 0.08) {
     const shallow = smoothstep(-7.5, 0.08, h);
@@ -953,8 +984,12 @@ export function buildIslandTerrainAndOcean(scene) {
   scene.add(deepOceanMesh);
 
   const TILE_SIZE = TERRAIN_TILE_SIZE; // 480m × 480m
-  const MIN_TILE = -Math.ceil(WORLD_HALF / TILE_SIZE); // -13
-  const MAX_TILE = Math.ceil(WORLD_HALF / TILE_SIZE) - 1; // +12
+  const MIN_TILE_X = Math.floor(WORLD_BOUNDS.minX / TILE_SIZE);
+  const MAX_TILE_X = Math.ceil(WORLD_BOUNDS.maxX / TILE_SIZE) - 1;
+  const MIN_TILE_Z = Math.floor(WORLD_BOUNDS.minZ / TILE_SIZE);
+  const MAX_TILE_Z = Math.ceil(WORLD_BOUNDS.maxZ / TILE_SIZE) - 1;
+  const MIN_TILE = MIN_TILE_Z;
+  const MAX_TILE = MAX_TILE_Z;
   const TERRAIN_SEGS = 24; // 20m crisp terrain spacing!
   const WATER_SEGS = 12;
 
@@ -1186,7 +1221,7 @@ export function buildIslandTerrainAndOcean(scene) {
       for (let dz = -radiusTiles; dz <= radiusTiles; dz++) {
         const tx = pTx + dx;
         const tz = pTz + dz;
-        if (tx >= MIN_TILE && tx <= MAX_TILE && tz >= MIN_TILE && tz <= MAX_TILE) {
+        if (tx >= MIN_TILE_X && tx <= MAX_TILE_X && tz >= MIN_TILE_Z && tz <= MAX_TILE_Z) {
           buildTerrainTile(tx, tz);
         }
       }
@@ -1199,16 +1234,25 @@ export function buildIslandTerrainAndOcean(scene) {
     tileSize: TILE_SIZE,
     minTile: MIN_TILE,
     maxTile: MAX_TILE,
+    minTileX: MIN_TILE_X,
+    maxTileX: MAX_TILE_X,
+    minTileZ: MIN_TILE_Z,
+    maxTileZ: MAX_TILE_Z,
     oceanTex,
     ensureTile: buildTerrainTile,
     hasTile: (tx, tz) => tiles.has(`${tx},${tz}`),
     disposeTile,
     prewarmAround,
-    updateOcean(dt) {
+    updateOcean(dt, playerPos = null) {
       waveClock += dt;
       oceanTex.offset.x = (oceanTex.offset.x + dt * 0.015) % 1;
       oceanTex.offset.y = (oceanTex.offset.y + dt * 0.010) % 1;
       currentWaterY = SEA_LEVEL + Math.sin(waveClock * 1.15) * 0.07;
+      // Follow player across all 51 km snapped to 480m grid so deep ocean horizon NEVER ends or swims!
+      if (playerPos) {
+        deepOceanMesh.position.x = Math.round(playerPos.x / 480) * 480;
+        deepOceanMesh.position.z = Math.round(playerPos.z / 480) * 480;
+      }
       for (const tile of tiles.values()) {
         if (tile.waterMesh && tile.group.visible) {
           tile.waterMesh.position.y = currentWaterY;

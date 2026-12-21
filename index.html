@@ -30,9 +30,10 @@
     </div>
   </div>
 
-  <!-- TOP-LEFT: Clean Menu Icon Button + Minimal Health Pill (appears when injured!) -->
-  <button id="menu-btn" class="hud-hidden" aria-label="Menu">
-    <span></span><span></span><span></span>
+  <!-- TOP-LEFT: Bhaarat Streets Compass Hub Button + Minimal Health Pill -->
+  <button id="menu-btn" class="hud-hidden bnav-trigger" aria-label="Bhaarat Streets Navigation">
+    <i class="bnav-emblem">✦</i>
+    <b class="bnav-btn-txt">MENU</b>
   </button>
   <div id="health-hud" class="hidden" aria-label="Player Health">
     <span class="hp-ico">♥</span>
@@ -174,44 +175,212 @@
     </div>
   </div>
 
-  <!-- ==================== SLIDE-OVER MENU DRAWER ==================== -->
-  <div id="menu-overlay" class="hidden">
-    <div class="menu-drawer">
-      <div class="menu-head">
-        <h2>BHARAT STREETS 3D</h2>
-        <button id="menu-close-btn">✕</button>
-      </div>
-      <div class="menu-meta">
-        <div id="menu-district">AZADPUR SABZI BAZAR</div>
-        <div class="menu-stats">
+  <!-- ==================== ORIGINAL ROTATING HORIZONTAL BOTTOM NAVIGATION ==================== -->
+  <div id="menu-overlay" class="hidden bnav-overlay">
+    <div class="bnav-backdrop"></div>
+    <div class="bnav-shell">
+      <!-- Top Telemetry Bar -->
+      <div class="bnav-topbar">
+        <div class="bnav-brand">
+          <span class="bnav-brand-dot"></span>
+          <span class="bnav-brand-title">BHAARAT STREETS</span>
+          <span class="bnav-brand-loc" id="menu-district">RESIDENCY</span>
+        </div>
+        <div class="bnav-telemetry">
           <span id="menu-time">☀️ Afternoon</span>
-          <span id="menu-rm">👁️ 300m</span>
+          <span id="menu-rm">👁️ 420m</span>
           <span id="menu-fps">60 FPS</span>
+          <button id="menu-close-btn" class="bnav-close" aria-label="Close Navigation">✕</button>
         </div>
       </div>
-      <div class="menu-section">
-        <button class="menu-item" id="m-respawn-home">🏠 Respawn at Home (Hall)</button>
-        <button class="menu-item" id="m-open-map">🗺️ Open 12 km Map</button>
-        <button class="menu-item" id="m-cam">📷 Switch Camera</button>
-        <button class="menu-item" id="m-time">🌅 Cycle Time of Day</button>
-        <button class="menu-item" id="m-range">👁️ View Range</button>
-        <button class="menu-item" id="m-quality">⚙️ Graphics Quality: High</button>
-        <button class="menu-item" id="m-debug-bbox">📦 Debug Part Boxes: OFF (B)</button>
-        <button class="menu-item" id="m-fullscreen">⛶ Toggle Fullscreen</button>
-      </div>
-      <div class="menu-section">
-        <div class="menu-label">ISLAND DISTRICTS</div>
-        <div class="menu-grid">
-          <button class="menu-chip" id="m-tp-corp">🏢 Corporate</button>
-          <button class="menu-chip" id="m-tp-shops">🏪 Retail Shops</button>
-          <button class="menu-chip" id="m-tp-bazar">🥬 Sabzi Mandi</button>
-          <button class="menu-chip" id="m-tp-hills">⛰️ Hills</button>
-          <button class="menu-chip" id="m-tp-port">⚓ Port Area</button>
-          <button class="menu-chip" id="m-tp-res">🏘️ Residency</button>
-          <button class="menu-chip" id="m-tp-air">✈️ Airport</button>
-          <button class="menu-chip" id="m-tp-beach">🏖️ Beach</button>
-          <button class="menu-chip" id="m-tp-pump">⛽ Petrol Pump</button>
+
+      <!-- Active Category Detail Panel (renders above the rotating bottom wheel) -->
+      <div class="bnav-panel" id="bnav-panel">
+        <!-- 1. MAP -->
+        <div class="bnav-tab-body" data-bnav-tab="map">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>WORLD ATLAS &amp; FAST TRAVEL</h3>
+              <p>51.0 km × 24.0 km Connected Archipelago • 3 Islands • 945 km²</p>
+            </div>
+            <button class="bnav-primary-btn" id="m-open-map">🗺️ OPEN FULL-SCREEN MAP (M)</button>
+          </div>
+          <div class="bnav-sub-label">ISLAND 1 — BHAARAT WEST (144 KM²)</div>
+          <div class="bnav-chip-row">
+            <button class="bnav-chip" id="m-tp-corp">🏢 Corporate</button>
+            <button class="bnav-chip" id="m-tp-shops">🏪 Retail Shops</button>
+            <button class="bnav-chip" id="m-tp-bazar">🥬 Sabzi Mandi</button>
+            <button class="bnav-chip" id="m-tp-hills">⛰️ Hills</button>
+            <button class="bnav-chip" id="m-tp-port">⚓ Port Area</button>
+            <button class="bnav-chip" id="m-tp-res">🏘️ Residency</button>
+            <button class="bnav-chip" id="m-tp-air">✈️ Airport</button>
+            <button class="bnav-chip" id="m-tp-beach">🏖️ Beach</button>
+            <button class="bnav-chip" id="m-tp-pump">⛽ Petrol Pump</button>
+          </div>
+          <div class="bnav-sub-label">ISLAND 2 (576 KM²) &amp; ISLAND 3 (225 KM²)</div>
+          <div class="bnav-chip-row">
+            <button class="bnav-chip" id="m-tp-i2-mega">🏙️ Mega City</button>
+            <button class="bnav-chip" id="m-tp-i2-biz">💼 Business</button>
+            <button class="bnav-chip" id="m-tp-i2-ind">🏭 Industrial</button>
+            <button class="bnav-chip" id="m-tp-i2-res">🏘️ I2 Resid.</button>
+            <button class="bnav-chip" id="m-tp-i2-uni">🎓 University</button>
+            <button class="bnav-chip" id="m-tp-i2-park">🌳 Central Park</button>
+            <button class="bnav-chip" id="m-tp-i2-trade">🚢 Trade Zone</button>
+            <button class="bnav-chip" id="m-tp-i3-valley">🏔️ Nature Valley</button>
+            <button class="bnav-chip" id="m-tp-i3-fish">🎣 Fisherman</button>
+            <button class="bnav-chip" id="m-tp-i3-tour">🌴 Tourist Zone</button>
+          </div>
         </div>
+
+        <!-- 2. CHARACTER -->
+        <div class="bnav-tab-body hidden" data-bnav-tab="character">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>PROTAGONIST PROFILE</h3>
+              <p>White Hoodie • Black Aviator Shades • Blue Denim • Indian Street Rider</p>
+            </div>
+            <button class="bnav-primary-btn" id="m-respawn-home">🏠 RESPAWN AT HOME</button>
+          </div>
+          <div class="bnav-stat-grid" id="bnav-char-stats">
+            <div class="bnav-stat-card"><span>HEALTH</span><strong id="bnav-hp-val">100 / 100</strong></div>
+            <div class="bnav-stat-card"><span>LOCATION</span><strong id="bnav-loc-val">Residency</strong></div>
+            <div class="bnav-stat-card"><span>ISLAND</span><strong id="bnav-isl-val">Island 1 (144 km²)</strong></div>
+            <div class="bnav-stat-card"><span>STATUS</span><strong id="bnav-mode-val">On Foot</strong></div>
+          </div>
+        </div>
+
+        <!-- 3. INVENTORY -->
+        <div class="bnav-tab-body hidden" data-bnav-tab="inventory">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>GEAR &amp; POCKET INVENTORY</h3>
+              <p>Personal items, bike keys &amp; street essentials</p>
+            </div>
+          </div>
+          <div class="bnav-stat-grid">
+            <div class="bnav-stat-card"><span>WALLET</span><strong>₹12,500</strong></div>
+            <div class="bnav-stat-card"><span>VEHICLE KEYS</span><strong>Splendor+ &amp; Car</strong></div>
+            <div class="bnav-stat-card"><span>TANK FUEL</span><strong id="bnav-fuel-val">4.5 / 12.0 L</strong></div>
+            <div class="bnav-stat-card"><span>PHONE &amp; GPS</span><strong>51 km Offline Atlas</strong></div>
+          </div>
+        </div>
+
+        <!-- 4. BUSINESSES -->
+        <div class="bnav-tab-body hidden" data-bnav-tab="businesses">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>LOCAL BAZAARS &amp; BUSINESS HUBS</h3>
+              <p>Visit vibrant Indian markets, wholesale mandis, petrol stations &amp; mega trade docks</p>
+            </div>
+          </div>
+          <div class="bnav-chip-row">
+            <button class="bnav-chip" data-tp-x="-2150" data-tp-z="232">🥬 Azadpur Sabzi Mandi</button>
+            <button class="bnav-chip" data-tp-x="1220" data-tp-z="760">🏪 Retail High Street</button>
+            <button class="bnav-chip" data-tp-x="552" data-tp-z="725">⛽ Bhaarat Petroleum</button>
+            <button class="bnav-chip" data-tp-x="220" data-tp-z="-850">🏢 Corporate Plaza</button>
+            <button class="bnav-chip" data-tp-x="18400" data-tp-z="-600">🏙️ Mega City Center</button>
+            <button class="bnav-chip" data-tp-x="24200" data-tp-z="5400">🚢 Island 2 Trade Zone</button>
+          </div>
+        </div>
+
+        <!-- 5. VEHICLES -->
+        <div class="bnav-tab-body hidden" data-bnav-tab="vehicles">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>INDIAN GARAGE &amp; RIDES</h3>
+              <p>Hero Splendor Plus (All-Up) • Honda CB Shine 125 • Royal Enfield • Pulsar • Indian Cars &amp; Bus</p>
+            </div>
+          </div>
+          <div class="bnav-stat-grid">
+            <div class="bnav-stat-card"><span>CURRENT RIDE</span><strong id="bnav-veh-name">On Foot</strong></div>
+            <div class="bnav-stat-card"><span>GEAR PATTERN</span><strong id="bnav-veh-gear">Neutral</strong></div>
+            <div class="bnav-stat-card"><span>ENGINE</span><strong id="bnav-veh-eng">Standby</strong></div>
+            <div class="bnav-stat-card"><span>HOME GARAGE</span><strong>Residency (2 Slots)</strong></div>
+          </div>
+        </div>
+
+        <!-- 6. PROPERTIES -->
+        <div class="bnav-tab-body hidden" data-bnav-tab="properties">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>OWNED PROPERTIES</h3>
+              <p>2-Floor 2BHK Residency Safehouse • Hall • Kitchen • Bedroom • Balcony • Attached Garage</p>
+            </div>
+            <button class="bnav-primary-btn" id="bnav-go-home">🏠 FAST TRAVEL HOME</button>
+          </div>
+          <div class="bnav-stat-grid">
+            <div class="bnav-stat-card"><span>RESIDENCE</span><strong>2BHK Indian Home</strong></div>
+            <div class="bnav-stat-card"><span>NEIGHBOURHOOD</span><strong>Residency Colony Street</strong></div>
+            <div class="bnav-stat-card"><span>GARAGE</span><strong>Attached 2-Vehicle Bay</strong></div>
+            <div class="bnav-stat-card"><span>FLOORS</span><strong>Ground + Top + Balcony</strong></div>
+          </div>
+        </div>
+
+        <!-- 7. SETTINGS -->
+        <div class="bnav-tab-body hidden" data-bnav-tab="settings">
+          <div class="bnav-panel-head">
+            <div>
+              <h3>ATMOSPHERE, GRAPHICS &amp; DISPLAY</h3>
+              <p>Select realistic Indian time-of-day lighting, camera, SmartRender range &amp; quality</p>
+            </div>
+          </div>
+          <div class="bnav-sub-label">TIME OF DAY LIGHTING (6 ATMOSPHERE PRESETS)</div>
+          <div class="bnav-chip-row" id="bnav-time-row">
+            <button class="bnav-chip bnav-time-chip" data-time-idx="0">🌅 Early Morning</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="1">🌤️ Morning</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="2">☀️ Afternoon</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="3">🌇 Golden Hour</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="4">🌆 Evening</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="5">🌙 Night</button>
+          </div>
+          <div class="bnav-sub-label">ENGINE &amp; CONTROLS</div>
+          <div class="bnav-chip-row">
+            <button class="bnav-chip" id="m-cam">📷 Switch Camera</button>
+            <button class="bnav-chip" id="m-time">🌅 Next Time (T)</button>
+            <button class="bnav-chip" id="m-range">👁️ View Range</button>
+            <button class="bnav-chip" id="m-quality">⚙️ Quality: High</button>
+            <button class="bnav-chip" id="m-debug-bbox">📦 Debug Boxes: OFF</button>
+            <button class="bnav-chip" id="m-fullscreen">⛶ Fullscreen</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rotating Horizontal Perspective Navigation Wheel -->
+      <div class="bnav-wheel-wrap">
+        <button class="bnav-arrow" id="bnav-prev" aria-label="Previous Category">‹</button>
+        <div class="bnav-viewport" id="bnav-viewport">
+          <div class="bnav-track" id="bnav-track">
+            <button class="bnav-card" data-bnav-idx="0" data-bnav-key="map">
+              <span class="bnav-ico">🗺️</span>
+              <span class="bnav-lbl">MAP</span>
+            </button>
+            <button class="bnav-card" data-bnav-idx="1" data-bnav-key="character">
+              <span class="bnav-ico">🧑</span>
+              <span class="bnav-lbl">CHARACTER</span>
+            </button>
+            <button class="bnav-card" data-bnav-idx="2" data-bnav-key="inventory">
+              <span class="bnav-ico">🎒</span>
+              <span class="bnav-lbl">INVENTORY</span>
+            </button>
+            <button class="bnav-card" data-bnav-idx="3" data-bnav-key="businesses">
+              <span class="bnav-ico">🏪</span>
+              <span class="bnav-lbl">BUSINESSES</span>
+            </button>
+            <button class="bnav-card" data-bnav-idx="4" data-bnav-key="vehicles">
+              <span class="bnav-ico">🏍️</span>
+              <span class="bnav-lbl">VEHICLES</span>
+            </button>
+            <button class="bnav-card" data-bnav-idx="5" data-bnav-key="properties">
+              <span class="bnav-ico">🏠</span>
+              <span class="bnav-lbl">PROPERTIES</span>
+            </button>
+            <button class="bnav-card" data-bnav-idx="6" data-bnav-key="settings">
+              <span class="bnav-ico">⚙️</span>
+              <span class="bnav-lbl">SETTINGS</span>
+            </button>
+          </div>
+        </div>
+        <button class="bnav-arrow" id="bnav-next" aria-label="Next Category">›</button>
       </div>
     </div>
   </div>
@@ -242,21 +411,20 @@
     <span class="pc-rupees" id="pc-rupees">₹0</span>
   </div>
 
-  <!-- ==================== 12 KM FULL MAP MODAL ==================== -->
-  <div id="fullmap-modal" class="hidden">
-    <div class="fullmap-card">
-      <div class="fullmap-header">
-        <h2>BHAARAT STREETS — 12.4 KM ISLAND</h2>
-        <div class="fullmap-tools">
-          <button class="map-tool-btn" id="map-zoom-out" title="Zoom Out">−</button>
-          <button class="map-tool-btn map-zoom-pct" id="map-zoom-reset" title="Reset Zoom (100%)">100%</button>
-          <button class="map-tool-btn" id="map-zoom-in" title="Zoom In (up to 500%)">+</button>
-          <button class="map-tool-btn" id="map-center-player" title="Center on Player">🎯</button>
-          <button id="close-map-btn">✕</button>
-        </div>
+  <!-- ==================== FULL-SCREEN INTERACTIVE WORLD MAP (100vw × 100vh) ==================== -->
+  <div id="fullmap-modal" class="hidden fullmap-fullscreen">
+    <canvas id="fullmap-canvas"></canvas>
+    <div class="fullmap-floating-top">
+      <div class="fullmap-title-pill">
+        <span class="fullmap-pill-dot"></span>
+        <h2>BHAARAT STREETS — WORLD ATLAS</h2>
       </div>
-      <div class="fullmap-stage">
-        <canvas id="fullmap-canvas" width="680" height="680"></canvas>
+      <div class="fullmap-tools">
+        <button class="map-tool-btn" id="map-zoom-out" title="Zoom Out">−</button>
+        <button class="map-tool-btn map-zoom-pct" id="map-zoom-reset" title="Zoom Out to Full Archipelago">100%</button>
+        <button class="map-tool-btn" id="map-zoom-in" title="Zoom In">+</button>
+        <button class="map-tool-btn map-home-btn" id="map-center-player" title="Return to Player Neighbourhood">🎯 MY LOCATION</button>
+        <button id="close-map-btn" title="Close Map (M / Esc)">✕</button>
       </div>
     </div>
   </div>

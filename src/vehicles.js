@@ -22,6 +22,8 @@ import {
   buildMinimalInterior,
   buildLowDetailProxy
 } from './vehicleDetails.js';
+import { assetManager } from './assets/assetManager.js';
+import { bindAssetInteractivity } from './assets/interactiveAssetBridge.js';
 
 const tireMat = VEH_MATS.tire;
 const rimMat = VEH_MATS.rim;
@@ -639,24 +641,29 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
   const yellowMat = paintMat(0xfacc15, 0.32, 0.25);
   const canvasMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
 
+  // Procedural exterior shell (automatically swaps cleanly when verified RigModels GLB streams in!)
+  const proceduralShell = new THREE.Group();
+  proceduralShell.name = 'ProceduralAutoShell';
+  bodyGroup.add(proceduralShell);
+
   // Lower green chassis body
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.58, 2.35), greenMat);
   base.position.set(0, 0.56, -0.05);
   base.castShadow = true;
-  bodyGroup.add(base);
+  proceduralShell.add(base);
 
   // Yellow upper cowl & nose fairing
   const nose = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.72, 0.72), yellowMat);
   nose.position.set(0, 0.78, 0.92);
   nose.rotation.x = -0.14;
   nose.castShadow = true;
-  bodyGroup.add(nose);
+  proceduralShell.add(nose);
 
   // Windshield frame + glass
   const ws = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.56, 0.05), glassMat);
   ws.position.set(0, 1.38, 0.92);
   ws.rotation.x = -0.18;
-  bodyGroup.add(ws);
+  proceduralShell.add(ws);
 
   // Curved Black Canvas Soft-Top Roof + side pillars
   const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 2.15, 12, 1, false, 0, Math.PI), canvasMat);
@@ -664,21 +671,21 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
   roof.rotation.y = Math.PI / 2;
   roof.position.set(0, 1.48, -0.1);
   roof.castShadow = true;
-  bodyGroup.add(roof);
+  proceduralShell.add(roof);
 
   // Rear back cover
   const backPanel = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.9, 0.12), yellowMat);
   backPanel.position.set(0, 1.25, -1.16);
-  bodyGroup.add(backPanel);
+  proceduralShell.add(backPanel);
 
   // Side iron frame bars
   [-0.64, 0.64].forEach((sx) => {
     const barF = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.95, 6), darkMetalMat);
     barF.position.set(sx, 1.3, 0.72);
-    bodyGroup.add(barF);
+    proceduralShell.add(barF);
     const barM = barF.clone();
     barM.position.z = -0.12;
-    bodyGroup.add(barM);
+    proceduralShell.add(barM);
   });
 
   // Compact lower-intensity Auto-Rickshaw Headlight + Soft Road Pool, Rear Red Tail/Brake Lights & 3 Wheels!
@@ -705,7 +712,24 @@ function buildAutoRickshaw(plateCode, withNpcDriver) {
   addIndicatorPair(bodyGroup, lights, { x: 0.58, y: 0.56, z: -1.24, w: 0.14, h: 0.09, d: 0.08, glowScale: 0.72 });
 
   // Merged procedural exterior details (mudguards, wiper, chrome bumper guard, wing mirrors!)
-  buildAutoExteriorDetails(bodyGroup);
+  buildAutoExteriorDetails(proceduralShell);
+
+  // Async-stream verified RigModels PBR Auto Rickshaw 1980's GLB (1 shared GPU template across all autos!)
+  // Preserves procedural wheels, headlights, taillights, indicators, suspension physics & E-key driving.
+  if (typeof window !== 'undefined') {
+    assetManager
+      .instantiateAsset('auto_rickshaw_1980s', { castShadow: true, receiveShadow: true })
+      .then((inst) => {
+        bindAssetInteractivity(inst, {
+          type: 'vehicle',
+          vehicleBodyGroup: bodyGroup,
+          proceduralShellGroup: proceduralShell
+        });
+      })
+      .catch(() => {
+        // Fallback silently to detailed procedural auto-rickshaw shell if offline or unavailable
+      });
+  }
 
   // Steerable Front Wheel Pivot + Rear Wheels strictly on g (unsprung) so tires ALWAYS stay glued to the road!
   const frontWheelPivots = [];
@@ -1782,6 +1806,7 @@ export function createIndianVehicle(spec) {
     prevSpeedForSusp: 0,
     gears,
     maxGear,
+    gearPattern: category === 'bike' ? (variant === 'splendor' ? 'all_up' : '1_down_5_up') : 'h_pattern',
     gear: 0, // Every vehicle starts in Neutral (N)!
     engineOn: category !== 'bike', // Bikes start OFF so you Kick-Start with Shift + Hold K!
     parkedSeconds: category === 'bike' && !isTraffic ? 15 : 0, // Cold if parked > 10 seconds!

@@ -7,6 +7,8 @@ import {
 } from './textures.js';
 import { INDIAN_SHOPS, THELA_TYPES } from './cityData.js';
 import { createHumanNPC } from './characters.js';
+import { assetManager } from './assets/assetManager.js';
+import { bindAssetInteractivity } from './assets/interactiveAssetBridge.js';
 
 // Shared geometries for stalls, crates, produce heaps & thela parts
 const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.88 });
@@ -578,6 +580,49 @@ export function buildSabziBazar({
   for (let i = 0; i < 8; i++) {
     addBazarStall(-22, -86 + i * 8.5, -Math.PI / 2, 20 + i);
   }
+
+  // Verified RigModels PBR Indian Store 3 GLB Showcase Shops flanking the Azadpur Sabzi Bazar Gate!
+  // Async-streamed with 1 shared GPU template, automatic SmartRender frustum culling & vendor interactivity.
+  const glbStorePlacements = [
+    { x: -75.5, z: -18.5, rotY: 0, shopName: 'Sharma Masale & Kirana Store', vendorName: 'Ramesh Kirana Wala' },
+    { x: -44.5, z: -18.5, rotY: 0, shopName: 'Shree Ganesh Dry Fruits & Tea', vendorName: 'Mahesh Tea Stall' },
+    { x: -89.5, z: -20.5, rotY: 0.25, shopName: 'Bhaarat Desi Bhandar', vendorName: 'Kishore Bhandar' },
+    { x: -30.5, z: -20.5, rotY: -0.25, shopName: 'Gupta Sweets & Namkeen Corner', vendorName: 'Suresh Halwai' }
+  ];
+  glbStorePlacements.forEach((sp, idx) => {
+    const anchor = new THREE.Group();
+    anchor.position.set(sp.x, 0, sp.z);
+    anchor.rotation.y = sp.rotY;
+    bazar.add(anchor);
+
+    // Guaranteed live animated human shopkeeper inside/beside each GLB Indian Store!
+    const vendor = createHumanNPC({ seed: 910 + idx * 31.7, role: 'vendor' });
+    vendor.group.position.set(0, 0.04, 1.45);
+    anchor.add(vendor.group);
+    if (vendorsOut) vendorsOut.push({ npc: vendor, x: sp.x + dx, z: sp.z + dz });
+
+    if (typeof window !== 'undefined') {
+      assetManager
+        .instantiateAsset('indian_store_stall', { castShadow: true, receiveShadow: true })
+        .then((inst) => {
+          anchor.add(inst.group);
+          bindAssetInteractivity(inst, {
+            type: 'shop',
+            worldX: sp.x + dx,
+            worldZ: sp.z + dz,
+            rotY: sp.rotY,
+            shopName: sp.shopName,
+            vendorName: sp.vendorName,
+            interactablesOut,
+            collidersOut
+          });
+        })
+        .catch(() => {
+          // Non-fatal fallback: keep vendor & collider functional even if GLB fails to fetch
+          if (collidersOut) collidersOut.push({ x: sp.x + dx, z: sp.z + dz, radius: 2.0 });
+        });
+    }
+  });
 
   // Central Sabzi Bazar Aisles packed with Indian Thelas (each with its own vendor!)
   const aisleRows = [-78, -58, -38];

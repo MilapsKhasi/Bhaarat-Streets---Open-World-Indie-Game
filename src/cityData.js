@@ -1,13 +1,55 @@
-// BHAARAT STREETS — 12.4 km × 12.4 km Natural 3D Island Open World Configuration
-export const WORLD_HALF = 6200; // -6200m to +6200m = 12.4 km × 12.4 km playable ocean & island!
-export const CHUNK_SIZE = 240;  // Streamed Render-Master content chunks (240m × 240m)
+// BHAARAT STREETS — 51.0 km × 24.0 km (945 km²) 3-Island Natural 3D Open World Configuration
+export const WORLD_HALF = 6200; // Island 1 canonical half-extent (-6200m to +6200m) — 100% PRESERVED!
+export const WORLD_BOUNDS = {
+  minX: -6200,
+  maxX: 46200, // 52.4 km X span (Island 1: 12 km + Island 2: 24 km + Island 3: 15 km + coastal sea margins)
+  minZ: -12400,
+  maxZ: 12400  // 24.8 km Z span (24 km Island 2 height + N/S coastal sea margins)
+};
+export const CHUNK_SIZE = 240;  // Streamed SmartRender content chunks (240m × 240m)
 export const ROAD_WIDTH = 16;   // Wide 2-way Indian highway / boulevard
 export const SEA_LEVEL = 0;
 
-// All 8 Authentic Districts matching the Bhaarat Streets 2D Reference Map!
+// Canonical 3-Island Archipelago Metadata (144 + 576 + 225 = 945 km²)
+export const ISLANDS = [
+  {
+    id: 1,
+    name: 'ISLAND 1 — BHAARAT WEST',
+    sizeKm: 12,
+    areaKm2: 144,
+    center: { x: 0, z: 0 },
+    bounds: { minX: -6200, maxX: 6200, minZ: -6200, maxZ: 6200 }
+  },
+  {
+    id: 2,
+    name: 'ISLAND 2 — MAHA BHAARAT METRO',
+    sizeKm: 24,
+    areaKm2: 576,
+    center: { x: 18400, z: 0 },
+    bounds: { minX: 6400, maxX: 30400, minZ: -12000, maxZ: 12000 }
+  },
+  {
+    id: 3,
+    name: 'ISLAND 3 — PURVA COASTAL ISLE',
+    sizeKm: 15,
+    areaKm2: 225,
+    center: { x: 38100, z: 0 },
+    bounds: { minX: 30600, maxX: 45600, minZ: -7500, maxZ: 7500 }
+  }
+];
+
+export function getIslandAt(x, z) {
+  if (x < 6150) return ISLANDS[0];
+  if (x < 30500) return ISLANDS[1];
+  return ISLANDS[2];
+}
+
+// All 19 Authentic Districts across all 3 Islands (Island 1's 8 districts 100% preserved!)
 export const DISTRICTS = [
+  // ==================== ISLAND 1 (12×12 KM • 144 KM² — UNTOUCHED!) ====================
   {
     id: 'corporate_zone',
+    islandId: 1,
     name: 'CORPORATE ZONE',
     sub: 'High-Rise Towers, Business Plazas & Riverfront',
     color: '#64748b',
@@ -17,6 +59,7 @@ export const DISTRICTS = [
   },
   {
     id: 'retail_shops',
+    islandId: 1,
     name: 'RETAIL SHOPS',
     sub: 'Kirana • Mithai • Kapda • Electronics • Chai Tapri',
     color: '#e91e63',
@@ -26,6 +69,7 @@ export const DISTRICTS = [
   },
   {
     id: 'sabzi_mandi',
+    islandId: 1,
     name: 'SABZI MANDI',
     sub: 'Azadpur Wholesale Market, Stalls & Street Thelas',
     color: '#ff9933',
@@ -35,6 +79,7 @@ export const DISTRICTS = [
   },
   {
     id: 'hills_nature',
+    islandId: 1,
     name: 'HILLS & NATURE',
     sub: 'Lush Green Hills, Winding Mountain Roads & Lagoon',
     color: '#22c55e',
@@ -44,6 +89,7 @@ export const DISTRICTS = [
   },
   {
     id: 'port_area',
+    islandId: 1,
     name: 'PORT AREA',
     sub: 'Container Docks, Gantry Cranes & Cargo Warehouses',
     color: '#0ea5e9',
@@ -53,6 +99,7 @@ export const DISTRICTS = [
   },
   {
     id: 'residency',
+    islandId: 1,
     name: 'RESIDENCY',
     sub: 'Indian Flats, Balconies, Colony Streets & Local Shops',
     color: '#3b82f6',
@@ -62,6 +109,7 @@ export const DISTRICTS = [
   },
   {
     id: 'airport',
+    islandId: 1,
     name: 'BHAARAT AIRPORT',
     sub: 'Runways, Taxiways, ATC Tower & Airliners',
     color: '#94a3b8',
@@ -71,20 +119,144 @@ export const DISTRICTS = [
   },
   {
     id: 'beach',
+    islandId: 1,
     name: 'BEACH & LIGHTHOUSE',
     sub: 'Golden Sandy Coastline, Palms & Iconic Lighthouse',
     color: '#facc15',
     center: { x: 4450, z: 1350 },
     radius: 1550,
     teleport: { x: 4520, z: 1350 }
+  },
+
+  // ==================== ISLAND 2 (24×24 KM • 576 KM² — MEGA METRO ISLAND!) ====================
+  {
+    id: 'i2_mountains',
+    islandId: 2,
+    name: 'NORTHERN PEAKS',
+    sub: 'Highland Ridges, Emerald Caldera Lake & Mountain Passes',
+    color: '#16a34a',
+    center: { x: 15600, z: -7400 },
+    radius: 4400,
+    teleport: { x: 14600, z: -7200 }
+  },
+  {
+    id: 'i2_industrial',
+    islandId: 2,
+    name: 'INDUSTRIAL ZONE',
+    sub: 'Heavy Manufacturing Plants, Freight Yards & Power Towers',
+    color: '#78716c',
+    center: { x: 24200, z: -6200 },
+    radius: 4200,
+    teleport: { x: 24200, z: -5600 }
+  },
+  {
+    id: 'i2_business',
+    islandId: 2,
+    name: 'BUSINESS DISTRICT',
+    sub: 'Financial Avenues, Commercial Towers & Tech Campuses',
+    color: '#475569',
+    center: { x: 12200, z: -1200 },
+    radius: 3800,
+    teleport: { x: 12200, z: -1200 }
+  },
+  {
+    id: 'i2_megacity',
+    islandId: 2,
+    name: 'MEGA CITY CENTER',
+    sub: 'Iconic Glass Skyscrapers, Grand Boulevards & Metro Plaza',
+    color: '#0284c7',
+    center: { x: 18400, z: -600 },
+    radius: 4000,
+    teleport: { x: 18400, z: -600 }
+  },
+  {
+    id: 'i2_residential',
+    islandId: 2,
+    name: 'RESIDENTIAL ZONE',
+    sub: 'Planned Indian Township Blocks, Gardens & Markets',
+    color: '#2563eb',
+    center: { x: 24400, z: -600 },
+    radius: 3800,
+    teleport: { x: 24400, z: -600 }
+  },
+  {
+    id: 'i2_university',
+    islandId: 2,
+    name: 'UNIVERSITY',
+    sub: 'National University Campus, Sports Stadium & Hostels',
+    color: '#7c3aed',
+    center: { x: 12400, z: 4800 },
+    radius: 3800,
+    teleport: { x: 12400, z: 4600 }
+  },
+  {
+    id: 'i2_central_park',
+    islandId: 2,
+    name: 'CENTRAL PARK',
+    sub: 'Vast Urban Forest, Boating Lake & Botanical Trails',
+    color: '#15803d',
+    center: { x: 18400, z: 6200 },
+    radius: 4000,
+    teleport: { x: 18400, z: 5400 }
+  },
+  {
+    id: 'i2_trade',
+    islandId: 2,
+    name: 'TRADE ZONE',
+    sub: 'Mega Container Port, Cargo Terminals & Shipping Docks',
+    color: '#ea580c',
+    center: { x: 24400, z: 5800 },
+    radius: 4200,
+    teleport: { x: 24200, z: 5400 }
+  },
+
+  // ==================== ISLAND 3 (15×15 KM • 225 KM² — EASTERN COASTAL ISLE!) ====================
+  {
+    id: 'i3_nature_valley',
+    islandId: 3,
+    name: 'NATURE VALLEY',
+    sub: 'Emerald Mountain Bowl, Highland Lake & Scenic Loop',
+    color: '#22c55e',
+    center: { x: 37200, z: -3200 },
+    radius: 4400,
+    teleport: { x: 37200, z: -2400 }
+  },
+  {
+    id: 'i3_fisherman',
+    islandId: 3,
+    name: "FISHERMAN'S VILLAGE",
+    sub: 'Coastal Timber Cottages, Fishing Jetties & Harbour',
+    color: '#0891b2',
+    center: { x: 41600, z: -200 },
+    radius: 3400,
+    teleport: { x: 41200, z: -200 }
+  },
+  {
+    id: 'i3_tourist',
+    islandId: 3,
+    name: 'TOURIST ZONE',
+    sub: 'Beachfront Resorts, Amphitheatre & Southern Lighthouse',
+    color: '#f59e0b',
+    center: { x: 38400, z: 3800 },
+    radius: 4200,
+    teleport: { x: 38400, z: 3600 }
   }
 ];
 
+const DISTRICTS_BY_ISLAND = {
+  1: DISTRICTS.filter((d) => d.islandId === 1),
+  2: DISTRICTS.filter((d) => d.islandId === 2),
+  3: DISTRICTS.filter((d) => d.islandId === 3)
+};
+
+// Island-isolated district lookup: guarantees Island 2/3 NEVER steal chunks from Island 1!
 export function getDistrictAt(x, z) {
-  let best = DISTRICTS[0];
+  const island = getIslandAt(x, z);
+  const pool = DISTRICTS_BY_ISLAND[island.id] || DISTRICTS;
+  let best = pool[0];
   let bestScore = Infinity;
-  for (let i = 0; i < DISTRICTS.length; i++) {
-    const d = DISTRICTS[i];
+  for (let i = 0; i < pool.length; i++) {
+    const d = pool[i];
     const dist = Math.hypot(x - d.center.x, z - d.center.z) / d.radius;
     if (dist < bestScore) {
       bestScore = dist;

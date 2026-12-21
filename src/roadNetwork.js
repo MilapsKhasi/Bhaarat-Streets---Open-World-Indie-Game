@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROAD_WIDTH } from './cityData.js';
+import { ROAD_WIDTH, getDistrictAt } from './cityData.js';
 import {
   getLandMask,
   getTerrainHeight,
@@ -18,6 +18,12 @@ import {
   getAsphaltRoughnessTexture,
   getPlasterBumpTexture
 } from './textures.js';
+import {
+  EXPANDED_MAJOR_ROADS,
+  EXPANDED_INTERNAL_STREETS,
+  EXPANDED_INTERSECTIONS,
+  EXPANDED_ROUNDABOUTS
+} from './expandedRoads.js';
 
 /**
  * BHAARAT STREETS — CURVED 3D ROAD NETWORK, ARCHITECTURAL BRIDGES,
@@ -108,6 +114,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: true,
     lamps: true,
+    terminalStart: true, // Port Pier 1 Cargo Dock Head
     points: [
       [-4450, -2950],
       [-3250, -2850],
@@ -127,6 +134,7 @@ export const ROAD_DEFINITIONS = [
     traffic: true,
     lamps: true,
     points: [
+      [-4360, 1850],
       [-3850, 1780],
       [-2350, 1720],
       [-1150, 1450],
@@ -175,6 +183,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: false,
     lamps: true,
+    terminalEnd: true, // Lighthouse Headland Courtyard
     points: [
       [3880, -120],
       [4420, -210],
@@ -206,7 +215,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: true,
     lamps: true,
-    points: [[-880, -1180], [-280, -1080], [280, -1150], [880, -1220], [1380, -1120]]
+    points: [[-880, -1180], [-280, -1080], [280, -1150], [880, -1220], [1460, -1140], [2020, -1120]]
   },
   {
     name: 'Corporate North Boulevard',
@@ -214,7 +223,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: true,
     lamps: true,
-    points: [[-650, -2220], [180, -2380], [1080, -2250], [1780, -1980]]
+    points: [[-1580, -2060], [-650, -2220], [180, -2380], [1080, -2250], [1780, -1980]]
   },
   {
     name: 'Residency Inner Crescent N',
@@ -230,7 +239,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: true,
     lamps: true,
-    points: [[3320, -4550], [3440, -3650], [3340, -2780], [3220, -1920], [3380, -1280]]
+    points: [[3320, -4550], [3440, -3650], [3340, -2780], [3220, -1920], [3420, -1280], [3920, -1080]]
   },
   {
     name: 'Residency Colony Street',
@@ -246,7 +255,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: true,
     lamps: true,
-    points: [[-3550, 210], [-2980, 140], [-2450, 180], [-1820, 240], [-1240, 160]]
+    points: [[-3960, 180], [-3550, 210], [-2980, 140], [-2450, 180], [-1820, 240], [-1240, 160]]
   },
   {
     name: 'Sabzi Mandi Cross Road',
@@ -278,6 +287,7 @@ export const ROAD_DEFINITIONS = [
     closed: false,
     traffic: true,
     lamps: true,
+    terminalEnd: true, // SE Sea Fort Gate
     points: [[4150, 3450], [4260, 3780], [4315, 4055]]
   }
 ];
@@ -318,6 +328,8 @@ const INTERNAL_CITY_STREETS = [
     points: [[4120, -4140], [4120, -3560], [4120, -2880], [4120, -2520], [4120, -2180], [4120, -1440]] },
   { name: 'Residency Parkside Lane', width: 9, closed: false, traffic: false, lamps: false, isInternal: true,
     points: [[4420, -3650], [4440, -3180], [4460, -2680], [4440, -2250], [4380, -1650]] },
+  { name: 'Residency West Perimeter Rd', width: 10.5, closed: false, traffic: true, lamps: true, isInternal: true,
+    points: [[2480, -4180], [2240, -3860], [2220, -3560], [2350, -3280], [2320, -2880], [2340, -2520], [2260, -1780], [2420, -1460]] },
 
   // ===========================================================================
   // 2. CORPORATE ZONE (Wide Urban Downtown Blocks, Service Lanes & Riverfront Promenade!)
@@ -339,7 +351,7 @@ const INTERNAL_CITY_STREETS = [
   { name: 'Corporate Mid-Tower Rd', width: 11.5, closed: false, traffic: true, lamps: true, isInternal: true,
     points: [[-1480, -1460], [-920, -1460], [-140, -1460], [660, -1460], [1460, -1460], [1920, -1420]] },
   { name: 'Corporate Riverfront Promenade', width: 11, closed: false, traffic: true, lamps: true, isInternal: true,
-    points: [[-1180, -780], [-520, -750], [-140, -740], [660, -760], [1460, -820], [2180, -960]] },
+    points: [[-920, -780], [-520, -750], [-140, -740], [660, -760], [1460, -820], [2180, -960]] },
   { name: 'Corporate Parking Access N', width: 9.5, closed: false, traffic: false, lamps: true, isInternal: true,
     points: [[-920, -2640], [-360, -2680], [180, -2720], [740, -2640], [1220, -2420]] },
   { name: 'West Corporate Connector', width: 11, closed: false, traffic: true, lamps: true, isInternal: true,
@@ -349,7 +361,7 @@ const INTERNAL_CITY_STREETS = [
   // 3. SABZI MANDI (Dense Slightly-Irregular Market Streets & Narrow Commercial Lanes!)
   // ===========================================================================
   { name: 'Mandi North Wholesale Lane', width: 9.5, closed: false, traffic: true, lamps: true, isInternal: true,
-    points: [[-3620, -740], [-3080, -710], [-2440, -740], [-1860, -720], [-1420, -680]] },
+    points: [[-3620, -740], [-3080, -710], [-2440, -740], [-1860, -720], [-1540, -560]] },
   { name: 'Mandi Grain Bazaar St', width: 9.5, closed: false, traffic: true, lamps: true, isInternal: true,
     points: [[-3860, -340], [-3300, -310], [-2860, -360], [-2400, -340], [-1880, -300], [-1250, -320]] },
   { name: 'Mandi South Produce Lane', width: 9.5, closed: false, traffic: true, lamps: true, isInternal: true,
@@ -383,7 +395,7 @@ const INTERNAL_CITY_STREETS = [
   { name: 'South City East-West Ave 1', width: 10, closed: false, traffic: true, lamps: true, isInternal: true,
     points: [[1920, 2960], [2380, 2960], [2820, 2960], [3260, 2960], [3600, 2960]] },
   { name: 'South City East-West Ave 2', width: 9.5, closed: false, traffic: false, lamps: true, isInternal: true,
-    points: [[1760, 3480], [2220, 3480], [2680, 3480], [3120, 3480], [3500, 3480]] },
+    points: [[1760, 3480], [2220, 3480], [2680, 3480], [3120, 3480], [3460, 3480]] },
   { name: 'Retail Market St 1', width: 10.5, closed: false, traffic: true, lamps: true, isInternal: true,
     points: [[980, 820], [980, 1280], [980, 1620]] },
   { name: 'Retail Market St 2', width: 10.5, closed: false, traffic: true, lamps: true, isInternal: true,
@@ -434,6 +446,10 @@ const INTERNAL_CITY_STREETS = [
     points: [[-2380, -3820], [-2380, -3180], [-2380, -2520]] },
   { name: 'Port East Yard Connector', width: 11, closed: false, traffic: false, lamps: true, isInternal: true,
     points: [[-1860, -3880], [-1860, -3140], [-1860, -2280]] },
+  { name: 'Port West Pier Spine', width: 12.5, closed: false, traffic: true, lamps: true, isInternal: true,
+    points: [[-4120, -3320], [-4120, -2950], [-4120, -2560]] },
+  { name: 'Hills-Port Ridge Connector', width: 10.5, closed: false, traffic: true, lamps: false, mountain: true, isInternal: true,
+    points: [[-1460, -3080], [-1560, -3240], [-1680, -3380]] },
 
   // ===========================================================================
   // 6. HILLS & NATURE (Organic Terrain-Following Curved Mountain Roads — NO Grids!)
@@ -456,8 +472,8 @@ const INTERNAL_CITY_STREETS = [
     points: [[2620, 2120], [3140, 2140], [3610, 2160], [4420, 2220]] },
   { name: 'Beach South Cove Access', width: 9.5, closed: false, traffic: false, lamps: true, isInternal: true,
     points: [[2780, 2960], [3580, 2960], [4240, 2980]] },
-  { name: 'Lighthouse North Beach Lane', width: 9.5, closed: false, traffic: false, lamps: true, isInternal: true,
-    points: [[3980, 420], [4340, 460], [4620, 520]] },
+  { name: 'Lighthouse North Beach Lane', width: 9.5, closed: false, traffic: false, lamps: true, isInternal: true, terminalEnd: true,
+    points: [[3980, 420], [4340, 460], [4560, 500]] },
 
   // ===========================================================================
   // 8. AIRPORT PERIMETER & SW SECTOR (Preserves Runways 100%, Adds Cargo & Access Roads!)
@@ -475,7 +491,9 @@ const INTERNAL_CITY_STREETS = [
   { name: 'SW Airport South Connector 2', width: 10, closed: false, traffic: true, lamps: true, isInternal: true,
     points: [[-1650, 3360], [-1650, 3760], [-1650, 4180]] },
   { name: 'SW Coast West Access', width: 10, closed: false, traffic: false, lamps: true, isInternal: true,
-    points: [[-4320, 2320], [-4050, 2380], [-3780, 2480]] }
+    points: [[-4320, 2320], [-4050, 2380], [-3780, 2480]] },
+  { name: 'Airport East Perimeter Blvd', width: 11, closed: false, traffic: true, lamps: true, isInternal: true,
+    points: [[-720, 1680], [-720, 2240], [-720, 2820], [-720, 3420], [-850, 3920]] }
 ];
 
 // Spatial hash grid of road cells (cell size = 18m) so buildings & trees align crisply right beside EVERY street without overlapping asphalt!
@@ -528,6 +546,15 @@ export function buildCurvedRoadNetwork(scene) {
   const networkGroup = new THREE.Group();
   const trafficRoutes = [];
   const mapRoadPolylines = [];
+  const roadRecords = [];
+  const bridgeRecords = [];
+  const intersectionRecords = [];
+  const roundaboutRecords = [];
+  const builtRoadSamples = []; // Canonical sampled network for exact endpoint snapping & connectivity graph
+  let roadSeq = 0;
+  let bridgeSeq = 0;
+  let clippedCount = 0;
+  let droppedCount = 0;
 
   const baseRoadTex = getRoadTexture();
   const localStreetTex = getLocalStreetTexture();
@@ -1138,15 +1165,107 @@ export function buildCurvedRoadNetwork(scene) {
       }
     });
 
-    mapRoadPolylines.push({
+    roadSeq++;
+    const roadId = `road_${String(roadSeq).padStart(3, '0')}`;
+    const roadTier = isInternal ? 'street' : (def.mountain ? 'mountain' : (def.width >= 15 ? 'highway' : 'avenue'));
+    const midPt = pts[Math.floor(pts.length * 0.5)];
+    const roadDistrict = getDistrictAt(midPt.x, midPt.z);
+
+    // Collect unique SmartRender chunk keys spanned by this road
+    const chunkKeySet = new Set();
+    let roadLengthMeters = 0;
+    for (let i = 0; i < pts.length; i++) {
+      chunkKeySet.add(`${Math.floor(pts[i].x / ROAD_CHUNK_SIZE)},${Math.floor(pts[i].z / ROAD_CHUNK_SIZE)}`);
+      if (i > 0) roadLengthMeters += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    }
+
+    // Export every bridge span as a first-class WorldRegistry object!
+    const roadBridgeSpans = [];
+    bridgeSpans.forEach((span) => {
+      if (span.end - span.start < 2) return;
+      bridgeSeq++;
+      const sPt = pts[span.start];
+      const mPt = pts[Math.floor((span.start + span.end) * 0.5)];
+      const ePt = pts[span.end];
+      const bLen = Math.hypot(ePt.x - sPt.x, ePt.z - sPt.z);
+      const bPts = [];
+      for (let k = span.start; k <= span.end; k++) {
+        bPts.push([pts[k].x, pts[k].z]);
+      }
+      const bRec = {
+        id: `bridge_${String(bridgeSeq).padStart(3, '0')}`,
+        name: `${def.name} Bridge`,
+        subType: def.signatureBridge ? 'cable_stayed' : 'arched_viaduct',
+        roadId,
+        districtId: getDistrictAt(mPt.x, mPt.z).id,
+        x: mPt.x,
+        y: mPt.y,
+        z: mPt.z,
+        rotY: Math.atan2(ePt.x - sPt.x, ePt.z - sPt.z),
+        width: def.width,
+        depth: bLen,
+        height: def.signatureBridge ? 38 : 14,
+        startX: sPt.x,
+        startZ: sPt.z,
+        endX: ePt.x,
+        endZ: ePt.z,
+        lengthMeters: Math.round(bLen),
+        pts: bPts,
+        chunkKey: `${Math.floor(mPt.x / ROAD_CHUNK_SIZE)},${Math.floor(mPt.z / ROAD_CHUNK_SIZE)}`,
+        assetRef: 'buildCurvedRoadNetwork'
+      };
+      bridgeRecords.push(bRec);
+      roadBridgeSpans.push(bRec.id);
+    });
+
+    const mapPolyEntry = {
+      id: roadId,
       name: def.name,
       width: def.width,
-      tier: isInternal ? 'street' : (def.width >= 15 ? 'highway' : 'avenue'),
-      pts: mapPoly
+      tier: roadTier,
+      closed: !!def.closed,
+      pts: mapPoly,
+      bridgeSpans: roadBridgeSpans
+    };
+    mapRoadPolylines.push(mapPolyEntry);
+
+    roadRecords.push({
+      id: roadId,
+      name: def.name,
+      subType: roadTier,
+      tier: roadTier,
+      width: def.width,
+      depth: Math.round(roadLengthMeters),
+      height: 0.4,
+      closed: !!def.closed,
+      terminalStart: !!def.terminalStart,
+      terminalEnd: !!def.terminalEnd,
+      districtId: roadDistrict.id,
+      x: midPt.x,
+      y: midPt.y,
+      z: midPt.z,
+      rotY: 0,
+      lengthMeters: Math.round(roadLengthMeters),
+      pts: mapPoly,
+      bridgeIds: roadBridgeSpans,
+      chunkKeys: Array.from(chunkKeySet),
+      chunkKey: `${Math.floor(midPt.x / ROAD_CHUNK_SIZE)},${Math.floor(midPt.z / ROAD_CHUNK_SIZE)}`,
+      connectedRoadIds: [],
+      assetRef: 'buildCurvedRoadNetwork'
+    });
+
+    builtRoadSamples.push({
+      id: roadId,
+      name: def.name,
+      closed: !!def.closed,
+      terminalStart: !!def.terminalStart,
+      terminalEnd: !!def.terminalEnd,
+      pts: pts.map((p) => ({ x: p.x, z: p.z, y: p.y }))
     });
 
     if (def.traffic && pts.length >= 4) {
       trafficRoutes.push({
+        id: roadId,
         name: def.name,
         closed: def.closed,
         width: def.width,
@@ -1155,36 +1274,142 @@ export function buildCurvedRoadNetwork(scene) {
     }
   }
 
-  // 1. Build ALL 17 Existing Major Highways & District Avenues FIRST (100% preserved!)
-  ROAD_DEFINITIONS.forEach((def) => {
+  // Helper: smoothly snaps open road endpoints onto the nearest existing road centerline (eliminating dangling gaps!)
+  function snapOpenEndpoints(rawPts, def, allowWaterBridge = false) {
+    if (def.closed || rawPts.length < 2 || builtRoadSamples.length === 0) return rawPts;
+    const isInternal = !!def.isInternal;
+    const stepLen = isInternal ? 22 : 20;
+    const maxSnapDist = isInternal ? 360 : 340;
+
+    const findBestAnchor = (endPt, dirX, dirZ) => {
+      let best = null;
+      let bestScore = Infinity;
+      for (let r = 0; r < builtRoadSamples.length; r++) {
+        const sample = builtRoadSamples[r];
+        for (let k = 0; k < sample.pts.length; k++) {
+          const cand = sample.pts[k];
+          const dx = cand.x - endPt.x;
+          const dz = cand.z - endPt.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 5 || d > maxSnapDist) continue;
+          // Prefer continuing forward rather than sharp hairpins when multiple roads are nearby
+          const dot = (dx * dirX + dz * dirZ) / d;
+          if (dot < -0.55 && d > 55) continue;
+          const score = d * (dot < 0 ? 1.35 : (1.0 - dot * 0.22));
+          if (score < bestScore) {
+            // Verify path between endPt and cand stays on safe dry land (or shallow bridgeable water for major roads)
+            const steps = Math.max(2, Math.ceil(d / 20));
+            let ok = true;
+            for (let s = 1; s < steps; s++) {
+              const t = s / steps;
+              const mx = endPt.x + dx * t;
+              const mz = endPt.z + dz * t;
+              if (isInternal) {
+                if (!isSafeInternalLand(mx, mz)) { ok = false; break; }
+              } else if (!allowWaterBridge && getLandMask(mx, mz) < 16) {
+                ok = false; break;
+              }
+            }
+            if (ok) {
+              bestScore = score;
+              best = cand;
+            }
+          }
+        }
+      }
+      return best;
+    };
+
+    const makeBridgePoints = (fromPt, toPt) => {
+      const dist = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
+      const count = Math.max(1, Math.ceil(dist / stepLen));
+      const added = [];
+      for (let s = 1; s <= count; s++) {
+        const t = s / count;
+        const nx = fromPt.x + (toPt.x - fromPt.x) * t;
+        const nz = fromPt.z + (toPt.z - fromPt.z) * t;
+        const ty = getTerrainHeight(nx, nz);
+        const isOverW = !isInternal && ty < 2.2;
+        const deckY = isOverW ? (def.signatureBridge ? 14.5 : 11.4) : ty + (isInternal ? 0.32 : 0.34);
+        added.push({ x: nx, z: nz, y: deckY, terrainY: ty, isBridge: isOverW });
+      }
+      return added;
+    };
+
+    let result = rawPts;
+
+    // Snap START if not an intentional terminal cul-de-sac
+    if (!def.terminalStart) {
+      const p0 = result[0];
+      const p1 = result[1];
+      const len0 = Math.hypot(p0.x - p1.x, p0.z - p1.z) || 1;
+      const anchor = findBestAnchor(p0, (p0.x - p1.x) / len0, (p0.z - p1.z) / len0);
+      if (anchor) {
+        const ext = makeBridgePoints(p0, anchor).reverse();
+        result = [...ext, ...result];
+      }
+    }
+
+    // Snap END if not an intentional terminal cul-de-sac
+    if (!def.terminalEnd) {
+      const pN = result[result.length - 1];
+      const pPrev = result[result.length - 2];
+      const lenN = Math.hypot(pN.x - pPrev.x, pN.z - pPrev.z) || 1;
+      const anchor = findBestAnchor(pN, (pN.x - pPrev.x) / lenN, (pN.z - pPrev.z) / lenN);
+      if (anchor) {
+        const ext = makeBridgePoints(pN, anchor);
+        result = [...result, ...ext];
+      }
+    }
+
+    return result;
+  }
+
+  // 1. Build ALL Existing Island 1 + Expanded Island 2/3 Major Highways & Inter-Island Bridges FIRST!
+  //    Closed rings first so open highways & ocean bridges snap seamlessly to ring junctions!
+  const allMajorDefs = [...ROAD_DEFINITIONS, ...EXPANDED_MAJOR_ROADS];
+  const orderedMajorDefs = [
+    ...allMajorDefs.filter((d) => d.closed),
+    ...allMajorDefs.filter((d) => !d.closed)
+  ];
+  orderedMajorDefs.forEach((def) => {
     const ctrlPts = def.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const curve = new THREE.CatmullRomCurve3(ctrlPts, def.closed, 'catmullrom', 0.48);
     const totalLen = curve.getLength();
-    const stepLen = 20;
+    const stepLen = def.islandId && def.islandId > 1 ? 28 : 20;
     const samples = Math.max(14, Math.ceil(totalLen / stepLen));
 
-    const pts = [];
+    let pts = [];
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
       const p = curve.getPointAt(t);
       const terrainY = getTerrainHeight(p.x, p.z);
       const isOverWater = terrainY < 2.2;
-      const deckHeight = def.signatureBridge ? 14.5 : 11.4;
+      const deckHeight = def.signatureBridge ? 15.5 : 11.4;
       const rawY = isOverWater ? deckHeight : terrainY + 0.34;
       pts.push({ x: p.x, z: p.z, y: rawY, terrainY, isBridge: isOverWater });
     }
+    pts = snapOpenEndpoints(pts, def, true);
     processRoadPoints(def, pts);
   });
 
-  // 2. Build ALL Interconnected Internal Indian City Streets (clipped strictly to dry land & clear of landmarks!)
-  INTERNAL_CITY_STREETS.forEach((def) => {
+  // 2. Build ALL Interconnected Internal Indian City Streets across all 3 Islands!
+  const allInternalDefs = [...INTERNAL_CITY_STREETS, ...EXPANDED_INTERNAL_STREETS];
+  const perimeterNames = new Set(['Residency West Perimeter Rd', 'Airport East Perimeter Blvd', 'Port West Pier Spine', 'Hills-Port Ridge Connector']);
+  const orderedInternalDefs = [
+    ...allInternalDefs.filter((d) => perimeterNames.has(d.name)),
+    ...allInternalDefs.filter((d) => !perimeterNames.has(d.name))
+  ];
+  orderedInternalDefs.forEach((def) => {
     const ctrlPts = def.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
     const curve = new THREE.CatmullRomCurve3(ctrlPts, false, 'catmullrom', 0.28);
     const totalLen = curve.getLength();
-    const stepLen = 24;
+    const stepLen = def.islandId && def.islandId > 1 ? 30 : 24;
     const samples = Math.max(10, Math.ceil(totalLen / stepLen));
 
+    let runs = [];
     let run = [];
+    let blocked = 0;
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
       const p = curve.getPointAt(t);
@@ -1192,12 +1417,82 @@ export function buildCurvedRoadNetwork(scene) {
         const terrainY = getTerrainHeight(p.x, p.z);
         run.push({ x: p.x, z: p.z, y: terrainY + 0.32, terrainY, isBridge: false });
       } else {
-        if (run.length >= 3) processRoadPoints(def, run);
+        blocked++;
+        if (run.length >= 3) runs.push(run);
         run = [];
       }
     }
-    if (run.length >= 3) processRoadPoints(def, run);
+    if (run.length >= 3) runs.push(run);
+    if (runs.length === 0) droppedCount++;
+    else if (blocked > 0) clippedCount++;
+    runs.forEach((seg) => {
+      const snapped = snapOpenEndpoints(seg, def, false);
+      processRoadPoints(def, snapped);
+    });
   });
+
+  // Compute real Road Connectivity Graph across the finalized network!
+  let connectedOpenEnds = 0;
+  let intentionalCulDeSacs = 0;
+  let unconnectedGaps = 0;
+  for (let i = 0; i < builtRoadSamples.length; i++) {
+    const a = builtRoadSamples[i];
+    const recA = roadRecords[i];
+    const connSet = new Set();
+
+    // Check intersections & endpoint connections with every other road
+    for (let j = 0; j < builtRoadSamples.length; j++) {
+      if (i === j) continue;
+      const b = builtRoadSamples[j];
+      let linked = false;
+      for (let ia = 0; ia < a.pts.length && !linked; ia += 2) {
+        const pa = a.pts[ia];
+        for (let ib = 0; ib < b.pts.length; ib += 2) {
+          const pb = b.pts[ib];
+          if ((pa.x - pb.x) ** 2 + (pa.z - pb.z) ** 2 <= 42 * 42) {
+            connSet.add(b.id);
+            linked = true;
+            break;
+          }
+        }
+      }
+    }
+    recA.connectedRoadIds = Array.from(connSet);
+
+    if (!a.closed) {
+      const ends = [
+        { pt: a.pts[0], isTerminal: a.terminalStart },
+        { pt: a.pts[a.pts.length - 1], isTerminal: a.terminalEnd }
+      ];
+      ends.forEach(({ pt, isTerminal }) => {
+        if (isTerminal) {
+          intentionalCulDeSacs++;
+          return;
+        }
+        let minD = Infinity;
+        for (let j = 0; j < builtRoadSamples.length; j++) {
+          if (i === j) continue;
+          const bPts = builtRoadSamples[j].pts;
+          for (let k = 0; k < bPts.length; k++) {
+            const d = Math.hypot(pt.x - bPts[k].x, pt.z - bPts[k].z);
+            if (d < minD) minD = d;
+          }
+        }
+        if (minD <= 45) connectedOpenEnds++;
+        else unconnectedGaps++;
+      });
+    }
+  }
+  const connectivityStats = {
+    totalSourceDefs: allMajorDefs.length + allInternalDefs.length,
+    totalBuiltRoads: roadRecords.length,
+    totalBridges: bridgeRecords.length,
+    connectedOpenEnds,
+    intentionalCulDeSacs,
+    unconnectedGaps,
+    clippedRoads: clippedCount,
+    droppedRoads: droppedCount
+  };
 
   // --- MAJOR & INTERNAL INTERSECTION PADS WITH ZEBRA CROSSINGS (assigned to their 480m Road Chunks!) ---
   const zebraMat = new THREE.MeshStandardMaterial({
@@ -1224,7 +1519,8 @@ export function buildCurvedRoadNetwork(scene) {
     { x: -40, z: 2240, r: 11 },
     { x: 880, z: 2820, r: 11 },
     { x: -3520, z: -3320, r: 12 },
-    { x: 3620, z: 2160, r: 10 }
+    { x: 3620, z: 2160, r: 10 },
+    ...EXPANDED_INTERSECTIONS
   ];
   const rbAsphaltMat = new THREE.MeshStandardMaterial({
     color: 0x4e535b,
@@ -1233,7 +1529,17 @@ export function buildCurvedRoadNetwork(scene) {
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3
   });
-  intersections.forEach((ix) => {
+  // Shared Indian Traffic Signal Pole Geometries & Live Phase Emissive Materials (0 extra lights, 60 FPS!)
+  const sigPoleGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.4, 7);
+  const sigArmGeo = new THREE.BoxGeometry(2.6, 0.14, 0.14);
+  const sigBoxGeo = new THREE.BoxGeometry(0.46, 1.24, 0.36);
+  const sigLampGeo = new THREE.SphereGeometry(0.125, 8, 6);
+  const sigBodyMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.55, metalness: 0.55 });
+  const sigRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.2, roughness: 0.2 });
+  const sigAmberMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.15, roughness: 0.2 });
+  const sigGreenMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.15, roughness: 0.2 });
+
+  intersections.forEach((ix, idx) => {
     const gy = getTerrainHeight(ix.x, ix.z);
     if (gy < 2.2) return;
     const ich = getRoadChunk(ix.x, ix.z);
@@ -1246,6 +1552,22 @@ export function buildCurvedRoadNetwork(scene) {
     noteChunkY(ich, gy - 1, topY + 2);
     registerRoadPad(ix.x, ix.z, ix.r, 3.4, topY);
 
+    intersectionRecords.push({
+      id: `junction_${String(idx + 1).padStart(3, '0')}`,
+      name: `4-Way Junction #${idx + 1}`,
+      districtId: getDistrictAt(ix.x, ix.z).id,
+      x: ix.x,
+      y: topY,
+      z: ix.z,
+      rotY: 0,
+      radius: ix.r,
+      width: ix.r * 2,
+      depth: ix.r * 2,
+      height: padH,
+      chunkKey: ich.key,
+      assetRef: 'buildCurvedRoadNetwork'
+    });
+
     for (let a = 0; a < 4; a++) {
       const ang = (a / 4) * Math.PI * 2;
       const zb = new THREE.Mesh(new THREE.PlaneGeometry(11, 3.6), zebraMat);
@@ -1253,6 +1575,33 @@ export function buildCurvedRoadNetwork(scene) {
       zb.rotation.z = ang;
       zb.position.set(ix.x + Math.sin(ang) * (ix.r - 2.2), topY + 0.02, ix.z + Math.cos(ang) * (ix.r - 2.2));
       ich.group.add(zb);
+    }
+
+    // Authentic Indian Traffic Signal Gantries at Major Intersections (r >= 13)!
+    if (ix.r >= 13) {
+      for (let s = 0; s < 2; s++) {
+        const sAng = s === 0 ? Math.PI * 0.25 : Math.PI * 1.25;
+        const sx = ix.x + Math.sin(sAng) * (ix.r + 1.8);
+        const sz = ix.z + Math.cos(sAng) * (ix.r + 1.8);
+        const sg = new THREE.Group();
+        sg.position.set(sx, topY - 0.1, sz);
+        sg.rotation.y = sAng + Math.PI;
+        const pole = new THREE.Mesh(sigPoleGeo, bwCurbMat);
+        pole.position.y = 2.7;
+        const arm = new THREE.Mesh(sigArmGeo, sigBodyMat);
+        arm.position.set(1.2, 5.15, 0);
+        const head = new THREE.Mesh(sigBoxGeo, sigBodyMat);
+        head.position.set(2.3, 4.75, 0);
+        const rL = new THREE.Mesh(sigLampGeo, sigRedMat);
+        rL.position.set(2.3, 5.08, 0.16);
+        const aL = new THREE.Mesh(sigLampGeo, sigAmberMat);
+        aL.position.set(2.3, 4.75, 0.16);
+        const gL = new THREE.Mesh(sigLampGeo, sigGreenMat);
+        gL.position.set(2.3, 4.42, 0.16);
+        sg.add(pole, arm, head, rL, aL, gL);
+        ich.group.add(sg);
+      }
+      noteChunkY(ich, gy - 1, topY + 6.5);
     }
     markRoadFootprint(ix.x, ix.z, ix.r + 8);
   });
@@ -1266,7 +1615,8 @@ export function buildCurvedRoadNetwork(scene) {
     { x: 3760, z: -2880, r: 13, monument: 'clock' },
     { x: 420, z: 2240, r: 15, monument: 'fountain' },
     { x: 1780, z: 2000, r: 14, monument: 'clock' },
-    { x: -3220, z: -2560, r: 14, monument: 'fountain' }
+    { x: -3220, z: -2560, r: 14, monument: 'fountain' },
+    ...EXPANDED_ROUNDABOUTS
   ];
   const rbIslandMat = new THREE.MeshStandardMaterial({ color: 0x3b7a32, roughness: 0.9 });
   const rbCurbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.72 });
@@ -1275,7 +1625,7 @@ export function buildCurvedRoadNetwork(scene) {
   const flowerMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.85 });
   const fountainWaterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.3 });
 
-  roundaboutSpots.forEach((rb) => {
+  roundaboutSpots.forEach((rb, idx) => {
     const gy = getTerrainHeight(rb.x, rb.z);
     const rch = getRoadChunk(rb.x, rb.z);
     const padR = rb.r + 13;
@@ -1286,6 +1636,24 @@ export function buildCurvedRoadNetwork(scene) {
     pad.receiveShadow = true;
     rch.group.add(pad);
     registerRoadPad(rb.x, rb.z, padR, 3.4, topY);
+
+    roundaboutRecords.push({
+      id: `roundabout_${String(idx + 1).padStart(3, '0')}`,
+      name: `Chowk Roundabout #${idx + 1} (${rb.monument})`,
+      monument: rb.monument,
+      districtId: getDistrictAt(rb.x, rb.z).id,
+      x: rb.x,
+      y: topY,
+      z: rb.z,
+      rotY: 0,
+      radius: rb.r,
+      outerRadius: padR,
+      width: padR * 2,
+      depth: padR * 2,
+      height: rb.monument === 'ashoka' ? 19 : (rb.monument === 'clock' ? 15 : 6),
+      chunkKey: rch.key,
+      assetRef: 'buildCurvedRoadNetwork'
+    });
 
     const curb = new THREE.Mesh(new THREE.CylinderGeometry(rb.r * 0.56, rb.r * 0.59, 0.85, 28), rbCurbMat);
     curb.position.set(rb.x, gy + 0.68, rb.z);
@@ -1525,6 +1893,12 @@ export function buildCurvedRoadNetwork(scene) {
     roadChunkSize: ROAD_CHUNK_SIZE,
     trafficRoutes,
     mapRoadPolylines,
-    streetLightMats: [lampHeadMat]
+    roadRecords,
+    bridgeRecords,
+    intersectionRecords,
+    roundaboutRecords,
+    connectivityStats,
+    streetLightMats: [lampHeadMat],
+    signalMats: { red: sigRedMat, amber: sigAmberMat, green: sigGreenMat }
   };
 }

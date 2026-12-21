@@ -15,6 +15,10 @@ export function createSmartRender({
   roadSystem,
   contentChunks,
   chunkSize,
+  minChunkX,
+  maxChunkX,
+  minChunkZ,
+  maxChunkZ,
   minChunkIdx,
   maxChunkIdx,
   generateContentChunk,
@@ -37,6 +41,11 @@ export function createSmartRender({
   let lastViewRange = -1;
   let lastAerialMode = false;
   let dirtyStatic = true;
+
+  const cMinX = minChunkX !== undefined ? minChunkX : minChunkIdx;
+  const cMaxX = maxChunkX !== undefined ? maxChunkX : maxChunkIdx;
+  const cMinZ = minChunkZ !== undefined ? minChunkZ : minChunkIdx;
+  const cMaxZ = maxChunkZ !== undefined ? maxChunkZ : maxChunkIdx;
 
   // Hysteresis cooldown (seconds) prevents thrashing when walking back & forth over a chunk edge!
   const UNLOAD_GRACE_SEC = 4.5;
@@ -113,7 +122,11 @@ export function createSmartRender({
       for (let dz = -tRad; dz <= tRad; dz++) {
         const tx = pTx + dx;
         const tz = pTz + dz;
-        if (tx < terrainSystem.minTile || tx > terrainSystem.maxTile || tz < terrainSystem.minTile || tz > terrainSystem.maxTile) {
+        const tMinX = terrainSystem.minTileX !== undefined ? terrainSystem.minTileX : terrainSystem.minTile;
+        const tMaxX = terrainSystem.maxTileX !== undefined ? terrainSystem.maxTileX : terrainSystem.maxTile;
+        const tMinZ = terrainSystem.minTileZ !== undefined ? terrainSystem.minTileZ : terrainSystem.minTile;
+        const tMaxZ = terrainSystem.maxTileZ !== undefined ? terrainSystem.maxTileZ : terrainSystem.maxTile;
+        if (tx < tMinX || tx > tMaxX || tz < tMinZ || tz > tMaxZ) {
           continue;
         }
         const key = `${tx},${tz}`;
@@ -167,7 +180,7 @@ export function createSmartRender({
     const missingContent = [];
     const seenKeys = new Set();
     const considerCell = (ix, iz) => {
-      if (ix < minChunkIdx || ix > maxChunkIdx || iz < minChunkIdx || iz > maxChunkIdx) return;
+      if (ix < cMinX || ix > cMaxX || iz < cMinZ || iz > cMaxZ) return;
       const key = `${ix},${iz}`;
       if (seenKeys.has(key)) return;
       seenKeys.add(key);
@@ -238,7 +251,7 @@ export function createSmartRender({
       for (let dz = -2; dz <= 2; dz++) {
         const ix = pIx + dx;
         const iz = pIz + dz;
-        if (ix >= minChunkIdx && ix <= maxChunkIdx && iz >= minChunkIdx && iz <= maxChunkIdx) {
+        if (ix >= cMinX && ix <= cMaxX && iz >= cMinZ && iz <= cMaxZ) {
           const key = `${ix},${iz}`;
           let ch = contentChunks.get(key);
           if (!ch) ch = generateContentChunk(ix, iz);
@@ -256,9 +269,13 @@ export function createSmartRender({
    *  3. Toggles visibility ONLY for chunks, roads, landmarks, vehicles & NPCs inside camera frustum
    *     (skipping redundant static passes when camera & player haven't moved!)
    */
-  function update(playerPos, camera, vehicles = [], walkers = [], dt = 0.016) {
+  function update(playerPos, camera, vehicles = [], walkers = [], dt = 0.016, streamAnchor = null, opts = null) {
     const nowSec = performance.now() * 0.001;
-    terrainSystem.updateOcean(dt);
+    const focusPos = streamAnchor || playerPos;
+    const macroOnly = !!(opts && opts.macroOnly);
+    const atlasStreamRadius = opts && opts.streamRadius ? opts.streamRadius : null;
+
+    terrainSystem.updateOcean(dt, focusPos);
     if (landmarks.lighthouse && landmarks.lighthouse.beamGroup) {
       landmarks.lighthouse.beamGroup.rotation.y += dt * 0.65;
     }
@@ -268,15 +285,15 @@ export function createSmartRender({
     camera.getWorldDirection(camForward);
     isAerialMode = camPos.y > 450;
 
-    // Detect whether camera or player moved/rotated enough to require a static frustum visibility pass
+    // Detect whether camera or streaming focus moved/rotated enough to require a static frustum visibility pass
     const camMovedSq = camPos.distanceToSquared(lastCamPos);
     const camRotDot = Math.abs(camera.quaternion.dot(lastCamQuat));
-    const playerMovedSq = playerPos.distanceToSquared(lastPlayerPos);
+    const focusMovedSq = focusPos.distanceToSquared(lastPlayerPos);
     const viewChanged =
       dirtyStatic ||
       camMovedSq > 0.01 ||
       camRotDot < 0.999998 ||
-      playerMovedSq > 0.04 ||
+      focusMovedSq > 0.04 ||
       state.viewRange !== lastViewRange ||
       isAerialMode !== lastAerialMode;
 
@@ -284,36 +301,42 @@ export function createSmartRender({
     projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreenMatrix);
 
-    // 1. Chunk Streaming & Hysteresis Unloading
-    planChunkStreaming(playerPos, nowSec);
+    // 1. Chunk Streaming & Hysteresis Unloading (pause fine street chunk building only in macro-only high-altitude World Atlas!)
+    if (!macroOnly) {
+      planChunkStreaming(focusPos, nowSec);
+    }
 
-    const viewRange = state.viewRange;
-    const terrainRangeSq = (isAerialMode ? 7200 : viewRange + 720) ** 2;
-    const roadRangeSq = (isAerialMode ? 5200 : viewRange + 540) ** 2;
-    const chunkRangeSq = (isAerialMode ? 2400 : viewRange + 220) ** 2;
-    const entityRangeSq = viewRange * viewRange;
+    const viewRange = atlasStreamRadius || state.viewRange;
+    const terrainRangeSq = (isAerialMode ? Math.max(2600, viewRange + 950) : viewRange + 720) ** 2;
+    const roadRangeSq = (isAerialMode ? Math.max(2200, viewRange + 700) : viewRange + 540) ** 2;
+    const chunkRangeSq = (isAerialMode ? Math.max(1200, viewRange + 260) : viewRange + 220) ** 2;
+    const entityRangeSq = state.viewRange * state.viewRange;
 
     // 2. STATIC WORLD FRUSTUM PASS (Terrain Tiles + Road Chunks + District Building Chunks + Landmarks)
     //    Recalculated immediately whenever camera moves/rotates or chunks change; skipped when completely still!
     if (viewChanged) {
       lastCamPos.copy(camPos);
       lastCamQuat.copy(camera.quaternion);
-      lastPlayerPos.copy(playerPos);
-      lastViewRange = viewRange;
+      lastPlayerPos.copy(focusPos);
+      lastViewRange = state.viewRange;
       lastAerialMode = isAerialMode;
       dirtyStatic = false;
 
       // 2A. Terrain & Coastal Water Tiles (480m × 480m)
       let visTerrain = 0;
-      const pTx = Math.floor(playerPos.x / terrainSystem.tileSize);
-      const pTz = Math.floor(playerPos.z / terrainSystem.tileSize);
+      const pTx = Math.floor(focusPos.x / terrainSystem.tileSize);
+      const pTz = Math.floor(focusPos.z / terrainSystem.tileSize);
       for (const tile of terrainSystem.tiles.values()) {
-        const dx = tile.cx - playerPos.x;
-        const dz = tile.cz - playerPos.z;
+        if (macroOnly) {
+          tile.group.visible = false;
+          continue;
+        }
+        const dx = tile.cx - focusPos.x;
+        const dz = tile.cz - focusPos.z;
         const dSq = dx * dx + dz * dz;
         const underfoot = Math.abs(tile.tx - pTx) <= 1 && Math.abs(tile.tz - pTz) <= 1;
         const vis = (dSq <= terrainRangeSq && frustum.intersectsBox(tile.box)) || (underfoot && frustum.intersectsBox(tile.box));
-        // Always keep the exact tile directly beneath the player visible (for shadows/ground contact!)
+        // Always keep the exact tile directly beneath the focus visible (for shadows/ground contact!)
         const finalVis = vis || (tile.tx === pTx && tile.tz === pTz);
         tile.group.visible = finalVis;
         if (finalVis) visTerrain++;
@@ -321,11 +344,15 @@ export function createSmartRender({
 
       // 2B. Spatial Road Network Chunks (480m × 480m — highways, city streets, lamps, medians, curbs, bridges!)
       let visRoads = 0;
-      const pRx = Math.floor(playerPos.x / roadSystem.roadChunkSize);
-      const pRz = Math.floor(playerPos.z / roadSystem.roadChunkSize);
+      const pRx = Math.floor(focusPos.x / roadSystem.roadChunkSize);
+      const pRz = Math.floor(focusPos.z / roadSystem.roadChunkSize);
       for (const rch of roadSystem.roadChunks.values()) {
-        const dx = rch.centerX - playerPos.x;
-        const dz = rch.centerZ - playerPos.z;
+        if (macroOnly) {
+          rch.group.visible = false;
+          continue;
+        }
+        const dx = rch.centerX - focusPos.x;
+        const dz = rch.centerZ - focusPos.z;
         const dSq = dx * dx + dz * dz;
         const isCurrent = rch.cx === pRx && rch.cz === pRz;
         const vis = isCurrent || (dSq <= roadRangeSq && frustum.intersectsBox(rch.box));
@@ -336,8 +363,12 @@ export function createSmartRender({
       // 2C. District Content Chunks (240m × 240m — buildings, houses, shops, props, vegetation!)
       let visChunks = 0;
       for (const chunk of contentChunks.values()) {
-        const dx = chunk.cx - playerPos.x;
-        const dz = chunk.cz - playerPos.z;
+        if (macroOnly) {
+          chunk.group.visible = false;
+          continue;
+        }
+        const dx = chunk.cx - focusPos.x;
+        const dz = chunk.cz - focusPos.z;
         const dSq = dx * dx + dz * dz;
         const isImmediate = dSq < 155 * 155;
         const vis = isImmediate || (dSq <= chunkRangeSq && frustum.intersectsSphere(chunk.sphere));
@@ -347,37 +378,46 @@ export function createSmartRender({
 
       // 2D. Hero Landmarks (strict frustum + range visibility!)
       const lmRangeSq = (isAerialMode ? 7500 : viewRange + 1450) ** 2;
-      landmarks.airport.group.visible =
-        landmarks.airport.sphere.center.distanceToSquared(playerPos) < lmRangeSq &&
+      landmarks.airport.group.visible = !macroOnly &&
+        landmarks.airport.sphere.center.distanceToSquared(focusPos) < lmRangeSq &&
         frustum.intersectsSphere(landmarks.airport.sphere);
-      landmarks.port.group.visible =
-        landmarks.port.sphere.center.distanceToSquared(playerPos) < lmRangeSq &&
+      landmarks.port.group.visible = !macroOnly &&
+        landmarks.port.sphere.center.distanceToSquared(focusPos) < lmRangeSq &&
         frustum.intersectsSphere(landmarks.port.sphere);
-      landmarks.lighthouse.group.visible =
-        landmarks.lighthouse.sphere.center.distanceToSquared(playerPos) < (isAerialMode ? 7500 : viewRange + 1100) ** 2 &&
+      landmarks.lighthouse.group.visible = !macroOnly &&
+        landmarks.lighthouse.sphere.center.distanceToSquared(focusPos) < (isAerialMode ? 7500 : viewRange + 1100) ** 2 &&
         frustum.intersectsSphere(landmarks.lighthouse.sphere);
-      landmarks.coastalFort.group.visible =
-        landmarks.coastalFort.sphere.center.distanceToSquared(playerPos) < (isAerialMode ? 7500 : viewRange + 1000) ** 2 &&
+      landmarks.coastalFort.group.visible = !macroOnly &&
+        landmarks.coastalFort.sphere.center.distanceToSquared(focusPos) < (isAerialMode ? 7500 : viewRange + 1000) ** 2 &&
         frustum.intersectsSphere(landmarks.coastalFort.sphere);
-      landmarks.sabziBazarGroup.visible =
-        landmarks.sabziSphere.center.distanceToSquared(playerPos) < chunkRangeSq &&
+      landmarks.sabziBazarGroup.visible = !macroOnly &&
+        landmarks.sabziSphere.center.distanceToSquared(focusPos) < chunkRangeSq &&
         frustum.intersectsSphere(landmarks.sabziSphere);
+
+      if (landmarks.extra) {
+        for (let i = 0; i < landmarks.extra.length; i++) {
+          const ex = landmarks.extra[i];
+          ex.group.visible = !macroOnly &&
+            ex.sphere.center.distanceToSquared(focusPos) < lmRangeSq &&
+            frustum.intersectsSphere(ex.sphere);
+        }
+      }
 
       for (let i = 0; i < petrolStations.length; i++) {
         const st = petrolStations[i];
-        const dSq = st.sphere.center.distanceToSquared(playerPos);
-        st.group.visible = dSq < 60 * 60 || (dSq < chunkRangeSq && frustum.intersectsSphere(st.sphere));
+        const dSq = st.sphere.center.distanceToSquared(focusPos);
+        st.group.visible = !macroOnly && (dSq < 60 * 60 || (dSq < chunkRangeSq && frustum.intersectsSphere(st.sphere)));
       }
-      const shDistSq = safehouse.sphere.center.distanceToSquared(playerPos);
-      safehouse.group.visible = shDistSq < 70 * 70 || (shDistSq < chunkRangeSq && frustum.intersectsSphere(safehouse.sphere));
+      const shDistSq = safehouse.sphere.center.distanceToSquared(focusPos);
+      safehouse.group.visible = !macroOnly && (shDistSq < 70 * 70 || (shDistSq < chunkRangeSq && frustum.intersectsSphere(safehouse.sphere)));
 
-      const colDistSq = colony.sphere.center.distanceToSquared(playerPos);
-      const colVis = colDistSq < (viewRange + 260) ** 2 && (colDistSq < 120 * 120 || frustum.intersectsSphere(colony.sphere));
+      const colDistSq = colony.sphere.center.distanceToSquared(focusPos);
+      const colVis = !macroOnly && colDistSq < (viewRange + 260) ** 2 && (colDistSq < 120 * 120 || frustum.intersectsSphere(colony.sphere));
       colony.group.visible = colVis;
       if (colVis) {
         for (let i = 0; i < colony.houseSpheres.length; i++) {
           const hs = colony.houseSpheres[i];
-          const hdSq = hs.sphere.center.distanceToSquared(playerPos);
+          const hdSq = hs.sphere.center.distanceToSquared(focusPos);
           hs.group.visible = hdSq < 48 * 48 || (hdSq < chunkRangeSq && frustum.intersectsSphere(hs.sphere));
         }
       }

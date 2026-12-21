@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD_HALF, CHUNK_SIZE, SEA_LEVEL, INDIAN_SHOPS, getDistrictAt } from './cityData.js';
+import { WORLD_HALF, WORLD_BOUNDS, CHUNK_SIZE, SEA_LEVEL, INDIAN_SHOPS, getDistrictAt } from './cityData.js';
 import {
   getLandMask,
   getTerrainHeight,
@@ -22,6 +22,7 @@ import {
   createIndianThela,
   buildSabziBazar
 } from './shopsAndMarket.js';
+import { assetManager } from './assets/assetManager.js';
 import {
   spawnPetrolPumps,
   PETROL_PUMP_LOCATIONS
@@ -32,6 +33,12 @@ import {
   SAFEHOUSE_POS
 } from './safehouse.js';
 import { createSmartRender } from './smartRender.js';
+import {
+  buildWorldRegistry,
+  inProtectedZone,
+  chunkHash,
+  seededRandom
+} from './worldRegistry.js';
 
 // Authentic Indian building palettes
 const BUILDING_PALETTES = [
@@ -45,12 +52,12 @@ const BUILDING_PALETTES = [
   { base: '#fed7aa', accent: '#c2410c' }
 ];
 
-// Shared Corporate Skyscraper Materials (with crisp curtain-wall window grid textures!)
+// Shared Corporate Skyscraper Materials (with crisp curtain-wall window grid textures + warm night glow!)
 const CORP_FACADE_MATS = [
-  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#1e3a5f', '#cbd5e1'), roughness: 0.20, metalness: 0.58 }),
-  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#2b4661', '#94a3b8'), roughness: 0.22, metalness: 0.52 }),
-  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#1f3b4d', '#cbd5e1'), roughness: 0.18, metalness: 0.62 }),
-  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#334155', '#e2e8f0'), roughness: 0.25, metalness: 0.48 })
+  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#1e3a5f', '#cbd5e1'), emissive: 0xffd599, emissiveIntensity: 0.0, roughness: 0.20, metalness: 0.58 }),
+  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#2b4661', '#94a3b8'), emissive: 0xffe4b5, emissiveIntensity: 0.0, roughness: 0.22, metalness: 0.52 }),
+  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#1f3b4d', '#cbd5e1'), emissive: 0xfde68a, emissiveIntensity: 0.0, roughness: 0.18, metalness: 0.62 }),
+  new THREE.MeshStandardMaterial({ map: getCorporateFacadeTexture('#334155', '#e2e8f0'), emissive: 0xffd8a8, emissiveIntensity: 0.0, roughness: 0.25, metalness: 0.48 })
 ];
 const CORP_TRIM_MAT = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.42 });
 const CORP_PLAZA_MAT = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.84 });
@@ -285,21 +292,6 @@ const blueShowroomGlassMat = new THREE.MeshPhysicalMaterial({
 const acBoxMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.62, metalness: 0.22 });
 const rawConcreteMat = new THREE.MeshStandardMaterial({ color: 0xa8a6a1, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.08, roughness: 0.92 });
 
-function chunkHash(ix, iz) {
-  let h = (ix * 374761393 + iz * 668265263) ^ 0x5bf03635;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) || 1;
-}
-
-function seededRandom(seed) {
-  let s = seed % 2147483647;
-  if (s <= 0) s += 2147483646;
-  return () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
 // Helper to create an InstancedMesh cleanly with optional per-instance tinting + shadows!
 function makeInstanced(geo, mat, items, colorPalette = null, castSh = true) {
   if (!items.length) return null;
@@ -373,13 +365,30 @@ function createCorporateTower({ x, z, width, depth, height, matIdx, style = 0, c
       g.add(upper);
     }
 
-    // Architectural rooftop mechanical crown & antenna spire
+    // Architectural rooftop mechanical crown, glowing crown accent & antenna spire
     const crown = new THREE.Mesh(new THREE.BoxGeometry(width * 0.56, 3.0, depth * 0.56), CORP_TRIM_MAT);
     crown.position.y = height + 1.5;
     g.add(crown);
 
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.24, 11, 6), CORP_TRIM_MAT);
-    spire.position.y = height + 8.0;
+    if (height > 92) {
+      // Mega City Skyscraper Rooftop Helipad + Red Aviation Beacon!
+      const heliPad = new THREE.Mesh(
+        new THREE.CylinderGeometry(Math.min(width, depth) * 0.28, Math.min(width, depth) * 0.30, 0.5, 16),
+        CORP_PLAZA_MAT
+      );
+      heliPad.position.y = height + 3.25;
+      g.add(heliPad);
+      const heliRing = new THREE.Mesh(
+        new THREE.TorusGeometry(Math.min(width, depth) * 0.20, 0.24, 6, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 })
+      );
+      heliRing.rotation.x = Math.PI / 2;
+      heliRing.position.y = height + 3.55;
+      g.add(heliRing);
+    }
+
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.26, height > 92 ? 18 : 11, 6), CORP_TRIM_MAT);
+    spire.position.y = height + (height > 92 ? 12.0 : 8.0);
     g.add(spire);
   }
 
@@ -1474,6 +1483,9 @@ export function buildIndianCityWorld(scene) {
   // 2. Curved 3D Road Network + Cable-Stayed & Arched Bridges + Roundabouts + Instanced Street Lamps!
   const roadSystem = buildCurvedRoadNetwork(scene);
 
+  // 2.5. UNIFIED WORLD REGISTRY (Single Source of Truth for 12.4 km × 12.4 km 2D Map & 3D World!)
+  const worldRegistry = buildWorldRegistry(roadSystem);
+
   // 3. Static Major Landmarks (managed by Render-Master frustum + distance visibility!)
   const landmarkColliders = [];
   const landmarkVendors = [];
@@ -1512,10 +1524,239 @@ export function buildIndianCityWorld(scene) {
   const safehouse = buildResidencySafehouse(worldRoot);
   const colony = buildResidencyColony(worldRoot, landmarkColliders);
 
-  // 4. Streamable 240m × 240m District Content Chunks (Render-Master!)
+  // 3.7. Island 2 & Island 3 Signature Hero Landmarks (strictly frustum-culled by SmartRender!)
+  const extraLandmarks = [];
+  const addExtraLM = (group, cx, cy, cz, radius) => {
+    group.visible = false;
+    worldRoot.add(group);
+    extraLandmarks.push({ group, sphere: new THREE.Sphere(new THREE.Vector3(cx, cy, cz), radius) });
+  };
+
+  // Island 2: Maha Bhaarat Iconic Sky Tower (185m Glass Spire in Mega City Center!)
+  {
+    const x = 18400, z = -1200, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const podium = new THREE.Mesh(new THREE.BoxGeometry(86, 14, 86), CORP_PLAZA_MAT);
+    podium.position.y = 4;
+    const baseT = new THREE.Mesh(new THREE.BoxGeometry(52, 85, 52), CORP_FACADE_MATS[0]);
+    baseT.position.y = 48;
+    const midT = new THREE.Mesh(new THREE.BoxGeometry(36, 65, 36), CORP_FACADE_MATS[2]);
+    midT.position.y = 115;
+    const topT = new THREE.Mesh(new THREE.CylinderGeometry(8, 16, 42, 8), CORP_FACADE_MATS[0]);
+    topT.position.y = 162;
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 2.2, 32, 8), CORP_TRIM_MAT);
+    spire.position.y = 196;
+    g.add(podium, baseT, midT, topT, spire);
+    landmarkColliders.push({ type: 'box', minX: x - 44, maxX: x + 44, minZ: z - 44, maxZ: z + 44 });
+    addExtraLM(g, x, y + 90, z, 260);
+  }
+
+  // Island 2: Emerald Caldera Star Monument (17400, -6800)
+  {
+    const x = 17400, z = -6800, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.72 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6b08c, roughness: 0.85 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(48, 56, 8, 12), stoneMat);
+    base.position.y = 2;
+    g.add(base);
+    for (let k = 0; k < 6; k++) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(110, 4.5, 14), goldMat);
+      arm.position.y = 7.5;
+      arm.rotation.y = (k / 6) * Math.PI;
+      g.add(arm);
+    }
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(22, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), goldMat);
+    dome.position.y = 9.5;
+    g.add(dome);
+    addExtraLM(g, x, y + 20, z, 220);
+  }
+
+  // Island 2: National University Sports Stadium (13200, 3600)
+  {
+    const x = 13200, z = 3600, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = 0.35;
+    const bowlMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
+    const fieldMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.92 });
+    const bowl = new THREE.Mesh(new THREE.TorusGeometry(68, 18, 10, 28), bowlMat);
+    bowl.rotation.x = Math.PI / 2;
+    bowl.scale.set(1.35, 1.0, 0.85);
+    bowl.position.y = 14;
+    const field = new THREE.Mesh(new THREE.CylinderGeometry(58, 58, 1.2, 24), fieldMat);
+    field.scale.set(1.35, 1, 0.95);
+    field.position.y = 1.2;
+    g.add(bowl, field);
+    addExtraLM(g, x, y + 18, z, 240);
+  }
+
+  // Island 3: Purva Island SW Lighthouse Islet (35600, 5750)
+  {
+    const x = 35600, z = 5750, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const wMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const rMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfef08a, emissiveIntensity: 3.0 });
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(4.8 - (i + 1) * 0.35, 4.8 - i * 0.35, 6.2, 14), i % 2 === 0 ? wMat : rMat);
+      seg.position.y = 4 + i * 6.2;
+      g.add(seg);
+    }
+    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 4.5, 12), glowMat);
+    lantern.position.y = 42;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(3.4, 4.0, 12), rMat);
+    cap.position.y = 46;
+    g.add(lantern, cap);
+    landmarkColliders.push({ x, z, radius: 7.5 });
+    addExtraLM(g, x, y + 24, z, 240);
+  }
+
+  // Island 3: Tourist Zone Coastal Amphitheatre (38800, 4600)
+  {
+    const x = 38800, z = 4600, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0xd6b08c, roughness: 0.85 });
+    for (let t = 0; t < 4; t++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(32 + t * 8, 3.2, 8, 28), sandMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 2 + t * 2.8;
+      g.add(ring);
+    }
+    addExtraLM(g, x, y + 10, z, 180);
+  }
+
+  // Island 2: Central Park Lakeside Indian Chhatri Pavilion (18400, 5400)
+  {
+    const x = 18400, z = 5400, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0xe6c89c, roughness: 0.82 });
+    const domeGold = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.55 });
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(28, 32, 4.2, 8), sandMat);
+    plinth.position.y = 0.8;
+    g.add(plinth);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, 9.5, 8), sandMat);
+      col.position.set(Math.cos(a) * 18, 7.2, Math.sin(a) * 18);
+      g.add(col);
+    }
+    const chhatri = new THREE.Mesh(new THREE.SphereGeometry(18, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), domeGold);
+    chhatri.position.y = 11.8;
+    g.add(chhatri);
+    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.2, 5.5, 8), domeGold);
+    finial.position.y = 30.8;
+    g.add(finial);
+    landmarkColliders.push({ x, z, radius: 26 });
+    addExtraLM(g, x, y + 16, z, 220);
+  }
+
+  // Island 2: Trade Zone 3 Deep-Water Gantry Cranes & Ocean Container Vessel (29100..30150, 4900..7500)
+  {
+    const craneOrange = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5, metalness: 0.45 });
+    const craneYellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45, metalness: 0.35 });
+    [
+      [29100, 4900],
+      [29200, 6200],
+      [29050, 7500]
+    ].forEach(([cx, cz]) => {
+      const cy = Math.max(4.2, getTerrainHeight(cx, cz));
+      const cg = new THREE.Group();
+      cg.position.set(cx, cy, cz);
+      [[-7, -11], [7, -11], [-7, 11], [7, 11]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.8, 34, 1.8), craneOrange);
+        leg.position.set(lx, 17, lz);
+        cg.add(leg);
+      });
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(74, 3.2, 6.2), craneOrange);
+      boom.position.set(16, 33, 0);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 6), craneYellow);
+      cab.position.set(22, 28, 0);
+      cg.add(boom, cab);
+      landmarkColliders.push({ type: 'box', minX: cx - 10, maxX: cx + 10, minZ: cz - 14, maxZ: cz + 14 });
+      addExtraLM(cg, cx, cy + 20, cz, 190);
+    });
+
+    // 210m Ocean Container Ship berthed beside Central Trade Pier!
+    const sx = 30150, sz = 6200;
+    const ship = new THREE.Group();
+    ship.position.set(sx, SEA_LEVEL + 0.5, sz);
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.72 });
+    const redLineMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.78 });
+    const bridgeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(34, 15, 204), hullMat);
+    hull.position.y = 5.5;
+    const redBand = new THREE.Mesh(new THREE.BoxGeometry(34.6, 3.4, 206), redLineMat);
+    redBand.position.y = 1.2;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(30, 28, 22), bridgeMat);
+    bridge.position.set(0, 24, -68);
+    ship.add(hull, redBand, bridge);
+    const cColors = [0x1d4ed8, 0xdc2626, 0x16a34a, 0xea580c, 0x0284c7];
+    for (let row = 0; row < 8; row++) {
+      for (let col = -1; col <= 1; col++) {
+        const stack = new THREE.Mesh(
+          new THREE.BoxGeometry(9.2, 9.5 + ((row + col + 4) % 3) * 3.2, 16),
+          new THREE.MeshStandardMaterial({ color: cColors[(row * 3 + col + 6) % cColors.length], roughness: 0.65 })
+        );
+        stack.position.set(col * 10.2, 17, -42 + row * 18.5);
+        ship.add(stack);
+      }
+    }
+    addExtraLM(ship, sx, 22, sz, 260);
+  }
+
+  // Island 3: Nature Valley Highland Overlook Lodge (37200, -2100)
+  {
+    const x = 37200, z = -2100, y = getTerrainHeight(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(54, 7, 38), hillStoneMat);
+    plinth.position.y = -2.4;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(44, 9.5, 24), hillWallMat);
+    body.position.y = 5.4;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(30, 8.5, 4), hillRoofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 14.2;
+    g.add(plinth, body, roof);
+    landmarkColliders.push({ type: 'box', minX: x - 24, maxX: x + 24, minZ: z - 14, maxZ: z + 14 });
+    addExtraLM(g, x, y + 10, z, 180);
+  }
+
+  // Island 3: Fisherman's Village Main Harbour Pier & Moored Boat Cluster (43750, -200)
+  {
+    const x = 43750, z = -200;
+    const g = new THREE.Group();
+    g.position.set(x, SEA_LEVEL + 1.3, z);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(142, 0.7, 10.5), shackWoodMat);
+    g.add(deck);
+    for (let px = -66; px <= 66; px += 12) {
+      [-4.2, 4.2].forEach((pz) => {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 8.0, 6), shackWoodMat);
+        pile.position.set(px, -3.6, pz);
+        g.add(pile);
+      });
+    }
+    for (let b = 0; b < 5; b++) {
+      const boat = createFishingBoat(-42 + b * 24, (b % 2 === 0 ? 1 : -1) * 14, b % 2 === 0 ? 0.15 : Math.PI - 0.15, b);
+      boat.position.y = -1.1;
+      g.add(boat);
+    }
+    addExtraLM(g, x, 6, z, 210);
+  }
+
+  // 4. Streamable 240m × 240m District Content Chunks across ALL 3 Islands (51 km × 24 km SmartRender!)
   const chunks = new Map();
-  const MIN_IDX = -Math.floor(WORLD_HALF / CHUNK_SIZE);
-  const MAX_IDX = Math.floor(WORLD_HALF / CHUNK_SIZE) - 1;
+  const MIN_CHUNK_X = Math.floor(WORLD_BOUNDS.minX / CHUNK_SIZE);
+  const MAX_CHUNK_X = Math.floor(WORLD_BOUNDS.maxX / CHUNK_SIZE) - 1;
+  const MIN_CHUNK_Z = Math.floor(WORLD_BOUNDS.minZ / CHUNK_SIZE);
+  const MAX_CHUNK_Z = Math.floor(WORLD_BOUNDS.maxZ / CHUNK_SIZE) - 1;
+  const MIN_IDX = MIN_CHUNK_Z;
+  const MAX_IDX = MAX_CHUNK_Z;
 
   const state = {
     viewRange: 420,
@@ -1530,34 +1771,6 @@ export function buildIndianCityWorld(scene) {
     visibleVehicles: 0,
     visibleNpcs: 0
   };
-
-  // Safe teleport & initial player spawn exclusion zones (so buildings/trees NEVER spawn on player or showcase vehicles!)
-  const SAFE_ZONES = [
-    { x: 532, z: 692, r: 58 },      // Player spawn & showcase Indian vehicles
-    { x: 220, z: -850, r: 34 },     // Corporate TP
-    { x: 1220, z: 760, r: 34 },     // Retail TP
-    { x: -2150, z: 180, r: 80 },    // Sabzi Bazar courtyard & TP
-    { x: 120, z: -4680, r: 34 },    // Hills TP
-    { x: -3100, z: -2700, r: 34 },  // Port TP
-    { x: 3250, z: -2350, r: 34 },   // Residency TP
-    { x: -1650, z: 2200, r: 38 },   // Airport TP
-    { x: 4520, z: 1350, r: 34 },    // Beach TP
-    { x: 5160, z: -340, r: 72 },    // Lighthouse headland courtyard
-    { x: 4320, z: 4120, r: 64 },    // SE Sea Fort headland
-    { x: SAFEHOUSE_POS.x + 3, z: SAFEHOUSE_POS.z + 2, r: 34 }, // Clear compound around 2BHK Residency Safehouse & Garage!
-    ...PETROL_PUMP_LOCATIONS.map((p) => ({ x: p.x, z: p.z, r: 28 })) // Clear forecourt around every Petrol Pump!
-  ];
-
-  function inProtectedZone(px, pz) {
-    if (px > -3680 && px < -620 && pz > 1880 && pz < 3220) return true; // Airport tarmac
-    if (px > -5250 && px < -2820 && pz > -3680 && pz < -2220) return true; // Port yards
-    if (px > 3290 && px < 3740 && pz > -2575 && pz < -2465) return true; // Residency Colony Street & Row Houses!
-    for (let i = 0; i < SAFE_ZONES.length; i++) {
-      const sz = SAFE_ZONES[i];
-      if (Math.hypot(px - sz.x, pz - sz.z) < sz.r) return true;
-    }
-    return false;
-  }
 
   // Foliage color palettes for rich natural multi-tone canopy variation (ZERO uniform green!)
   const BROADLEAF_COLORS = [0x2d6a30, 0x3b7a35, 0x225426, 0x4d7c30, 0x35682d, 0x5c7c2f];
@@ -1592,28 +1805,15 @@ export function buildIndianCityWorld(scene) {
     const seed = chunkHash(ix, iz);
     const rand = seededRandom(seed);
     const district = getDistrictAt(cx, cz);
-    const shopBase = Math.abs(ix * 7 + iz * 13);
 
-    // Track placed building boxes in this chunk so dense buildings NEVER overlap!
-    const placedFootprints = [];
+    // Copy canonical placed footprints from WorldRegistry so props & trees NEVER overlap buildings!
+    const placedFootprints = worldRegistry.getChunkFootprints(key).map((fp) => ({ ...fp }));
     function overlapsPlaced(px, pz, r) {
       for (let i = 0; i < placedFootprints.length; i++) {
         const fp = placedFootprints[i];
         if (Math.hypot(px - fp.x, pz - fp.z) < r + fp.r) return true;
       }
       return false;
-    }
-
-    function canPlaceBuilding(px, pz, minClear = 18) {
-      if (getLandMask(px, pz) < 38) return false;
-      if (isNearRoad(px, pz)) return false;
-      if (inProtectedZone(px, pz)) return false;
-      if (overlapsPlaced(px, pz, minClear)) return false;
-      const h0 = getTerrainHeight(px, pz);
-      if (h0 < 2.3) return false;
-      const slope = getTerrainSlope(px, pz, 12);
-      if (slope > 0.28) return false;
-      return true;
     }
 
     // Instanced district street & logistics prop arrays (batched at chunk end for ultra-fast 60 FPS!)
@@ -1676,351 +1876,140 @@ export function buildIndianCityWorld(scene) {
     }
 
     // =========================================================================
-    // DISTRICT-SPECIFIC ALIGNED BUILDING DENSITY, HOUSES & PROPS (ZERO BLANK SPACES!)
-    // Every structure sits on crisp, even parallel street rows & grid axes!
+    // 1:1 HYDRATION FROM UNIFIED WORLD REGISTRY (EXACT MATCH WITH 2D MAP!)
+    // Every building's ID, coordinates, rotation, width, depth, height & style
+    // come directly from worldRegistry.getChunkBuildings(key)!
     // =========================================================================
-    if (district.id === 'corporate_zone') {
-      // DENSE ALIGNED METROPOLITAN CORPORATE SKYLINE (4×3 ordered grid of up to 12 glass towers + landscaped plazas!)
-      const cols = [-84, -28, 28, 84];
-      const rows = [-80, 0, 80];
-      let idx = 0;
-      for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < cols.length; c++) {
-          const bx = cx + cols[c];
-          const bz = cz + rows[r];
-          idx++;
-          if (!canPlaceBuilding(bx, bz, 17)) continue;
-          const w = 22 + (idx % 3) * 4;
-          const d = 20 + ((idx + 1) % 3) * 3;
-          const h = 42 + rand() * 70;
-          const style = idx % 3;
-          placedFootprints.push({ x: bx, z: bz, r: Math.max(w, d) * 0.56 });
-          const by = getTerrainHeight(bx, bz);
-          plazaPadItems.push({ x: bx, y: by, z: bz, ry: 0, sx: 1.35, sy: 1, sz: 1.35 });
-          group.add(createCorporateTower({
-            x: bx, z: bz, width: w, depth: d, height: h,
-            matIdx: seed + idx, style, collidersOut: colliders
-          }));
+    const chunkBuildings = worldRegistry.getChunkBuildings(key);
+    for (let bi = 0; bi < chunkBuildings.length; bi++) {
+      const b = chunkBuildings[bi];
+      const p = b.params || {};
+      let meshGroup = null;
 
-          // Strictly aligned corporate plaza bollards, planters & benches along front promenade!
-          const frontZ = bz + (r === 2 ? -d * 0.5 - 4.2 : d * 0.5 + 4.2);
-          const faceRot = r === 2 ? Math.PI : 0;
-          addAlignedStreetFurniture(bx, frontZ, faceRot, c % 2 === 0, c === 1 && r === 0);
-          for (let bo = -8; bo <= 8; bo += 4) {
-            const lx = bx + bo;
-            const lz = frontZ + (r === 2 ? -2.2 : 2.2);
-            if (canPlaceProp(lx, lz, 0.7)) {
-              bollardItems.push({ x: lx, y: getTerrainHeight(lx, lz), z: lz, ry: 0 });
-            }
+      if (b.subType === 'corporate_tower') {
+        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.35 });
+        meshGroup = createCorporateTower({
+          x: b.x, z: b.z, width: b.width, depth: b.depth, height: b.height,
+          matIdx: p.matIdx || seed + bi, style: p.style || 0, collidersOut: colliders
+        });
+        const frontZ = b.z + (p.row === 2 ? -b.depth * 0.5 - 4.2 : b.depth * 0.5 + 4.2);
+        const faceRot = p.row === 2 ? Math.PI : 0;
+        addAlignedStreetFurniture(b.x, frontZ, faceRot, (p.col || 0) % 2 === 0, p.col === 1 && p.row === 0);
+        for (let bo = -8; bo <= 8; bo += 4) {
+          const lx = b.x + bo;
+          const lz = frontZ + (p.row === 2 ? -2.2 : 2.2);
+          if (canPlaceProp(lx, lz, 0.7)) {
+            bollardItems.push({ x: lx, y: getTerrainHeight(lx, lz), z: lz, ry: 0 });
           }
         }
-      }
-    } else if (district.id === 'retail_shops' || district.id === 'sabzi_mandi') {
-      // BUSTLING ALIGNED INDIAN HIGH-STREET RETAIL / WHOLESALE MANDI BLOCKS (4×4 clean street grid!)
-      const isRetail = district.id === 'retail_shops';
-      const cols = [-84, -28, 28, 84];
-      const rows = [
-        { oz: -84, rot: 0 },
-        { oz: -28, rot: Math.PI },
-        { oz: 28, rot: 0 },
-        { oz: 84, rot: Math.PI }
-      ];
-      let idx = 0;
-      for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < cols.length; c++) {
-          const bx = cx + cols[c];
-          const bz = cz + rows[r].oz;
-          const rot = rows[r].rot;
-          idx++;
-          if (!canPlaceBuilding(bx, bz, 13)) continue;
-
-          // Paved concrete bazaar ground pad so zero awkward grass gaps between market shops!
-          plazaPadItems.push({ x: bx, y: getTerrainHeight(bx, bz), z: bz, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
-
-          // In Sabzi Mandi, alternate wholesale covered tin loading sheds & wholesale shop buildings cleanly!
-          if (!isRetail && (r === 1 || r === 2) && c % 2 === 1) {
-            placedFootprints.push({ x: bx, z: bz, r: 13.5 });
-            group.add(createMandiWholesaleShed({ x: bx, z: bz, rotY: rot, collidersOut: colliders }));
-            // Neatly aligned wooden produce crates & burlap gunny sacks right beside loading shed!
-            const sideZ = bz + (rot === 0 ? 7.6 : -7.6);
-            for (let k = -6; k <= 6; k += 3) {
-              const px = bx + k;
-              if (canPlaceProp(px, sideZ, 1.0)) {
-                const py = getTerrainHeight(px, sideZ);
-                if (Math.abs(k) % 6 === 0) crateItems.push({ x: px, y: py, z: sideZ, ry: rot });
-                else sackItems.push({ x: px, y: py, z: sideZ, ry: rot });
-              }
-            }
-            continue;
-          }
-
-          const w = 18.5 + (idx % 3) * 2.0;
-          const d = 13.2 + (idx % 2) * 1.6;
-          placedFootprints.push({ x: bx, z: bz, r: Math.max(w, d) * 0.54 });
-          group.add(createIndianBuilding({
-            x: bx, z: bz,
-            width: w,
-            depth: d,
-            floors: 2 + (idx % 3),
-            rotY: rot,
-            withShops: isRetail ? true : idx % 3 !== 0,
-            shopStartIndex: shopBase + idx * 3,
-            paletteIndex: (seed + idx) % BUILDING_PALETTES.length,
-            seed: seed + idx * 19,
-            vendorsOut: vendors,
-            interactablesOut: interactables,
-            collidersOut: colliders
-          }));
-
-          // Aligned shop-front furniture & poles along facing shopping aisle
-          const edgeZ = bz + (rot === 0 ? d * 0.5 + 3.8 : -d * 0.5 - 3.8);
-          if (c % 2 === 0) {
-            addAlignedStreetFurniture(bx - 5.0, edgeZ, rot, true, isRetail && r === 0 && c === 0);
+      } else if (b.subType === 'mandi_shed') {
+        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
+        meshGroup = createMandiWholesaleShed({ x: b.x, z: b.z, rotY: b.rotY, collidersOut: colliders });
+        const sideZ = b.z + (b.rotY === 0 ? 7.6 : -7.6);
+        for (let k = -6; k <= 6; k += 3) {
+          const px = b.x + k;
+          if (canPlaceProp(px, sideZ, 1.0)) {
+            const py = getTerrainHeight(px, sideZ);
+            if (Math.abs(k) % 6 === 0) crateItems.push({ x: px, y: py, z: sideZ, ry: b.rotY });
+            else sackItems.push({ x: px, y: py, z: sideZ, ry: b.rotY });
           }
         }
-      }
-
-      // Strictly Aligned Street Thelas lined evenly along the central bazaar aisles (NEVER crooked!)
-      const thelaSpots = [
-        [-56, -56, 0], [0, -56, 0], [56, -56, Math.PI],
-        [-56, 56, 0], [0, 56, Math.PI], [56, 56, Math.PI]
-      ];
-      let placedThelas = 0;
-      const maxThelas = isRetail ? 4 : 6;
-      for (let t = 0; t < thelaSpots.length && placedThelas < maxThelas; t++) {
-        const tx = cx + thelaSpots[t][0];
-        const tz = cz + thelaSpots[t][1];
-        const tRot = thelaSpots[t][2];
-        if (canPlaceBuilding(tx, tz, 6.5)) {
-          placedFootprints.push({ x: tx, z: tz, r: 4.5 });
-          group.add(createIndianThela({
-            x: tx, y: getTerrainHeight(tx, tz), z: tz,
-            rotY: tRot,
-            typeIndex: shopBase + t,
-            seed: seed + 100 + t * 23,
-            vendorsOut: vendors,
-            interactablesOut: interactables,
-            collidersOut: colliders
-          }));
-          placedThelas++;
+      } else if (b.subType === 'retail_building' || b.subType === 'mandi_building' || b.subType === 'residency_building') {
+        if (b.subType !== 'residency_building') {
+          plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
         }
-      }
-    } else if (district.id === 'residency') {
-      // DENSE ALIGNED INDIAN RESIDENTIAL COLONY ROWS (4×4 even parallel sector houses & flats!)
-      const cols = [-84, -28, 28, 84];
-      const rows = [
-        { oz: -84, rot: 0 },
-        { oz: -28, rot: Math.PI },
-        { oz: 28, rot: 0 },
-        { oz: 84, rot: Math.PI }
-      ];
-      let idx = 0;
-      for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < cols.length; c++) {
-          const bx = cx + cols[c];
-          const bz = cz + rows[r].oz;
-          const rot = rows[r].rot;
-          idx++;
-          if (!canPlaceBuilding(bx, bz, 13.5)) continue;
-          const w = 17.5 + (idx % 3) * 2.2;
-          const d = 12.8 + (idx % 2) * 1.8;
-          placedFootprints.push({ x: bx, z: bz, r: Math.max(w, d) * 0.56 });
-          group.add(createIndianBuilding({
-            x: bx, z: bz,
-            width: w,
-            depth: d,
-            floors: 1 + (idx % 4), // Authentic Indian colony variety: 1 to 4 floors!
-            rotY: rot,
-            withShops: (c === 0 || c === 3) && (r === 0 || r === 3), // Corner kirana / dairy shops!
-            withCompoundWall: idx % 2 === 1,
-            shopStartIndex: shopBase + idx * 2,
-            paletteIndex: (seed + idx * 3) % BUILDING_PALETTES.length,
-            seed: seed + idx * 31,
-            vendorsOut: vendors,
-            interactablesOut: interactables,
-            collidersOut: colliders
-          }));
-
-          // Aligned neighborhood benches, planters, dustbins & utility poles along colony lanes!
-          const laneZ = bz + (rot === 0 ? d * 0.5 + 4.4 : -d * 0.5 - 4.4);
-          if ((r + c) % 2 === 0) {
-            addAlignedStreetFurniture(bx, laneZ, rot, c % 2 === 0, r === 0 && c === 1);
+        meshGroup = createIndianBuilding({
+          x: b.x, z: b.z,
+          width: b.width,
+          depth: b.depth,
+          floors: p.floors || 2,
+          rotY: b.rotY,
+          withShops: !!p.withShops,
+          withCompoundWall: !!p.withCompoundWall,
+          shopStartIndex: p.shopStartIndex || bi,
+          paletteIndex: (p.paletteIndex || 0) % BUILDING_PALETTES.length,
+          seed: p.seed || (seed + bi * 19),
+          vendorsOut: vendors,
+          interactablesOut: interactables,
+          collidersOut: colliders
+        });
+        if (b.subType === 'residency_building') {
+          const laneZ = b.z + (b.rotY === 0 ? b.depth * 0.5 + 4.4 : -b.depth * 0.5 - 4.4);
+          if (((p.row || 0) + (p.col || 0)) % 2 === 0) {
+            addAlignedStreetFurniture(b.x, laneZ, b.rotY, (p.col || 0) % 2 === 0, p.row === 0 && p.col === 1);
+          }
+        } else {
+          const edgeZ = b.z + (b.rotY === 0 ? b.depth * 0.5 + 3.8 : -b.depth * 0.5 - 3.8);
+          if ((p.col || 0) % 2 === 0) {
+            addAlignedStreetFurniture(b.x - 5.0, edgeZ, b.rotY, true, !!p.isRetail && p.row === 0 && p.col === 0);
           }
         }
-      }
-    } else if (district.id === 'port_area') {
-      // ALIGNED PORT AREA LOGISTICS BLOCKS (Warehouses + Stacked Shipping Container Rows + Cargo Crates!)
-      const cols = [-84, -28, 28, 84];
-      const rows = [
-        { oz: -78, rot: 0, kind: 'warehouse' },
-        { oz: 0, rot: 0, kind: 'containers' },
-        { oz: 78, rot: Math.PI, kind: 'warehouse' }
-      ];
-      let idx = 0;
-      for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < cols.length; c++) {
-          const bx = cx + cols[c];
-          const bz = cz + rows[r].oz;
-          idx++;
-          if (!canPlaceBuilding(bx, bz, 15)) continue;
-          const by = getTerrainHeight(bx, bz);
-          plazaPadItems.push({ x: bx, y: by, z: bz, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
-
-          if (rows[r].kind === 'warehouse' || c % 2 === 0) {
-            placedFootprints.push({ x: bx, z: bz, r: 14 });
-            group.add(createPortWarehouse({ x: bx, z: bz, width: 22, depth: 14, rotY: rows[r].rot, collidersOut: colliders }));
-            // Cargo crate stacks & bollards lined cleanly beside loading dock
-            const dockZ = bz + (rows[r].rot === 0 ? 9.2 : -9.2);
-            for (let k = -6; k <= 6; k += 4) {
-              if (canPlaceProp(bx + k, dockZ, 1.0)) {
-                crateItems.push({ x: bx + k, y: getTerrainHeight(bx + k, dockZ), z: dockZ, ry: 0 });
-              }
-            }
-          } else {
-            // Strictly parallel Shipping Container Yard Rows (2 rows × 2 stacked tiers!)
-            placedFootprints.push({ x: bx, z: bz, r: 12.5 });
-            colliders.push({ type: 'box', minX: bx - 7.5, maxX: bx + 7.5, minZ: bz - 5.5, maxZ: bz + 5.5 });
-            [-3.4, 3.4].forEach((czOff, rowI) => {
-              const wy = getTerrainHeight(bx, bz + czOff);
-              containerItems.push({ x: bx, y: wy, z: bz + czOff, ry: 0, cIdx: (seed + idx + rowI) % CONTAINER_COLORS.length });
-              if ((idx + rowI) % 2 === 0) {
-                containerItems.push({ x: bx, y: wy + 2.76, z: bz + czOff, ry: 0, cIdx: (seed + idx + rowI + 3) % CONTAINER_COLORS.length });
-              }
-            });
-            if (canPlaceProp(bx + 9.2, bz, 0.8)) {
-              elecPoleItems.push({ x: bx + 9.2, y: getTerrainHeight(bx + 9.2, bz), z: bz, ry: 0 });
-            }
+      } else if (b.subType === 'street_thela') {
+        meshGroup = createIndianThela({
+          x: b.x, y: b.y, z: b.z,
+          rotY: b.rotY,
+          typeIndex: p.typeIndex || 0,
+          seed: p.seed || (seed + 88 + bi * 13),
+          vendorsOut: vendors,
+          interactablesOut: interactables,
+          collidersOut: colliders
+        });
+      } else if (b.subType === 'port_warehouse') {
+        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
+        meshGroup = createPortWarehouse({ x: b.x, z: b.z, width: b.width, depth: b.depth, rotY: b.rotY, collidersOut: colliders });
+        const dockZ = b.z + (b.rotY === 0 ? 9.2 : -9.2);
+        for (let k = -6; k <= 6; k += 4) {
+          if (canPlaceProp(b.x + k, dockZ, 1.0)) {
+            crateItems.push({ x: b.x + k, y: getTerrainHeight(b.x + k, dockZ), z: dockZ, ry: 0 });
           }
         }
-      }
-    } else if (district.id === 'airport') {
-      // ALIGNED AIRPORT PERIMETER INFRASTRUCTURE (Maintenance Hangars, Fuel Depot Tanks & Cargo Yards!)
-      const cols = [-84, -28, 28, 84];
-      const rows = [
-        { oz: -78, rot: 0 },
-        { oz: 0, rot: 0 },
-        { oz: 78, rot: Math.PI }
-      ];
-      let idx = 0;
-      for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < cols.length; c++) {
-          const bx = cx + cols[c];
-          const bz = cz + rows[r].oz;
-          idx++;
-          if (!canPlaceBuilding(bx, bz, 16)) continue;
-          const by = getTerrainHeight(bx, bz);
-          plazaPadItems.push({ x: bx, y: by, z: bz, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
-
-          if ((r + c) % 3 === 0) {
-            // Paired Aviation Fuel Storage Tanks + safety bollards
-            placedFootprints.push({ x: bx, z: bz, r: 11.5 });
-            colliders.push({ type: 'box', minX: bx - 9, maxX: bx + 9, minZ: bz - 5, maxZ: bz + 5 });
-            fuelTankItems.push({ x: bx - 4.8, y: getTerrainHeight(bx - 4.8, bz), z: bz, ry: 0 });
-            fuelTankItems.push({ x: bx + 4.8, y: getTerrainHeight(bx + 4.8, bz), z: bz, ry: 0 });
-            addAlignedStreetFurniture(bx, bz + 7.2, 0, true, false);
-          } else {
-            placedFootprints.push({ x: bx, z: bz, r: 15.5 });
-            group.add(createAirportHangar({ x: bx, z: bz, width: 24, depth: 15, rotY: rows[r].rot, collidersOut: colliders }));
-            addAlignedStreetFurniture(bx, bz + (rows[r].rot === 0 ? 10.2 : -10.2), rows[r].rot, true, c === 1 && r === 0);
+      } else if (b.subType === 'port_containers') {
+        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
+        colliders.push({ type: 'box', minX: b.x - 7.5, maxX: b.x + 7.5, minZ: b.z - 5.5, maxZ: b.z + 5.5 });
+        [-3.4, 3.4].forEach((czOff, rowI) => {
+          const wy = getTerrainHeight(b.x, b.z + czOff);
+          containerItems.push({ x: b.x, y: wy, z: b.z + czOff, ry: 0, cIdx: ((p.seedIdx || seed) + rowI) % CONTAINER_COLORS.length });
+          if (((p.idx || bi) + rowI) % 2 === 0) {
+            containerItems.push({ x: b.x, y: wy + 2.76, z: b.z + czOff, ry: 0, cIdx: ((p.seedIdx || seed) + rowI + 3) % CONTAINER_COLORS.length });
           }
+        });
+        if (canPlaceProp(b.x + 9.2, b.z, 0.8)) {
+          elecPoleItems.push({ x: b.x + 9.2, y: getTerrainHeight(b.x + 9.2, b.z), z: b.z, ry: 0 });
         }
-      }
-    } else if (district.id === 'hills_nature') {
-      // ALIGNED PAHADI HILLSIDE COTTAGES, SCENIC HIGHWAY DHABAS & TRAIL REST BENCHES!
-      const cols = [-76, 0, 76];
-      const rows = [-76, 0, 76];
-      let idx = 0;
-      for (let r = 0; r < rows.length; r++) {
-        for (let c = 0; c < cols.length; c++) {
-          const bx = cx + cols[c];
-          const bz = cz + rows[r];
-          idx++;
-          if (getLandMask(bx, bz) < 42 || isNearRoad(bx, bz) || inProtectedZone(bx, bz) || overlapsPlaced(bx, bz, 12)) continue;
-          const h0 = getTerrainHeight(bx, bz);
-          const slope = getTerrainSlope(bx, bz, 12);
-          if (h0 < 4.5 || slope > 0.25) continue;
-
-          const rot = r === 2 ? Math.PI : 0;
-          placedFootprints.push({ x: bx, z: bz, r: 9.5 });
-          if (idx % 3 === 0) {
-            group.add(createHillDhaba({ x: bx, z: bz, rotY: rot, collidersOut: colliders }));
-          } else {
-            group.add(createHillCottage({ x: bx, z: bz, rotY: rot, collidersOut: colliders }));
-          }
-          addAlignedStreetFurniture(bx, bz + (rot === 0 ? 6.8 : -6.8), rot, false, false);
-        }
-      }
-    } else if (district.id === 'beach') {
-      // ORGANIZED GOLDEN BEACH PROMENADE: Aligned Beach Shacks, Lifeguard Towers, Parallel Umbrella Rows & Boats!
-      const shackZOffsets = [-76, 0, 76];
-      const shackXOffsets = [-64, 0, 64];
-      let shackIdx = 0;
-      for (let r = 0; r < shackZOffsets.length; r++) {
-        for (let c = 0; c < shackXOffsets.length; c++) {
-          const sx = cx + shackXOffsets[c];
-          const sz = cz + shackZOffsets[r];
-          shackIdx++;
-          const lm = getLandMask(sx, sz);
-          if (lm > 36 && lm < 240 && canPlaceBuilding(sx, sz, 11)) {
-            placedFootprints.push({ x: sx, z: sz, r: 8.5 });
-            if (shackIdx % 4 === 0) {
-              group.add(createLifeguardTower({ x: sx, z: sz, rotY: -Math.PI / 2, collidersOut: colliders }));
-            } else {
-              group.add(createBeachShack(sx, sz, -Math.PI / 2, colliders));
-            }
-            addAlignedStreetFurniture(sx - 6.5, sz, -Math.PI / 2, false, false);
-          }
-        }
+      } else if (b.subType === 'fuel_depot') {
+        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
+        colliders.push({ type: 'box', minX: b.x - 9, maxX: b.x + 9, minZ: b.z - 5, maxZ: b.z + 5 });
+        fuelTankItems.push({ x: b.x - 4.8, y: getTerrainHeight(b.x - 4.8, b.z), z: b.z, ry: 0 });
+        fuelTankItems.push({ x: b.x + 4.8, y: getTerrainHeight(b.x + 4.8, b.z), z: b.z, ry: 0 });
+        addAlignedStreetFurniture(b.x, b.z + 7.2, 0, true, false);
+      } else if (b.subType === 'airport_hangar') {
+        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
+        meshGroup = createAirportHangar({ x: b.x, z: b.z, width: b.width, depth: b.depth, rotY: b.rotY, collidersOut: colliders });
+        addAlignedStreetFurniture(b.x, b.z + (b.rotY === 0 ? 10.2 : -10.2), b.rotY, true, p.col === 1 && p.row === 0);
+      } else if (b.subType === 'hill_dhaba') {
+        meshGroup = createHillDhaba({ x: b.x, z: b.z, rotY: b.rotY, collidersOut: colliders });
+        addAlignedStreetFurniture(b.x, b.z + (b.rotY === 0 ? 6.8 : -6.8), b.rotY, false, false);
+      } else if (b.subType === 'hill_cottage') {
+        meshGroup = createHillCottage({ x: b.x, z: b.z, rotY: b.rotY, collidersOut: colliders });
+        addAlignedStreetFurniture(b.x, b.z + (b.rotY === 0 ? 6.8 : -6.8), b.rotY, false, false);
+      } else if (b.subType === 'lifeguard_tower') {
+        meshGroup = createLifeguardTower({ x: b.x, z: b.z, rotY: b.rotY, collidersOut: colliders });
+        addAlignedStreetFurniture(b.x - 6.5, b.z, b.rotY, false, false);
+      } else if (b.subType === 'beach_shack') {
+        meshGroup = createBeachShack(b.x, b.z, b.rotY, colliders);
+        addAlignedStreetFurniture(b.x - 6.5, b.z, b.rotY, false, false);
+      } else if (b.subType === 'beach_umbrella') {
+        meshGroup = createBeachUmbrellaSet(b.x, b.z, p.seed || (seed + bi));
+      } else if (b.subType === 'fishing_boat') {
+        meshGroup = createFishingBoat(b.x, b.z, b.rotY, p.seed || (seed + bi));
       }
 
-      // Parallel, evenly-spaced rows of colorful beach umbrellas & sun loungers along golden sand!
-      const uCols = [-80, -40, 0, 40, 80];
-      const uRows = [-84, -42, 0, 42, 84];
-      let uIdx = 0;
-      for (let r = 0; r < uRows.length; r++) {
-        for (let c = 0; c < uCols.length; c++) {
-          const ux = cx + uCols[c];
-          const uz = cz + uRows[r];
-          uIdx++;
-          const lm = getLandMask(ux, uz);
-          if (lm > 16 && lm < 135 && !isNearRoad(ux, uz) && !inProtectedZone(ux, uz) && !overlapsPlaced(ux, uz, 5.2)) {
-            const uy = getTerrainHeight(ux, uz);
-            if (uy > 0.7 && uy < 5.8) {
-              placedFootprints.push({ x: ux, z: uz, r: 3.4 });
-              group.add(createBeachUmbrellaSet(ux, uz, seed + uIdx));
-            }
-          }
-        }
+      if (meshGroup) {
+        meshGroup.userData.worldObjectId = b.id;
+        group.add(meshGroup);
       }
-
-      // Moored Indian Fishing Boats floating neatly in shallow turquoise coastal coves!
-      [-60, 0, 60].forEach((bzOff, b) => {
-        const bx = cx + 45;
-        const bz = cz + bzOff;
-        const lm = getLandMask(bx, bz);
-        if (lm < -28 && lm > -135) {
-          group.add(createFishingBoat(bx, bz, Math.PI * 0.5, seed + b));
-        }
-      });
-
-      // Aligned Beachfront Nariyal Pani / Chaat Thelas along promenade!
-      [-48, 48].forEach((tzOff, ti) => {
-        const tx = cx - 28;
-        const tz = cz + tzOff;
-        if (getLandMask(tx, tz) > 35 && canPlaceBuilding(tx, tz, 8.5)) {
-          placedFootprints.push({ x: tx, z: tz, r: 5 });
-          group.add(createIndianThela({
-            x: tx, y: getTerrainHeight(tx, tz), z: tz,
-            rotY: -Math.PI / 2,
-            typeIndex: ti === 0 ? 3 : 2,
-            seed: seed + 88 + ti * 13,
-            vendorsOut: vendors,
-            interactablesOut: interactables,
-            collidersOut: colliders
-          }));
-        }
-      });
     }
+    worldRegistry.setChunkRenderedState(key, true);
 
     // =========================================================================
     // INSTANCED LUSH VEGETATION (HILLS PINES, NEEM/BANYAN, PALMS, BUSHES & ROCKS!)
@@ -2032,9 +2021,11 @@ export function buildIndianCityWorld(scene) {
     const bushItems = [];
     const rockItems = [];
 
-    const isHills = district.id === 'hills_nature';
-    const isBeach = district.id === 'beach';
-    const isUrbanDense = district.id === 'corporate_zone' || district.id === 'retail_shops' || district.id === 'sabzi_mandi';
+    const isHills = district.id === 'hills_nature' || district.id === 'i2_mountains' || district.id === 'i3_nature_valley' || district.id === 'i2_central_park';
+    const isBeach = district.id === 'beach' || district.id === 'i3_tourist' || district.id === 'i3_fisherman';
+    const isUrbanDense =
+      district.id === 'corporate_zone' || district.id === 'retail_shops' || district.id === 'sabzi_mandi' ||
+      district.id === 'i2_megacity' || district.id === 'i2_business' || district.id === 'i2_industrial' || district.id === 'i2_trade';
 
     // Neat Avenue / Block-Edge Trees in Urban & Residency Districts so tree lines look structured & planned!
     if (isUrbanDense || district.id === 'residency') {
@@ -2164,14 +2155,20 @@ export function buildIndianCityWorld(scene) {
 
   function disposeChunk(chunk) {
     worldRoot.remove(chunk.group);
+    // Mark 3D state unloaded WITHOUT removing underlying geographical data from WorldRegistry!
+    worldRegistry.setChunkRenderedState(chunk.key, false);
     // Safely free per-chunk GPU geometry & InstancedMesh buffers without touching shared geometries or cached materials/textures
     chunk.group.traverse((obj) => {
+      if (typeof obj.userData?.releaseAsset === 'function') {
+        obj.userData.releaseAsset();
+      }
       if (obj.isInstancedMesh) {
         obj.dispose();
       } else if (obj.isMesh && obj.geometry && !SHARED_GEOS.has(obj.geometry) && !obj.geometry.userData?.shared) {
         obj.geometry.dispose();
       }
     });
+    assetManager.disposeUnusedAssets(35000);
     chunks.delete(chunk.key);
   }
 
@@ -2181,6 +2178,10 @@ export function buildIndianCityWorld(scene) {
     roadSystem,
     contentChunks: chunks,
     chunkSize: CHUNK_SIZE,
+    minChunkX: MIN_CHUNK_X,
+    maxChunkX: MAX_CHUNK_X,
+    minChunkZ: MIN_CHUNK_Z,
+    maxChunkZ: MAX_CHUNK_Z,
     minChunkIdx: MIN_IDX,
     maxChunkIdx: MAX_IDX,
     generateContentChunk: generateChunk,
@@ -2191,7 +2192,8 @@ export function buildIndianCityWorld(scene) {
       lighthouse: lighthouseLM,
       coastalFort: coastalFortLM,
       sabziBazarGroup,
-      sabziSphere
+      sabziSphere,
+      extra: extraLandmarks
     },
     petrolStations,
     safehouse,
@@ -2203,12 +2205,19 @@ export function buildIndianCityWorld(scene) {
     smartRender.prewarmAt(x, z);
   }
 
-  function updateRenderMaster(playerPos, camera, vehicles = [], walkers = [], dt = 0.016) {
-    smartRender.update(playerPos, camera, vehicles, walkers, dt);
+  function updateRenderMaster(playerPos, camera, vehicles = [], walkers = [], dt = 0.016, streamAnchor = null, opts = null) {
+    smartRender.update(playerPos, camera, vehicles, walkers, dt, streamAnchor, opts);
   }
 
   // Pre-warm Residency Safehouse initial spawn area immediately so frame 1 has zero popping or ground gaps!
   prewarmAround(SAFEHOUSE_POS.x, SAFEHOUSE_POS.z);
+
+  // Run automated World Synchronization & District-Wise Completeness Validation Audit!
+  const worldAuditReport = worldRegistry.runValidationAudit();
+  if (typeof window !== 'undefined') {
+    window.__BHAARAT_WORLD_AUDIT__ = worldAuditReport;
+    window.__BHAARAT_WORLD_REGISTRY__ = worldRegistry;
+  }
 
   function forNearbyChunks(x, z, fn) {
     const cx = Math.floor(x / CHUNK_SIZE);
@@ -2272,9 +2281,14 @@ export function buildIndianCityWorld(scene) {
     petrolStations,
     safehouse,
     streetLights: roadSystem.streetLightMats || [],
+    signalMats: roadSystem.signalMats || null,
+    nightWindowMats: [...CORP_FACADE_MATS, warmWinMat],
+    colonyGlassMat: colony.glassMat || null,
     flagGroup: null,
     trafficRoutes: roadSystem.trafficRoutes,
     mapRoadPolylines: roadSystem.mapRoadPolylines,
+    worldRegistry,
+    worldAuditReport,
     renderMasterState: state,
     smartRender,
     updateRenderMaster,

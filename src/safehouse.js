@@ -23,6 +23,38 @@ import safehouseLayout from './safehouseLayout.json';
 export const SAFEHOUSE_POS = { x: 3420, z: -2538.5, rotY: 0 };
 export const COLONY_STREET_Z = -2520;
 
+// Canonical Residency Colony Row House Blueprints (Single Source of Truth shared 1:1 with WorldRegistry & 2D Map!)
+export const COLONY_HOUSE_BLUEPRINTS = (() => {
+  const list = [];
+  const northXs = [3332, 3356, 3380, 3399, 3454, 3476, 3498, 3522, 3546, 3570, 3594, 3618, 3642, 3666, 3690];
+  const southXs = [3336, 3360, 3384, 3408, 3432, 3456, 3480, 3504, 3528, 3552, 3576, 3600, 3624, 3648, 3672, 3694];
+  const floorsArr = [2, 1, 3, 2, 2, 1, 3, 2];
+
+  northXs.forEach((hx, i) => {
+    const idx = i;
+    const floors = floorsArr[idx % 8];
+    const width = 11.5 + (idx % 4) * 1.4;
+    const depth = 10.2 + (idx % 3) * 1.1;
+    list.push({
+      id: `lm_colony_house_n_${String(i + 1).padStart(2, '0')}`,
+      x: hx, z: COLONY_STREET_Z - 18.0, rotY: 0, idx, floors, width, depth, height: floors * 3.35 + 1.5
+    });
+  });
+
+  southXs.forEach((hx, i) => {
+    const idx = i + 17;
+    const floors = floorsArr[idx % 8];
+    const width = 11.5 + (idx % 4) * 1.4;
+    const depth = 10.2 + (idx % 3) * 1.1;
+    list.push({
+      id: `lm_colony_house_s_${String(i + 1).padStart(2, '0')}`,
+      x: hx, z: COLONY_STREET_Z + 18.0, rotY: Math.PI, idx, floors, width, depth, height: floors * 3.35 + 1.5
+    });
+  });
+
+  return list;
+})();
+
 const FLOOR0_Y = safehouseLayout.floors.groundY; // 0.08
 const FLOOR1_Y = safehouseLayout.floors.firstY;  // 3.68
 const ROOF_Y = safehouseLayout.floors.roofY;     // 7.28
@@ -469,6 +501,8 @@ export function buildResidencySafehouse(parentGroup) {
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x93c5fd,
+    emissive: 0xffc978,
+    emissiveIntensity: 0.04,
     roughness: 0.10,
     metalness: 0.28,
     transparent: true,
@@ -478,7 +512,12 @@ export function buildResidencySafehouse(parentGroup) {
   const stairRiserMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.65 });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.82 });
   const tankBlackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.62, metalness: 0.12 });
-  const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+  const lampGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8dc,
+    emissive: 0xffe4a8,
+    emissiveIntensity: 1.2,
+    roughness: 0.2
+  });
 
   const interiorMats = {
     wood: woodMat,
@@ -992,6 +1031,33 @@ export function buildResidencySafehouse(parentGroup) {
   interiorRoot.name = 'SafehouseInteriorLOD';
   group.add(interiorRoot);
 
+  // Authentic Warm Indian Home Lighting (Tube Lights + Warm Ceiling PointLights — ONLY active when player is near/inside!)
+  const tubeGeo = new THREE.BoxGeometry(1.18, 0.06, 0.09);
+  const hallTube = new THREE.Mesh(tubeGeo, lampGlowMat);
+  hallTube.position.set(-2.2, FLOOR0_Y + 3.25, 1.8);
+  const kitchenTube = new THREE.Mesh(tubeGeo, lampGlowMat);
+  kitchenTube.position.set(4.1, FLOOR0_Y + 3.25, -2.4);
+  const bedTube = new THREE.Mesh(tubeGeo, lampGlowMat);
+  bedTube.position.set(-2.4, FLOOR1_Y + 3.25, 1.4);
+  interiorRoot.add(hallTube, kitchenTube, bedTube);
+
+  const hallPointLight = new THREE.PointLight(0xffe1b0, 1.15, 15.5, 1.6);
+  hallPointLight.position.set(-1.6, FLOOR0_Y + 2.95, 1.6);
+  const upstairsPointLight = new THREE.PointLight(0xffdfb0, 1.0, 14.5, 1.6);
+  upstairsPointLight.position.set(-1.8, FLOOR1_Y + 2.95, 1.2);
+  const porchWarmLight = new THREE.PointLight(0xffc978, 0.4, 11.0, 1.8);
+  porchWarmLight.position.set(-3.4, FLOOR0_Y + 2.85, 6.4);
+  interiorRoot.add(hallPointLight, upstairsPointLight, porchWarmLight);
+
+  function setNightLevel(nightAmt = 0) {
+    const n = THREE.MathUtils.clamp(nightAmt, 0, 1);
+    hallPointLight.intensity = 0.75 + n * 1.55;
+    upstairsPointLight.intensity = 0.65 + n * 1.45;
+    porchWarmLight.intensity = 0.08 + n * 1.35;
+    lampGlowMat.emissiveIntensity = 0.95 + n * 2.1;
+    glassMat.emissiveIntensity = 0.04 + n * 0.92;
+  }
+
   const roomGroups = {};
   const roomSpecs = {};
   const ceilingFans = [];
@@ -1272,6 +1338,7 @@ export function buildResidencySafehouse(parentGroup) {
     getFloorInfo,
     resolveInteriorCollisions,
     updateDoors,
+    setNightLevel,
     findNearestClosedDoor,
     validateSafehouseLayout
   };
@@ -1291,7 +1358,13 @@ export function buildResidencyColony(parentGroup, collidersOut) {
   const plasterBump = getPlasterBumpTexture();
   const chhajjaMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c7, bumpMap: plasterBump, bumpScale: 0.04, roughness: 0.88 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.70 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.12, metalness: 0.45 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    emissive: 0xffc872,
+    emissiveIntensity: 0.02,
+    roughness: 0.12,
+    metalness: 0.45
+  });
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c2e14, roughness: 0.65 });
   const footpathTex = getFootpathTexture();
   footpathTex.repeat.set(1, 1);
@@ -1518,20 +1591,11 @@ export function buildResidencyColony(parentGroup, collidersOut) {
   }));
   const trimMatCache = PALETTES.map((p) => new THREE.MeshStandardMaterial({ color: p.trim, roughness: 0.72 }));
 
-  const houseSpecs = [];
-  // NORTH SIDE OF COLONY STREET (facing South rotY = 0, skipping Safehouse plot x ∈ [3405..3442]!)
-  [3332, 3356, 3380, 3399, 3454, 3476, 3498, 3522, 3546, 3570, 3594, 3618, 3642, 3666, 3690].forEach((hx, i) => {
-    houseSpecs.push({ x: hx, z: COLONY_STREET_Z - 18.0, rotY: 0, idx: i });
-  });
-  // SOUTH SIDE OF COLONY STREET (facing North rotY = Math.PI, directly across the gali!)
-  [3336, 3360, 3384, 3408, 3432, 3456, 3480, 3504, 3528, 3552, 3576, 3600, 3624, 3648, 3672, 3694].forEach((hx, i) => {
-    houseSpecs.push({ x: hx, z: COLONY_STREET_Z + 18.0, rotY: Math.PI, idx: i + 17 });
-  });
-
   const houseSpheres = [];
 
-  houseSpecs.forEach(({ x: hx, z: hz, rotY, idx }) => {
+  COLONY_HOUSE_BLUEPRINTS.forEach(({ id: houseId, x: hx, z: hz, rotY, idx, floors, width: w, depth: d }) => {
     const hGroup = new THREE.Group();
+    hGroup.userData.worldObjectId = houseId;
     const hy = getTerrainHeight(hx, hz);
     hGroup.position.set(hx, hy, hz);
     hGroup.rotation.y = rotY;
@@ -1541,10 +1605,7 @@ export function buildResidencyColony(parentGroup, collidersOut) {
     const wallMat = wallMatCache[palIdx];
     const trimMat = trimMatCache[palIdx];
 
-    // Varied authentic Indian house proportions (1, 2, or 3 floors, varied width & depth!)
-    const floors = [2, 1, 3, 2, 2, 1, 3, 2][idx % 8];
-    const w = 11.5 + (idx % 4) * 1.4; // 11.5m .. 15.7m
-    const d = 10.2 + (idx % 3) * 1.1; // 10.2m .. 12.4m
+    // Exact canonical proportions from COLONY_HOUSE_BLUEPRINTS (1:1 match with WorldRegistry & 2D Map!)
     const floorH = 3.35;
     const totalH = floors * floorH;
     const hasBlueTank = idx % 3 === 0;
@@ -1663,6 +1724,7 @@ export function buildResidencyColony(parentGroup, collidersOut) {
   return {
     group: colonyGroup,
     houseSpheres,
+    glassMat,
     sphere: new THREE.Sphere(new THREE.Vector3(streetMidX, baseStreetY + 8, COLONY_STREET_Z), 230)
   };
 }

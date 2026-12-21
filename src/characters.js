@@ -1271,8 +1271,10 @@ export function createPlayerAvatar() {
 
         // --- EXACT HARD-TOUCH LEFT FOOT ON HEEL-TOE GEAR SHIFTER (ZERO pass-through, ZERO air gap!) ---
         // Bike gearPedal pivot = (0.24, 0.278, 0.06):
-        //  - CLICK DOWN (dir > 0: N->1 & Downshifts): Front TOE SOLE presses TOP of front toePad (+0.295, +0.016, +0.155)!
-        //  - CLICK UPWARD BACK (dir < 0: Upshifts 1->2->3->4->5): HEEL presses TOP of back heelPad (+0.295, +0.016, -0.155)!
+        //  - CLICK DOWN (dir > 0): Front TOE SOLE presses TOP of front toePad (+0.295, +0.016, +0.155)
+        //      (Splendor all-up: downshifts & Neutral; Other bikes 1-down/5-up: N->1 & downshifts from 2..5)
+        //  - CLICK BACKWARD (dir < 0): HEEL presses TOP of back heelPad (+0.295, +0.016, -0.155)
+        //      (Splendor all-up: N->1 via Shift+1 & 1->2->3->4; Other bikes 1-down/5-up: 1->N & 1->2->3->4->5)
         // Foot sole ALWAYS stays strictly ON TOP of the lever — NEVER passes through the stick!
         let useExactLeftLeg = false;
         if (gearShiftProgress > 0 && gearShiftDir !== 0) {
