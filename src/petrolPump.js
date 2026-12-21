@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createHumanNPC } from './characters.js';
-import { getTerrainHeight } from './islandTerrain.js';
+import { getTerrainMeshHeight, registerGroundSurface } from './islandTerrain.js';
 
 export const PETROL_PRICE_PER_LTR = 104;
 
@@ -178,7 +178,7 @@ function createLiveMeterDisplay() {
  * - Animated uniformed Petrol Man NPC standing beside the dispenser
  */
 export function createIndianPetrolPump({ id, name, x, z, rotY = 0, collidersOut = null }) {
-  const baseY = getTerrainHeight(x, z);
+  const baseY = getTerrainMeshHeight(x, z);
   const group = new THREE.Group();
   group.position.set(x, baseY, z);
   group.rotation.y = rotY;
@@ -193,11 +193,19 @@ export function createIndianPetrolPump({ id, name, x, z, rotY = 0, collidersOut 
   const rubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
   const canopyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
 
-  // 1. Flat Concrete Drive-In Forecourt Pad (smoothly recessed so bikes glide right in!)
+  // 1. Flat Concrete Drive-In Forecourt Pad (smoothly recessed & registered so bikes/feet NEVER sink!)
   const apron = new THREE.Mesh(new THREE.BoxGeometry(20, 0.22, 15), concreteMat);
   apron.position.set(0, -0.07, 0);
   apron.receiveShadow = true;
   group.add(apron);
+  registerGroundSurface({
+    shape: 'box', x, z, halfW: 10, halfD: 7.5, rotY,
+    yMode: 'fixed', yValue: baseY + 0.04, rampW: 2.2
+  });
+  registerGroundSurface({
+    shape: 'box', x, z, halfW: 2.9, halfD: 0.75, rotY,
+    yMode: 'fixed', yValue: baseY + 0.18, rampW: 0.45
+  });
 
   // Subtle drive-in lane markings in front of dispenser
   const bayLineMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });

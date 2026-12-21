@@ -9,6 +9,7 @@ import { INDIAN_SHOPS, THELA_TYPES } from './cityData.js';
 import { createHumanNPC } from './characters.js';
 import { assetManager } from './assets/assetManager.js';
 import { bindAssetInteractivity } from './assets/interactiveAssetBridge.js';
+import { registerGroundSurface } from './islandTerrain.js';
 
 // Shared geometries for stalls, crates, produce heaps & thela parts
 const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.88 });
@@ -345,9 +346,9 @@ export function createIndianShopUnit({
   const cfg = INDIAN_SHOPS[shopIndex % INDIAN_SHOPS.length];
   const group = new THREE.Group();
 
-  // Floor slab inside shop
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, depth), floorTileMat);
-  floor.position.set(0, 0.08, 0);
+  // Floor slab inside shop (top sits at +0.20m, flush above urban +0.18m courtyard slabs!)
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(width, 0.22, depth), floorTileMat);
+  floor.position.set(0, 0.09, 0);
   floor.receiveShadow = true;
   group.add(floor);
 
@@ -435,7 +436,7 @@ export function createIndianShopUnit({
     role: 'vendor',
     gender: shopIndex === 3 ? 'female' : null // Meena Didi at Saree House!
   });
-  shopkeeper.group.position.set(0, 0.16, depth * 0.5 - 1.65); // Clearly visible inside behind counter facing +Z
+  shopkeeper.group.position.set(0, 0.20, depth * 0.5 - 1.65); // Clearly visible inside behind counter facing +Z
   shopkeeper.group.userData.isVendor = true;
   group.add(shopkeeper.group);
 
@@ -489,6 +490,16 @@ export function buildSabziBazar({
   plaza.position.set(centerX, -1.72, centerZ);
   plaza.receiveShadow = true;
   bazar.add(plaza);
+  registerGroundSurface({
+    shape: 'box',
+    x: originX,
+    z: originZ,
+    halfW: 46,
+    halfD: 46,
+    yMode: 'fixed',
+    yValue: baseY + 0.08,
+    rampW: 2.5
+  });
 
   // Grand Indian Sabzi Bazar Entrance Gate Arch facing South (+Z towards road)
   const gateGroup = new THREE.Group();

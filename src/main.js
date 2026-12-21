@@ -3358,6 +3358,18 @@ function finishBikeDismount(immediate = false) {
   if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
   v.bodyGroup.rotation.x = 0;
   v.bodyGroup.position.set(0, 0, 0);
+  // Keep parked bike wheels flush to local 2-axle ground height & slope (NEVER sink into sloped courtyards/hills!)
+  {
+    const fx = Math.sin(v.group.rotation.y);
+    const fz = Math.cos(v.group.rotation.y);
+    const span = 0.73;
+    const hF = Math.max(0.25, getGroundHeight(v.group.position.x + fx * span, v.group.position.z + fz * span));
+    const hB = Math.max(0.25, getGroundHeight(v.group.position.x - fx * span, v.group.position.z - fz * span));
+    const hC = Math.max(0.25, getGroundHeight(v.group.position.x, v.group.position.z));
+    v.group.rotation.order = 'YXZ';
+    v.group.rotation.x = THREE.MathUtils.clamp(-Math.atan2(hF - hB, span * 2), -0.45, 0.45);
+    v.group.position.y = Math.max(0.25, Math.max((hF + hB) * 0.5, hC - 0.015));
+  }
 
   const landedWorld = new THREE.Vector3();
   if (immediate) {
@@ -3425,7 +3437,18 @@ function exitVehicle(immediate = false) {
   if (v.driverDoorPivot) v.driverDoorPivot.rotation.y = 0;
   v.bodyGroup.rotation.x = 0;
   v.bodyGroup.position.set(0, 0, 0);
-  v.group.rotation.x = 0;
+  // Keep parked vehicle wheels flush to local 2-axle ground height & slope (NEVER sink into sloped courtyards/hills!)
+  {
+    const fx = Math.sin(v.group.rotation.y);
+    const fz = Math.cos(v.group.rotation.y);
+    const span = v.category === 'truck' ? 2.6 : v.category === 'bike' ? 0.73 : v.category === 'auto' ? 0.95 : 1.35;
+    const hF = Math.max(0.25, getGroundHeight(v.group.position.x + fx * span, v.group.position.z + fz * span));
+    const hB = Math.max(0.25, getGroundHeight(v.group.position.x - fx * span, v.group.position.z - fz * span));
+    const hC = Math.max(0.25, getGroundHeight(v.group.position.x, v.group.position.z));
+    v.group.rotation.order = 'YXZ';
+    v.group.rotation.x = THREE.MathUtils.clamp(-Math.atan2(hF - hB, span * 2), -0.45, 0.45);
+    v.group.position.y = Math.max(0.25, Math.max((hF + hB) * 0.5, hC - 0.015));
+  }
   v.group.rotation.z = 0;
   if (v.kickLever) v.kickLever.rotation.x = 0;
   if (v.kickPadPivot) v.kickPadPivot.rotation.y = 0;
@@ -4539,8 +4562,34 @@ function gameLoop(now) {
       if (v.engineOn) v.parkedSeconds = 0;
       else if (!v.drivenByPlayer) v.parkedSeconds += dt;
     }
-    if (!v.isTraffic && !v.drivenByPlayer && v.group.visible && v.indicatorMode !== 'none') {
-      v.updateIndicators(blinkPhaseOn);
+    if (!v.isTraffic && !v.drivenByPlayer && v.group.visible) {
+      if (v.indicatorMode !== 'none') {
+        v.updateIndicators(blinkPhaseOn);
+      }
+      // Continuously keep nearby parked player/colony vehicles flush to ground surfaces (even as SmartRender chunks stream in!)
+      if (!v.isFallen && !(petrolCutscene.active && petrolCutscene.bike === v)) {
+        const dxp = v.group.position.x - pPos.x;
+        const dzp = v.group.position.z - pPos.z;
+        if (dxp * dxp + dzp * dzp < 140 * 140) {
+          const fx = Math.sin(v.group.rotation.y);
+          const fz = Math.cos(v.group.rotation.y);
+          const span = v.category === 'truck' ? 2.6 : v.category === 'bike' ? 0.73 : v.category === 'auto' ? 0.95 : 1.35;
+          const sampY = (vx, vz) => {
+            const shF = world.safehouse ? world.safehouse.getFloorInfo(vx, vz, v.group.position.y) : null;
+            const gY = getGroundHeight(vx, vz);
+            return Math.max(0.25, shF && shF.floor === 0 ? Math.max(gY, shF.y) : gY);
+          };
+          const hF = sampY(v.group.position.x + fx * span, v.group.position.z + fz * span);
+          const hB = sampY(v.group.position.x - fx * span, v.group.position.z - fz * span);
+          const hC = sampY(v.group.position.x, v.group.position.z);
+          const targetY = Math.max(0.25, Math.max((hF + hB) * 0.5, hC - 0.015));
+          v.group.rotation.order = 'YXZ';
+          v.group.rotation.x = THREE.MathUtils.clamp(-Math.atan2(hF - hB, span * 2), -0.45, 0.45);
+          if (Math.abs(v.group.position.y - targetY) > 0.002) {
+            v.group.position.y = targetY;
+          }
+        }
+      }
     }
   }
   updatePedestrians(walkers, pPos, dt, scene, world.trafficRoutes);

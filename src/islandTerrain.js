@@ -191,18 +191,22 @@ export const OFFSHORE_ISLETS = [
   { x: 5580, z: -2920, r: 125, h: 10 }  // NE rocky skerry
 ];
 
-// Registered 3D bridges, road/ramp surfaces & elevated footpaths (for exact surface-touch grounding!)
+// Registered 3D bridges, road/ramp surfaces, elevated footpaths & raised ground slabs/plazas (for exact surface-touch grounding!)
 const registeredBridges = [];
 const registeredFootpaths = [];
 const ROAD_HEIGHT_CELL = 44;
+const SURFACE_HEIGHT_CELL = 48;
 const roadSurfaceGrid = new Map();
 const roadPadGrid = new Map();
+const groundSurfaceGrid = new Map();
+const groundSurfaceById = new Map();
+let nextGroundSurfaceId = 1;
 
-function addToSpatialGrid(grid, minX, maxX, minZ, maxZ, item) {
-  const cx0 = Math.floor(minX / ROAD_HEIGHT_CELL);
-  const cx1 = Math.floor(maxX / ROAD_HEIGHT_CELL);
-  const cz0 = Math.floor(minZ / ROAD_HEIGHT_CELL);
-  const cz1 = Math.floor(maxZ / ROAD_HEIGHT_CELL);
+function addToSpatialGrid(grid, minX, maxX, minZ, maxZ, item, cellSize = ROAD_HEIGHT_CELL) {
+  const cx0 = Math.floor(minX / cellSize);
+  const cx1 = Math.floor(maxX / cellSize);
+  const cz0 = Math.floor(minZ / cellSize);
+  const cz1 = Math.floor(maxZ / cellSize);
   for (let cx = cx0; cx <= cx1; cx++) {
     for (let cz = cz0; cz <= cz1; cz++) {
       const key = `${cx},${cz}`;
@@ -221,6 +225,124 @@ export function clearRegisteredBridges() {
   registeredFootpaths.length = 0;
   roadSurfaceGrid.clear();
   roadPadGrid.clear();
+  groundSurfaceGrid.clear();
+  groundSurfaceById.clear();
+  nextGroundSurfaceId = 1;
+}
+
+/**
+ * Registers ANY raised walkable/drivable ground surface (urban block sidewalks, courtyards, lawns,
+ * concrete plazas, parks, schools, petrol pump forecourts, airport runways/apron, Sabzi Bazar,
+ * lighthouse & coastal fort terraces) into a fast O(1) spatial hash with smooth cubic edge ramps.
+ * Returns a unique surface ID so dynamic SmartRender chunks can unregister cleanly on dispose.
+ */
+export function registerGroundSurface({
+  shape = 'box',
+  x,
+  z,
+  halfW = 0,
+  halfD = 0,
+  radius = 0,
+  rotY = 0,
+  yMode = 'terrainOffset', // 'terrainOffset' (terrainY + yValue) | 'fixed' (absolute world Y)
+  yValue = 0.14,
+  rampW = 1.6
+}) {
+  const id = nextGroundSurfaceId++;
+  const cos = Math.cos(-rotY);
+  const sin = Math.sin(-rotY);
+  let extX, extZ;
+  if (shape === 'circle') {
+    extX = radius + rampW + 1;
+    extZ = radius + rampW + 1;
+  } else {
+    const absCos = Math.abs(cos);
+    const absSin = Math.abs(sin);
+    extX = halfW * absCos + halfD * absSin + rampW + 1;
+    extZ = halfW * absSin + halfD * absCos + rampW + 1;
+  }
+  const cx0 = Math.floor((x - extX) / SURFACE_HEIGHT_CELL);
+  const cx1 = Math.floor((x + extX) / SURFACE_HEIGHT_CELL);
+  const cz0 = Math.floor((z - extZ) / SURFACE_HEIGHT_CELL);
+  const cz1 = Math.floor((z + extZ) / SURFACE_HEIGHT_CELL);
+  const entry = {
+    id, shape, x, z, halfW, halfD, radius, cos, sin,
+    yMode, yValue, rampW: Math.max(0.2, rampW),
+    cx0, cx1, cz0, cz1
+  };
+  for (let cx = cx0; cx <= cx1; cx++) {
+    for (let cz = cz0; cz <= cz1; cz++) {
+      const key = `${cx},${cz}`;
+      let list = groundSurfaceGrid.get(key);
+      if (!list) {
+        list = [];
+        groundSurfaceGrid.set(key, list);
+      }
+      list.push(entry);
+    }
+  }
+  groundSurfaceById.set(id, entry);
+  return id;
+}
+
+export function unregisterGroundSurface(id) {
+  const entry = groundSurfaceById.get(id);
+  if (!entry) return;
+  groundSurfaceById.delete(id);
+  for (let cx = entry.cx0; cx <= entry.cx1; cx++) {
+    for (let cz = entry.cz0; cz <= entry.cz1; cz++) {
+      const key = `${cx},${cz}`;
+      const list = groundSurfaceGrid.get(key);
+      if (!list) continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].id === id) {
+          list.splice(i, 1);
+          break;
+        }
+      }
+      if (list.length === 0) groundSurfaceGrid.delete(key);
+    }
+  }
+}
+
+export function getRegisteredGroundSurfaceHeight(x, z, terrainY) {
+  const list = groundSurfaceGrid.get(`${Math.floor(x / SURFACE_HEIGHT_CELL)},${Math.floor(z / SURFACE_HEIGHT_CELL)}`);
+  if (!list || list.length === 0) return -Infinity;
+  let bestY = -Infinity;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    let weight = 0;
+    if (s.shape === 'circle') {
+      const dist = Math.hypot(x - s.x, z - s.z);
+      if (dist >= s.radius + s.rampW) continue;
+      if (dist <= s.radius) {
+        weight = 1;
+      } else {
+        const t = 1 - (dist - s.radius) / s.rampW;
+        weight = t * t * (3 - 2 * t);
+      }
+    } else {
+      const dx = x - s.x;
+      const dz = z - s.z;
+      const lx = dx * s.cos - dz * s.sin;
+      const lz = dx * s.sin + dz * s.cos;
+      const ox = Math.max(0, Math.abs(lx) - s.halfW);
+      const oz = Math.max(0, Math.abs(lz) - s.halfD);
+      if (ox === 0 && oz === 0) {
+        weight = 1;
+      } else {
+        const dist = Math.hypot(ox, oz);
+        if (dist >= s.rampW) continue;
+        const t = 1 - dist / s.rampW;
+        weight = t * t * (3 - 2 * t);
+      }
+    }
+    const topY = s.yMode === 'terrainOffset' ? (terrainY + s.yValue) : s.yValue;
+    if (topY <= terrainY) continue;
+    const y = terrainY + (topY - terrainY) * weight;
+    if (y > bestY) bestY = y;
+  }
+  return bestY;
 }
 
 export function registerBridgeSegment(ax, ay, az, bx, by, bz, width) {
@@ -667,18 +789,52 @@ export function getTerrainSlope(x, z, step = 18) {
   return Math.hypot(dx, dz);
 }
 
+// Exact rendered 3D terrain tile & mesh grid spacing (480m tile / 24 segments = 20m triangles!)
+export const TERRAIN_TILE_SIZE = 480;
+const TERRAIN_MESH_STEP = TERRAIN_TILE_SIZE / 24;
+
 /**
- * Playable ground elevation including 3D Road Surfaces, Sloped Road-Entry Sliders ("Ramps"),
- * Roundabout/Intersection Pads, and continuous linearly-sloped 3D Bridges & Flyovers!
- * Uses single unified road/bridge surface lookup so there are ZERO step jumps or teleports!
+ * Exact piecewise-linear height of the rendered 3D terrain triangle mesh at (x, z).
+ * Matches `buildTerrainTile` vertices and `sharedTerrainIndices` (a,c,b / b,c,d diagonal) 1:1
+ * so feet and tires NEVER sink into or float above interpolated terrain triangles on slopes/valleys!
+ */
+export function getTerrainMeshHeight(x, z) {
+  const gx = x / TERRAIN_MESH_STEP;
+  const gz = z / TERRAIN_MESH_STEP;
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const u = gx - ix;
+  const v = gz - iz;
+  const x0 = ix * TERRAIN_MESH_STEP;
+  const z0 = iz * TERRAIN_MESH_STEP;
+  if (u === 0 && v === 0) return getTerrainHeight(x0, z0);
+
+  const hb = getTerrainHeight(x0 + TERRAIN_MESH_STEP, z0);
+  const hc = getTerrainHeight(x0, z0 + TERRAIN_MESH_STEP);
+  if (u + v <= 1) {
+    const ha = getTerrainHeight(x0, z0);
+    return ha + (hb - ha) * u + (hc - ha) * v;
+  } else {
+    const hd = getTerrainHeight(x0 + TERRAIN_MESH_STEP, z0 + TERRAIN_MESH_STEP);
+    return hd + (hc - hd) * (1 - u) + (hb - hd) * (1 - v);
+  }
+}
+
+/**
+ * Playable ground elevation including Exact Rendered Terrain Mesh Triangles, 3D Road Surfaces,
+ * Sloped Road-Entry Sliders ("Ramps"), Roundabout/Intersection Pads, Footpaths, Bridges/Flyovers,
+ * AND every Registered Raised Ground Surface (urban sidewalks, courtyards, concrete plazas, parks,
+ * school grounds, petrol forecourts, airport runways/apron, Sabzi Bazar, lighthouse & fort terraces)!
  */
 export function getGroundHeight(x, z) {
-  const terrainY = getTerrainHeight(x, z);
+  const terrainY = getTerrainMeshHeight(x, z);
   const roadY = getRoadSurfaceHeight(x, z, terrainY);
   const fpY = getFootpathSurfaceHeight(x, z, terrainY, roadY);
+  const surfY = getRegisteredGroundSurfaceHeight(x, z, terrainY);
   let y = terrainY;
   if (roadY > y) y = roadY;
   if (fpY > y) y = fpY;
+  if (surfY > y) y = surfY;
   return y;
 }
 
@@ -932,7 +1088,7 @@ function createOceanTexture() {
  * using exact shared-border analytic normals so tile seams are 100% invisible!
  * Only tiles inside the camera frustum & view range are ever rendered.
  */
-export const TERRAIN_TILE_SIZE = 480;
+// (TERRAIN_TILE_SIZE exported above alongside TERRAIN_MESH_STEP)
 
 export function buildIslandTerrainAndOcean(scene) {
   const terrainRoot = new THREE.Group();

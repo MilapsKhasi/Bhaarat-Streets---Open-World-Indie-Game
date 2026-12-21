@@ -3,7 +3,11 @@ import { WORLD_HALF, WORLD_BOUNDS, CHUNK_SIZE, SEA_LEVEL, INDIAN_SHOPS, getDistr
 import {
   getLandMask,
   getTerrainHeight,
+  getTerrainMeshHeight,
+  getGroundHeight,
   getTerrainSlope,
+  registerGroundSurface,
+  unregisterGroundSurface,
   buildIslandTerrainAndOcean
 } from './islandTerrain.js';
 import {
@@ -288,19 +292,20 @@ const roadSignBoardMat = new THREE.MeshStandardMaterial({
   metalness: 0.18
 });
 
-const drainGrateGeo = new THREE.BoxGeometry(1.15, 0.14, 0.62);
-drainGrateGeo.translate(0, 0.07, 0);
+const drainGrateGeo = new THREE.BoxGeometry(1.15, 0.06, 0.62);
+drainGrateGeo.translate(0, 0.03, 0);
 const drainGrateMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.55, metalness: 0.72 });
 
-const parkingBayGeo = new THREE.BoxGeometry(9.6, 0.16, 4.2);
-parkingBayGeo.translate(0, 0.08, 0);
+const parkingBayGeo = new THREE.BoxGeometry(9.6, 0.05, 4.2);
+parkingBayGeo.translate(0, 0.025, 0);
 const parkingBayMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.86 });
 
 /**
  * Helper: builds a terrain-hugging subdivided BufferGeometry quad spanning (w × d) centered at (cx, cz)
- * with every vertex snapped cleanly to `getTerrainHeight(wx, wz) + yOffset` (ZERO terrain z-fighting & ZERO player sinking!)
+ * with every vertex snapped cleanly to `getTerrainMeshHeight(wx, wz) + yOffset` (matches rendered 20m terrain
+ * triangles AND registered ground surface physics 1:1 — ZERO terrain z-fighting & ZERO player/tire sinking!)
  */
-function buildTerrainConformingPadGeo(cx, cz, w, d, yOffset = 0.14, segsX = 8, segsZ = 8) {
+function buildTerrainConformingPadGeo(cx, cz, w, d, yOffset = 0.14, segsX = 8, segsZ = 8, baseOffsetY = 0) {
   const row = segsX + 1;
   const vertCount = (segsX + 1) * (segsZ + 1);
   const pos = new Float32Array(vertCount * 3);
@@ -313,7 +318,7 @@ function buildTerrainConformingPadGeo(cx, cz, w, d, yOffset = 0.14, segsX = 8, s
       const lx = (u - 0.5) * w;
       const i = iz * row + ix;
       pos[i * 3] = lx;
-      pos[i * 3 + 1] = getTerrainHeight(cx + lx, cz + lz) + yOffset;
+      pos[i * 3 + 1] = getTerrainMeshHeight(cx + lx, cz + lz) + yOffset - baseOffsetY;
       pos[i * 3 + 2] = lz;
       uvs[i * 2] = u * (w / 6);
       uvs[i * 2 + 1] = v * (d / 6);
@@ -339,9 +344,10 @@ function buildTerrainConformingPadGeo(cx, cz, w, d, yOffset = 0.14, segsX = 8, s
 
 /**
  * Builds a terrain-conforming Urban Block ground surface (interlocking concrete sidewalk rim,
- * paved residential courtyard apron & lush inner garden strip) — ZERO terrain clipping, ZERO player sinking!
+ * paved residential courtyard apron & lush inner garden strip) AND registers every layer into
+ * the global Ground Surface Registry so player feet, NPCs & vehicle tires NEVER sink through!
  */
-function createUrbanBlockFoundation(block) {
+function createUrbanBlockFoundation(block, surfaceIdsOut = null) {
   const g = new THREE.Group();
   g.position.set(block.x, 0, block.z);
 
@@ -350,6 +356,11 @@ function createUrbanBlockFoundation(block) {
   const slab = new THREE.Mesh(buildTerrainConformingPadGeo(block.x, block.z, w, d, 0.14, 10, 10), urbanSidewalkMat);
   slab.receiveShadow = true;
   g.add(slab);
+  const sId = registerGroundSurface({
+    shape: 'box', x: block.x, z: block.z, halfW: w * 0.5, halfD: d * 0.5,
+    yMode: 'terrainOffset', yValue: 0.14, rampW: 1.8
+  });
+  if (surfaceIdsOut) surfaceIdsOut.push(sId);
 
   if (block.blockType === 'residential' || block.blockType === 'market') {
     const innerPad = new THREE.Mesh(
@@ -358,6 +369,11 @@ function createUrbanBlockFoundation(block) {
     );
     innerPad.receiveShadow = true;
     g.add(innerPad);
+    const cId = registerGroundSurface({
+      shape: 'box', x: block.x, z: block.z, halfW: (w - 6.0) * 0.5, halfD: (d - 6.0) * 0.5,
+      yMode: 'terrainOffset', yValue: 0.18, rampW: 1.4
+    });
+    if (surfaceIdsOut) surfaceIdsOut.push(cId);
 
     if (block.blockType === 'residential' && w > 64 && d > 62) {
       const greenW = Math.max(14, w - 46);
@@ -368,6 +384,11 @@ function createUrbanBlockFoundation(block) {
       );
       lawn.receiveShadow = true;
       g.add(lawn);
+      const lId = registerGroundSurface({
+        shape: 'box', x: block.x, z: block.z, halfW: greenW * 0.5, halfD: greenD * 0.5,
+        yMode: 'terrainOffset', yValue: 0.22, rampW: 1.2
+      });
+      if (surfaceIdsOut) surfaceIdsOut.push(lId);
     }
   }
   return g;
@@ -377,9 +398,9 @@ function createUrbanBlockFoundation(block) {
  * Builds an authentic terrain-hugging Indian Neighbourhood Sector Park (boundary wall with 4 gated entries,
  * paved jogging track loop, lush lawn, central octagonal stone gazebo/fountain & shade trees!)
  */
-function createNeighbourhoodPark({ x, z, width, depth, collidersOut }) {
+function createNeighbourhoodPark({ x, z, width, depth, collidersOut, surfaceIdsOut = null }) {
   const g = new THREE.Group();
-  const baseY = getTerrainHeight(x, z);
+  const baseY = getTerrainMeshHeight(x, z);
   g.position.set(x, 0, z);
 
   const w = Math.max(40, width);
@@ -394,6 +415,15 @@ function createNeighbourhoodPark({ x, z, width, depth, collidersOut }) {
   const crossX = new THREE.Mesh(buildTerrainConformingPadGeo(x, z, w - 4, 3.0, 0.24, 8, 2), urbanParkPathMat);
   const crossZ = new THREE.Mesh(buildTerrainConformingPadGeo(x, z, 3.0, d - 4, 0.24, 2, 8), urbanParkPathMat);
   g.add(crossX, crossZ);
+
+  if (surfaceIdsOut) {
+    surfaceIdsOut.push(
+      registerGroundSurface({ shape: 'box', x, z, halfW: (w - 2.4) * 0.5, halfD: (d - 2.4) * 0.5, yMode: 'terrainOffset', yValue: 0.20, rampW: 1.4 }),
+      registerGroundSurface({ shape: 'box', x, z, halfW: (w - 4) * 0.5, halfD: 1.5, yMode: 'terrainOffset', yValue: 0.24, rampW: 0.8 }),
+      registerGroundSurface({ shape: 'box', x, z, halfW: 1.5, halfD: (d - 4) * 0.5, yMode: 'terrainOffset', yValue: 0.24, rampW: 0.8 }),
+      registerGroundSurface({ shape: 'circle', x, z, radius: 8.6, yMode: 'fixed', yValue: baseY + 0.515, rampW: 1.4 })
+    );
+  }
 
   // Central octagonal stone Indian park pavilion/gazebo + fountain basin
   const plaza = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 0.55, 8), urbanParkPathMat);
@@ -458,19 +488,26 @@ function createNeighbourhoodPark({ x, z, width, depth, collidersOut }) {
  * Builds an authentic Indian Neighbourhood Public School Block
  * (U-shaped 2-story academic wings, entrance portico & signboard, assembly ground, Tricolour flag & sports court!)
  */
-function createNeighbourhoodSchool({ x, z, width, depth, collidersOut }) {
+function createNeighbourhoodSchool({ x, z, width, depth, collidersOut, surfaceIdsOut = null }) {
   const g = new THREE.Group();
-  const baseY = getTerrainHeight(x, z);
+  const baseY = getTerrainMeshHeight(x, z);
   g.position.set(x, baseY, z);
 
   const w = Math.max(60, width);
   const d = Math.max(60, depth);
 
-  // Paved school campus ground
-  const campus = new THREE.Mesh(new THREE.BoxGeometry(w - 2, 0.24, d - 2), urbanCourtyardMat);
-  campus.position.y = 0.20;
+  // Terrain-conforming paved school campus ground (matches terrain slope 1:1 — zero sinking!)
+  const campus = new THREE.Mesh(
+    buildTerrainConformingPadGeo(x, z, w - 2, d - 2, 0.20, 8, 8, baseY),
+    urbanCourtyardMat
+  );
   campus.receiveShadow = true;
   g.add(campus);
+  if (surfaceIdsOut) {
+    surfaceIdsOut.push(
+      registerGroundSurface({ shape: 'box', x, z, halfW: (w - 2) * 0.5, halfD: (d - 2) * 0.5, yMode: 'terrainOffset', yValue: 0.20, rampW: 1.6 })
+    );
+  }
 
   // Main North 2-story Academic Wing + West & East Classroom Wings (U-shape around assembly courtyard!)
   const mainW = Math.min(48, w - 18);
@@ -524,11 +561,20 @@ function createNeighbourhoodSchool({ x, z, width, depth, collidersOut }) {
   fG.position.set(1.25, 8.29, 2.5);
   g.add(pole, fS, fW, fG);
 
-  // Marked Sports Basketball/Volleyball Court in South Campus!
-  const court = new THREE.Mesh(new THREE.BoxGeometry(26, 0.28, 15), urbanCourtMat);
-  court.position.set(0, 0.25, d * 0.22);
+  // Terrain-conforming Marked Sports Basketball/Volleyball Court in South Campus!
+  const courtZ = d * 0.22;
+  const court = new THREE.Mesh(
+    buildTerrainConformingPadGeo(x, z + courtZ, 26, 15, 0.25, 6, 4, baseY),
+    urbanCourtMat
+  );
+  court.position.set(0, 0, courtZ);
   court.receiveShadow = true;
   g.add(court);
+  if (surfaceIdsOut) {
+    surfaceIdsOut.push(
+      registerGroundSurface({ shape: 'box', x, z: z + courtZ, halfW: 13, halfD: 7.5, yMode: 'terrainOffset', yValue: 0.25, rampW: 0.8 })
+    );
+  }
 
   // School Perimeter Compound Wall (open South gate!)
   const wallH = 1.9;
@@ -904,7 +950,7 @@ function createIndianBuilding({
   interactablesOut,
   collidersOut
 }) {
-  const y = getTerrainHeight(x, z);
+  const y = getTerrainMeshHeight(x, z);
   const group = new THREE.Group();
   group.position.set(x, y, z);
   group.rotation.y = rotY;
@@ -1305,17 +1351,20 @@ function buildAirportLandmark(collidersOut) {
   mainRunway.rotation.y = -0.14;
   mainRunway.receiveShadow = true;
   g.add(mainRunway);
+  registerGroundSurface({ shape: 'box', x: cx, z: cz + 140, halfW: 1125, halfD: 26, rotY: -0.14, yMode: 'fixed', yValue: baseY + 0.125, rampW: 3.0 });
 
   const diagRunway = new THREE.Mesh(new THREE.BoxGeometry(1650, 0.22, 42), asphaltMat);
   diagRunway.position.set(cx + 120, baseY - 0.02, cz - 140);
   diagRunway.rotation.y = -0.14;
   diagRunway.receiveShadow = true;
   g.add(diagRunway);
+  registerGroundSurface({ shape: 'box', x: cx + 120, z: cz - 140, halfW: 825, halfD: 21, rotY: -0.14, yMode: 'fixed', yValue: baseY + 0.09, rampW: 3.0 });
 
   const apron = new THREE.Mesh(new THREE.BoxGeometry(620, 0.18, 220), apronMat);
   apron.position.set(cx + 120, baseY - 0.04, cz - 280);
   apron.receiveShadow = true;
   g.add(apron);
+  registerGroundSurface({ shape: 'box', x: cx + 120, z: cz - 280, halfW: 310, halfD: 110, yMode: 'fixed', yValue: baseY + 0.05, rampW: 3.0 });
 
   // Connecting Taxiways
   [-520, 0, 540].forEach((ox) => {
@@ -1323,6 +1372,7 @@ function buildAirportLandmark(collidersOut) {
     tw.position.set(cx + ox, baseY - 0.03, cz);
     tw.rotation.y = 0.25;
     g.add(tw);
+    registerGroundSurface({ shape: 'box', x: cx + ox, z: cz, halfW: 18, halfD: 160, rotY: 0.25, yMode: 'fixed', yValue: baseY + 0.07, rampW: 2.5 });
   });
 
   // Runway Centerline Dashes, Threshold Zebra Bars & Blue Edge Lights!
@@ -1610,6 +1660,7 @@ function buildLighthouseLandmark(collidersOut) {
   courtyard.position.y = -1.6;
   courtyard.receiveShadow = true;
   g.add(courtyard);
+  registerGroundSurface({ shape: 'circle', x: lx, z: lz, radius: 28, yMode: 'fixed', yValue: baseY + 0.65, rampW: 4.5 });
 
   // Scenic Coastal Lookout Stone Parapet Ring (leaving opening on West side for stairs!)
   for (let i = 0; i < 16; i++) {
@@ -1765,6 +1816,7 @@ function buildCoastalFortLandmark(collidersOut) {
   terrace.position.y = -2.2;
   terrace.receiveShadow = true;
   g.add(terrace);
+  registerGroundSurface({ shape: 'box', x: fx, z: fz, halfW: 32, halfD: 32, yMode: 'fixed', yValue: baseY + 2.55, rampW: 6.5 });
 
   // 4 Corner Fort Watchtower Bastions
   [[-30, -30], [30, -30], [-30, 30], [30, 30]].forEach(([bx, bz]) => {
@@ -1905,6 +1957,7 @@ export function buildIndianCityWorld(scene) {
     const base = new THREE.Mesh(new THREE.CylinderGeometry(48, 56, 8, 12), stoneMat);
     base.position.y = 2;
     g.add(base);
+    registerGroundSurface({ shape: 'circle', x, z, radius: 50, yMode: 'fixed', yValue: y + 6.0, rampW: 5.5 });
     for (let k = 0; k < 6; k++) {
       const arm = new THREE.Mesh(new THREE.BoxGeometry(110, 4.5, 14), goldMat);
       arm.position.y = 7.5;
@@ -1933,6 +1986,7 @@ export function buildIndianCityWorld(scene) {
     field.scale.set(1.35, 1, 0.95);
     field.position.y = 1.2;
     g.add(bowl, field);
+    registerGroundSurface({ shape: 'circle', x, z, radius: 56, yMode: 'fixed', yValue: y + 1.8, rampW: 2.5 });
     addExtraLM(g, x, y + 18, z, 240);
   }
 
@@ -2180,6 +2234,24 @@ export function buildIndianCityWorld(scene) {
     const roadSignItems = [];
     const drainGrateItems = [];
     const parkingBayItems = [];
+    const surfaceIds = [];
+
+    function pushPlazaPad(item) {
+      const baseY = getTerrainMeshHeight(item.x, item.z);
+      const pad = { ...item, y: baseY };
+      plazaPadItems.push(pad);
+      surfaceIds.push(registerGroundSurface({
+        shape: 'box',
+        x: pad.x,
+        z: pad.z,
+        halfW: 13 * (pad.sx || 1),
+        halfD: 13 * (pad.sz || 1),
+        rotY: pad.ry || 0,
+        yMode: 'fixed',
+        yValue: pad.y + 0.14,
+        rampW: 2.0
+      }));
+    }
 
     function canPlaceProp(px, pz, minClear = 2.4) {
       if (getLandMask(px, pz) < 26) return false;
@@ -2195,7 +2267,7 @@ export function buildIndianCityWorld(scene) {
     // Helper: add aligned street furniture (bench + bin + planter + optional electric pole) along a block edge!
     function addAlignedStreetFurniture(px, pz, rotY, includePole = false, includeShelter = false) {
       if (!canPlaceProp(px, pz, 2.2)) return;
-      const py = getTerrainHeight(px, pz);
+      const py = getGroundHeight(px, pz);
       const fwdX = Math.sin(rotY);
       const fwdZ = Math.cos(rotY);
       const rightX = Math.cos(rotY);
@@ -2211,18 +2283,18 @@ export function buildIndianCityWorld(scene) {
       const binX = px + rightX * 1.9;
       const binZ = pz + rightZ * 1.9;
       if (canPlaceProp(binX, binZ, 0.8)) {
-        dustbinItems.push({ x: binX, y: getTerrainHeight(binX, binZ), z: binZ, ry: rotY, cIdx: Math.floor(rand() * 2) });
+        dustbinItems.push({ x: binX, y: getGroundHeight(binX, binZ), z: binZ, ry: rotY, cIdx: Math.floor(rand() * 2) });
       }
       const plX = px - rightX * 2.4;
       const plZ = pz - rightZ * 2.4;
       if (canPlaceProp(plX, plZ, 1.3)) {
-        planterItems.push({ x: plX, y: getTerrainHeight(plX, plZ), z: plZ, ry: rotY });
+        planterItems.push({ x: plX, y: getGroundHeight(plX, plZ), z: plZ, ry: rotY });
       }
       if (includePole) {
         const epX = px + rightX * 3.4 - fwdX * 0.4;
         const epZ = pz + rightZ * 3.4 - fwdZ * 0.4;
         if (canPlaceProp(epX, epZ, 1.0)) {
-          elecPoleItems.push({ x: epX, y: getTerrainHeight(epX, epZ), z: epZ, ry: rotY });
+          elecPoleItems.push({ x: epX, y: getGroundHeight(epX, epZ), z: epZ, ry: rotY });
         }
       }
     }
@@ -2232,7 +2304,7 @@ export function buildIndianCityWorld(scene) {
     // =========================================================================
     const chunkUrbanBlocks = worldRegistry.getChunkUrbanBlocks ? worldRegistry.getChunkUrbanBlocks(key) : [];
     for (let u = 0; u < chunkUrbanBlocks.length; u++) {
-      coreGroup.add(createUrbanBlockFoundation(chunkUrbanBlocks[u]));
+      coreGroup.add(createUrbanBlockFoundation(chunkUrbanBlocks[u], surfaceIds));
     }
 
     // =========================================================================
@@ -2247,7 +2319,7 @@ export function buildIndianCityWorld(scene) {
       let meshGroup = null;
 
       if (b.subType === 'corporate_tower') {
-        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.35 });
+        pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.35 });
         meshGroup = createCorporateTower({
           x: b.x, z: b.z, width: b.width, depth: b.depth, height: b.height,
           matIdx: p.matIdx || seed + bi, style: p.style || 0, collidersOut: colliders
@@ -2259,17 +2331,17 @@ export function buildIndianCityWorld(scene) {
           const lx = b.x + bo;
           const lz = frontZ + (p.row === 2 ? -2.2 : 2.2);
           if (canPlaceProp(lx, lz, 0.7)) {
-            bollardItems.push({ x: lx, y: getTerrainHeight(lx, lz), z: lz, ry: 0 });
+            bollardItems.push({ x: lx, y: getGroundHeight(lx, lz), z: lz, ry: 0 });
           }
         }
       } else if (b.subType === 'mandi_shed') {
-        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
+        pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
         meshGroup = createMandiWholesaleShed({ x: b.x, z: b.z, rotY: b.rotY, collidersOut: colliders });
         const sideZ = b.z + (b.rotY === 0 ? 7.6 : -7.6);
         for (let k = -6; k <= 6; k += 3) {
           const px = b.x + k;
           if (canPlaceProp(px, sideZ, 1.0)) {
-            const py = getTerrainHeight(px, sideZ);
+            const py = getGroundHeight(px, sideZ);
             if (Math.abs(k) % 6 === 0) crateItems.push({ x: px, y: py, z: sideZ, ry: b.rotY });
             else sackItems.push({ x: px, y: py, z: sideZ, ry: b.rotY });
           }
@@ -2279,18 +2351,20 @@ export function buildIndianCityWorld(scene) {
           x: b.x, z: b.z,
           width: p.innerW || b.width,
           depth: p.innerD || b.depth,
-          collidersOut: colliders
+          collidersOut: colliders,
+          surfaceIdsOut: surfaceIds
         });
       } else if (b.subType === 'urban_school') {
         meshGroup = createNeighbourhoodSchool({
           x: b.x, z: b.z,
           width: p.innerW || b.width,
           depth: p.innerD || b.depth,
-          collidersOut: colliders
+          collidersOut: colliders,
+          surfaceIdsOut: surfaceIds
         });
       } else if (b.subType === 'retail_building' || b.subType === 'mandi_building' || b.subType === 'residency_building') {
         if (b.subType !== 'residency_building') {
-          plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
+          pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
         }
         meshGroup = createIndianBuilding({
           x: b.x, z: b.z,
@@ -2320,7 +2394,7 @@ export function buildIndianCityWorld(scene) {
         }
       } else if (b.subType === 'street_thela') {
         meshGroup = createIndianThela({
-          x: b.x, y: b.y, z: b.z,
+          x: b.x, y: getGroundHeight(b.x, b.z), z: b.z,
           rotY: b.rotY,
           typeIndex: p.typeIndex || 0,
           seed: p.seed || (seed + 88 + bi * 13),
@@ -2329,35 +2403,35 @@ export function buildIndianCityWorld(scene) {
           collidersOut: colliders
         });
       } else if (b.subType === 'port_warehouse') {
-        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
+        pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
         meshGroup = createPortWarehouse({ x: b.x, z: b.z, width: b.width, depth: b.depth, rotY: b.rotY, collidersOut: colliders });
         const dockZ = b.z + (b.rotY === 0 ? 9.2 : -9.2);
         for (let k = -6; k <= 6; k += 4) {
           if (canPlaceProp(b.x + k, dockZ, 1.0)) {
-            crateItems.push({ x: b.x + k, y: getTerrainHeight(b.x + k, dockZ), z: dockZ, ry: 0 });
+            crateItems.push({ x: b.x + k, y: getGroundHeight(b.x + k, dockZ), z: dockZ, ry: 0 });
           }
         }
       } else if (b.subType === 'port_containers') {
-        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
+        pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.32, sy: 1, sz: 1.25 });
         colliders.push({ type: 'box', minX: b.x - 7.5, maxX: b.x + 7.5, minZ: b.z - 5.5, maxZ: b.z + 5.5 });
         [-3.4, 3.4].forEach((czOff, rowI) => {
-          const wy = getTerrainHeight(b.x, b.z + czOff);
+          const wy = getGroundHeight(b.x, b.z + czOff);
           containerItems.push({ x: b.x, y: wy, z: b.z + czOff, ry: 0, cIdx: ((p.seedIdx || seed) + rowI) % CONTAINER_COLORS.length });
           if (((p.idx || bi) + rowI) % 2 === 0) {
             containerItems.push({ x: b.x, y: wy + 2.76, z: b.z + czOff, ry: 0, cIdx: ((p.seedIdx || seed) + rowI + 3) % CONTAINER_COLORS.length });
           }
         });
         if (canPlaceProp(b.x + 9.2, b.z, 0.8)) {
-          elecPoleItems.push({ x: b.x + 9.2, y: getTerrainHeight(b.x + 9.2, b.z), z: b.z, ry: 0 });
+          elecPoleItems.push({ x: b.x + 9.2, y: getGroundHeight(b.x + 9.2, b.z), z: b.z, ry: 0 });
         }
       } else if (b.subType === 'fuel_depot') {
-        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
+        pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
         colliders.push({ type: 'box', minX: b.x - 9, maxX: b.x + 9, minZ: b.z - 5, maxZ: b.z + 5 });
-        fuelTankItems.push({ x: b.x - 4.8, y: getTerrainHeight(b.x - 4.8, b.z), z: b.z, ry: 0 });
-        fuelTankItems.push({ x: b.x + 4.8, y: getTerrainHeight(b.x + 4.8, b.z), z: b.z, ry: 0 });
+        fuelTankItems.push({ x: b.x - 4.8, y: getGroundHeight(b.x - 4.8, b.z), z: b.z, ry: 0 });
+        fuelTankItems.push({ x: b.x + 4.8, y: getGroundHeight(b.x + 4.8, b.z), z: b.z, ry: 0 });
         addAlignedStreetFurniture(b.x, b.z + 7.2, 0, true, false);
       } else if (b.subType === 'airport_hangar') {
-        plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
+        pushPlazaPad({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.35, sy: 1, sz: 1.25 });
         meshGroup = createAirportHangar({ x: b.x, z: b.z, width: b.width, depth: b.depth, rotY: b.rotY, collidersOut: colliders });
         addAlignedStreetFurniture(b.x, b.z + (b.rotY === 0 ? 10.2 : -10.2), b.rotY, true, p.col === 1 && p.row === 0);
       } else if (b.subType === 'hill_dhaba') {
@@ -2405,17 +2479,17 @@ export function buildIndianCityWorld(scene) {
     const plannedProps = worldRegistry.getChunkStreetProps ? worldRegistry.getChunkStreetProps(key) : [];
     for (let pi = 0; pi < plannedProps.length; pi++) {
       const pr = plannedProps[pi];
-      const py = getTerrainHeight(pr.x, pr.z);
+      const py = getGroundHeight(pr.x, pr.z);
       if (pr.kind === 'avenue_tree' || pr.kind === 'courtyard_tree') {
         broadleafItems.push({ x: pr.x, y: py - 0.15, z: pr.z, ry: pi * 0.85, s: pr.kind === 'courtyard_tree' ? 1.05 : 0.88, cIdx: pi % 6 });
       } else if (pr.kind === 'road_sign') {
-        roadSignItems.push({ x: pr.x, y: py + 0.18, z: pr.z, ry: pr.rotY || 0 });
+        roadSignItems.push({ x: pr.x, y: py, z: pr.z, ry: pr.rotY || 0 });
       } else if (pr.kind === 'drain_grate') {
-        drainGrateItems.push({ x: pr.x, y: py + 0.18, z: pr.z, ry: pr.rotY || 0 });
+        drainGrateItems.push({ x: pr.x, y: py - 0.01, z: pr.z, ry: pr.rotY || 0 });
       } else if (pr.kind === 'parking_bay') {
-        parkingBayItems.push({ x: pr.x, y: py + 0.14, z: pr.z, ry: pr.rotY || 0 });
+        parkingBayItems.push({ x: pr.x, y: py - 0.01, z: pr.z, ry: pr.rotY || 0 });
       } else if (pr.kind === 'bus_stop') {
-        busShelterItems.push({ x: pr.x, y: py + 0.18, z: pr.z, ry: pr.rotY || 0 });
+        busShelterItems.push({ x: pr.x, y: py, z: pr.z, ry: pr.rotY || 0 });
       }
     }
 
@@ -2559,7 +2633,7 @@ export function buildIndianCityWorld(scene) {
     worldRoot.add(group);
     const chY = Math.max(8, getTerrainHeight(cx, cz) + 12);
     const chunk = {
-      key, ix, iz, cx, cz, group, coreGroup, detailGroup, shadowMeshes,
+      key, ix, iz, cx, cz, group, coreGroup, detailGroup, shadowMeshes, surfaceIds,
       shadowsActive: true, lodTier: 'near', batchStats,
       sphere: new THREE.Sphere(new THREE.Vector3(cx, chY, cz), 185),
       vendors, interactables, colliders
@@ -2570,6 +2644,13 @@ export function buildIndianCityWorld(scene) {
 
   function disposeChunk(chunk) {
     worldRoot.remove(chunk.group);
+    // Unregister dynamic ground surfaces for this chunk so spatial grid stays O(loaded chunks)!
+    if (chunk.surfaceIds && chunk.surfaceIds.length) {
+      for (let i = 0; i < chunk.surfaceIds.length; i++) {
+        unregisterGroundSurface(chunk.surfaceIds[i]);
+      }
+      chunk.surfaceIds.length = 0;
+    }
     // Mark 3D state unloaded WITHOUT removing underlying geographical data from WorldRegistry!
     worldRegistry.setChunkRenderedState(chunk.key, false);
     // Safely free per-chunk GPU geometry & InstancedMesh buffers without touching shared geometries or cached materials/textures
