@@ -276,6 +276,9 @@ export function createWorldAtlas3D({ scene, camera, worldRegistry }) {
         // Airport runways exclusion
         if (jx > -3650 && jx < -680 && jz > 2150 && jz < 3050) continue;
 
+        // Skip legacy random macro scatter inside planned RESIDENCY (hydrated 1:1 from residencyUrbanPlan below!)
+        if (dist.id === 'residency' && worldRegistry && worldRegistry.residencyUrbanPlan) continue;
+
         if (dist.id === 'i2_megacity' || dist.id === 'i2_business' || dist.id === 'corporate_zone') {
           const isMega = dist.id === 'i2_megacity';
           const towerH = isMega ? (68 + rnd * 145) : (42 + rnd * 72);
@@ -339,6 +342,45 @@ export function createWorldAtlas3D({ scene, camera, worldRegistry }) {
             });
           }
         }
+      }
+    }
+
+    // Hydrate exact Planned RESIDENCY Urban Blocks & Road-Aligned Buildings into Macro 3D World Atlas!
+    if (worldRegistry && worldRegistry.residencyUrbanPlan) {
+      const plan = worldRegistry.residencyUrbanPlan;
+      for (let i = 0; i < plan.blocks.length; i++) {
+        const blk = plan.blocks[i];
+        const by = getTerrainHeight(blk.x, blk.z);
+        const col = blk.blockType === 'park'
+          ? 0x2f7d32
+          : blk.blockType === 'school'
+          ? 0xdbeafe
+          : blk.blockType === 'market'
+          ? 0x9ca3af
+          : 0xaba59b;
+        urbanItems.push({
+          x: blk.x, y: by + 1.2, z: blk.z,
+          sx: blk.width, sy: 3.4, sz: blk.depth,
+          ry: 0, color: col
+        });
+      }
+      const resPal = [0xe8d7ba, 0xd8c3a0, 0xcba682, 0xd99b66, 0xf2e4cc, 0xb88b68];
+      for (let i = 0; i < plan.buildings.length; i++) {
+        const b = plan.buildings[i];
+        if (b.subType === 'urban_park') {
+          forestItems.push({ x: b.x, y: b.y, z: b.z, s: 26, color: 0x246b2a });
+          continue;
+        }
+        urbanItems.push({
+          x: b.x, y: b.y, z: b.z,
+          sx: Math.max(14, b.width), sy: Math.max(10, b.height * 1.15), sz: Math.max(12, b.depth),
+          ry: b.rotY || 0,
+          color: b.subType === 'urban_school'
+            ? 0x2563eb
+            : b.subType === 'retail_building'
+            ? 0xd97706
+            : resPal[i % resPal.length]
+        });
       }
     }
 
@@ -455,10 +497,11 @@ export function createWorldAtlas3D({ scene, camera, worldRegistry }) {
         const rd = worldRegistry.roads[i];
         if (!rd.pts || rd.pts.length < 2) continue;
         const tier = rd.tier || (rd.width >= 15 ? 'highway' : 'avenue');
-        if (tier === 'street') continue; // Close-zoom LOD2 streams local streets cleanly!
-        const w = tier === 'highway' ? 42 : 28;
-        const col = tier === 'mountain' ? 0xd2be9a : (tier === 'highway' ? 0x3b4454 : 0x525d70);
-        pushRibbon(rd.pts, w, col, 3.2, false);
+        const isResLocal = rd.districtId === 'residency' && tier === 'street';
+        if (tier === 'street' && !isResLocal) continue; // Show planned Residency urban street grid even from Aerial Atlas!
+        const w = isResLocal ? 12 : (tier === 'highway' ? 42 : 28);
+        const col = isResLocal ? 0x64748b : (tier === 'mountain' ? 0xd2be9a : (tier === 'highway' ? 0x3b4454 : 0x525d70));
+        pushRibbon(rd.pts, w, col, isResLocal ? 2.4 : 3.2, false);
       }
 
       if (worldRegistry.bridges) {

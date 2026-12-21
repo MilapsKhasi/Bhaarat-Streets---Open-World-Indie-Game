@@ -1634,7 +1634,7 @@ function startMapZoomTeleport(x, z) {
   mapDive.targetZ = z;
   mapDive.groundY = gy;
   mapDive.startPos.copy(camera.position);
-  mapDive.startLook.set(startFocus.x, Math.max(0, getTerrainHeight(startFocus.x, startFocus.z)), startFocus.z);
+  mapDive.startLook.set(startFocus.x, Math.max(0, getGroundHeight(startFocus.x, startFocus.z)), startFocus.z);
   mapDive.midAlt = THREE.MathUtils.clamp(startAlt * 0.28, 86, 260);
   // Longer glide if diving all the way down from 25km orbit, snappy if already zoomed into neighbourhood!
   mapDive.approachDur = startAlt > 3500 ? 0.85 : 0.45;

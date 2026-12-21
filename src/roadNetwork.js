@@ -24,6 +24,10 @@ import {
   EXPANDED_INTERSECTIONS,
   EXPANDED_ROUNDABOUTS
 } from './expandedRoads.js';
+import {
+  buildResidencyUrbanStreets,
+  buildResidencyIntersections
+} from './urbanPlanner.js';
 
 /**
  * BHAARAT STREETS — CURVED 3D ROAD NETWORK, ARCHITECTURAL BRIDGES,
@@ -498,9 +502,11 @@ const INTERNAL_CITY_STREETS = [
 
 // Spatial hash grid of road cells (cell size = 18m) so buildings & trees align crisply right beside EVERY street without overlapping asphalt!
 const ROAD_CELL_SIZE = 18;
+const ARTERIAL_CELL_SIZE = 10;
 const roadCellSet = new Set();
+const arterialCellSet = new Set();
 
-function markRoadFootprint(x, z, radius) {
+function markRoadFootprint(x, z, radius, isGridRoad = false) {
   const rCells = Math.ceil(radius / ROAD_CELL_SIZE);
   const cx = Math.floor(x / ROAD_CELL_SIZE);
   const cz = Math.floor(z / ROAD_CELL_SIZE);
@@ -509,12 +515,29 @@ function markRoadFootprint(x, z, radius) {
       roadCellSet.add(`${cx + dx},${cz + dz}`);
     }
   }
+  // Track non-grid curved arterial highways & roundabouts at tighter 10m resolution so planned urban plots sit snugly beside grid streets without ever clipping diagonal highways!
+  if (!isGridRoad) {
+    const aCells = Math.ceil(radius / ARTERIAL_CELL_SIZE);
+    const acx = Math.floor(x / ARTERIAL_CELL_SIZE);
+    const acz = Math.floor(z / ARTERIAL_CELL_SIZE);
+    for (let dx = -aCells; dx <= aCells; dx++) {
+      for (let dz = -aCells; dz <= aCells; dz++) {
+        arterialCellSet.add(`${acx + dx},${acz + dz}`);
+      }
+    }
+  }
 }
 
 export function isNearRoad(x, z) {
   const cx = Math.floor(x / ROAD_CELL_SIZE);
   const cz = Math.floor(z / ROAD_CELL_SIZE);
   return roadCellSet.has(`${cx},${cz}`);
+}
+
+export function isNearArterialRoad(x, z) {
+  const cx = Math.floor(x / ARTERIAL_CELL_SIZE);
+  const cz = Math.floor(z / ARTERIAL_CELL_SIZE);
+  return arterialCellSet.has(`${cx},${cz}`);
 }
 
 // Zebra crossing texture for major intersections
@@ -542,6 +565,7 @@ function createZebraTexture() {
 export function buildCurvedRoadNetwork(scene) {
   clearRegisteredBridges();
   roadCellSet.clear();
+  arterialCellSet.clear();
 
   const networkGroup = new THREE.Group();
   const trafficRoutes = [];
@@ -847,7 +871,7 @@ export function buildCurvedRoadNetwork(scene) {
       const rampW = rampWidths[i];
       if (i % 2 === 0 || i === pts.length - 1) mapPoly.push([curr.x, curr.z]);
 
-      markRoadFootprint(curr.x, curr.z, halfW + (isInternal ? 9.5 : 11.5));
+      markRoadFootprint(curr.x, curr.z, halfW + (isInternal ? 9.5 : 11.5), isInternal || def.name === 'Residency Colony Street');
 
       if (i < pts.length - 1) {
         const nxt = pts[i + 1];
@@ -1393,8 +1417,9 @@ export function buildCurvedRoadNetwork(scene) {
     processRoadPoints(def, pts);
   });
 
-  // 2. Build ALL Interconnected Internal Indian City Streets across all 3 Islands!
-  const allInternalDefs = [...INTERNAL_CITY_STREETS, ...EXPANDED_INTERNAL_STREETS];
+  // 2. Build ALL Interconnected Internal Indian City Streets across all 3 Islands (+ Road-First Residency Urban Grid!)
+  const residencyUrbanStreets = buildResidencyUrbanStreets();
+  const allInternalDefs = [...INTERNAL_CITY_STREETS, ...residencyUrbanStreets, ...EXPANDED_INTERNAL_STREETS];
   const perimeterNames = new Set(['Residency West Perimeter Rd', 'Airport East Perimeter Blvd', 'Port West Pier Spine', 'Hills-Port Ridge Connector']);
   const orderedInternalDefs = [
     ...allInternalDefs.filter((d) => perimeterNames.has(d.name)),
@@ -1520,7 +1545,8 @@ export function buildCurvedRoadNetwork(scene) {
     { x: 880, z: 2820, r: 11 },
     { x: -3520, z: -3320, r: 12 },
     { x: 3620, z: 2160, r: 10 },
-    ...EXPANDED_INTERSECTIONS
+    ...EXPANDED_INTERSECTIONS,
+    ...buildResidencyIntersections()
   ];
   const rbAsphaltMat = new THREE.MeshStandardMaterial({
     color: 0x4e535b,
@@ -1568,12 +1594,14 @@ export function buildCurvedRoadNetwork(scene) {
       assetRef: 'buildCurvedRoadNetwork'
     });
 
+    const zbW = ix.r < 9 ? Math.max(5.8, ix.r * 0.85) : 11;
+    const zbD = ix.r < 9 ? 2.3 : 3.6;
     for (let a = 0; a < 4; a++) {
       const ang = (a / 4) * Math.PI * 2;
-      const zb = new THREE.Mesh(new THREE.PlaneGeometry(11, 3.6), zebraMat);
+      const zb = new THREE.Mesh(new THREE.PlaneGeometry(zbW, zbD), zebraMat);
       zb.rotation.x = -Math.PI / 2;
       zb.rotation.z = ang;
-      zb.position.set(ix.x + Math.sin(ang) * (ix.r - 2.2), topY + 0.02, ix.z + Math.cos(ang) * (ix.r - 2.2));
+      zb.position.set(ix.x + Math.sin(ang) * (ix.r - (ix.r < 9 ? 1.4 : 2.2)), topY + 0.02, ix.z + Math.cos(ang) * (ix.r - (ix.r < 9 ? 1.4 : 2.2)));
       ich.group.add(zb);
     }
 
@@ -1603,7 +1631,7 @@ export function buildCurvedRoadNetwork(scene) {
       }
       noteChunkY(ich, gy - 1, topY + 6.5);
     }
-    markRoadFootprint(ix.x, ix.z, ix.r + 8);
+    markRoadFootprint(ix.x, ix.z, ix.r + (ix.isUrbanLocal ? 4 : 8), !!ix.isUrbanLocal);
   });
 
   // --- ICONIC INDIAN ROUNDABOUT CHOWKS WITH MONUMENTS (assigned to their 480m Road Chunks!) ---

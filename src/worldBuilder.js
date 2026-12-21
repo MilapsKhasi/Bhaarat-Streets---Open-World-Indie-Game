@@ -258,6 +258,295 @@ fuelTankGeo.translate(0, 3.1, 0);
 const fuelTankMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.35 });
 
 const plazaPadGeo = new THREE.BoxGeometry(26, 2.6, 26);
+
+// --- PLANNED URBAN STREETSCAPE SHARED GEOMETRIES & MATERIALS (60 FPS Instancing!) ---
+const urbanSidewalkMat = new THREE.MeshStandardMaterial({ color: 0xbcb6aa, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.04, roughness: 0.88 });
+const urbanCurbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+const urbanCourtyardMat = new THREE.MeshStandardMaterial({ color: 0x9b9487, roughness: 0.92 });
+const urbanParkLawnMat = new THREE.MeshStandardMaterial({ color: 0x3a7d34, roughness: 0.92 });
+const urbanParkPathMat = new THREE.MeshStandardMaterial({ color: 0xd4c3a3, roughness: 0.88 });
+const urbanWallMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc8, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.05, roughness: 0.88 });
+const urbanWallCapMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.78 });
+const urbanSchoolCreamMat = new THREE.MeshStandardMaterial({ color: 0xf6ebd6, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.04, roughness: 0.84 });
+const urbanSchoolAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.65 });
+const urbanCourtMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.85 });
+
+const roadSignPoleGeo = new THREE.CylinderGeometry(0.06, 0.07, 3.1, 6);
+roadSignPoleGeo.translate(0, 1.55, 0);
+const roadSignBoardGeo = new THREE.BoxGeometry(1.55, 0.62, 0.08);
+roadSignBoardGeo.translate(0, 2.85, 0);
+const roadSignBoardMat = new THREE.MeshStandardMaterial({
+  map: getShopSignTexture({
+    title: 'RESIDENCY SECTOR',
+    hindi: 'रेजिडेंसी सेक्टर मार्ग',
+    subtitle: '20 KM/H • NO HORN',
+    bg: '#1e40af',
+    accent: '#ffffff'
+  }),
+  roughness: 0.42,
+  metalness: 0.18
+});
+
+const drainGrateGeo = new THREE.BoxGeometry(1.15, 0.14, 0.62);
+drainGrateGeo.translate(0, 0.07, 0);
+const drainGrateMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.55, metalness: 0.72 });
+
+const parkingBayGeo = new THREE.BoxGeometry(9.6, 0.16, 4.2);
+parkingBayGeo.translate(0, 0.08, 0);
+const parkingBayMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.86 });
+
+/**
+ * Helper: builds a terrain-hugging subdivided BufferGeometry quad spanning (w × d) centered at (cx, cz)
+ * with every vertex snapped cleanly to `getTerrainHeight(wx, wz) + yOffset` (ZERO terrain z-fighting & ZERO player sinking!)
+ */
+function buildTerrainConformingPadGeo(cx, cz, w, d, yOffset = 0.14, segsX = 8, segsZ = 8) {
+  const row = segsX + 1;
+  const vertCount = (segsX + 1) * (segsZ + 1);
+  const pos = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  for (let iz = 0; iz <= segsZ; iz++) {
+    const v = iz / segsZ;
+    const lz = (v - 0.5) * d;
+    for (let ix = 0; ix <= segsX; ix++) {
+      const u = ix / segsX;
+      const lx = (u - 0.5) * w;
+      const i = iz * row + ix;
+      pos[i * 3] = lx;
+      pos[i * 3 + 1] = getTerrainHeight(cx + lx, cz + lz) + yOffset;
+      pos[i * 3 + 2] = lz;
+      uvs[i * 2] = u * (w / 6);
+      uvs[i * 2 + 1] = v * (d / 6);
+    }
+  }
+  const idx = [];
+  for (let iz = 0; iz < segsZ; iz++) {
+    for (let ix = 0; ix < segsX; ix++) {
+      const a = iz * row + ix;
+      const b = a + 1;
+      const c = a + row;
+      const dIdx = c + 1;
+      idx.push(a, c, b, b, c, dIdx);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a terrain-conforming Urban Block ground surface (interlocking concrete sidewalk rim,
+ * paved residential courtyard apron & lush inner garden strip) — ZERO terrain clipping, ZERO player sinking!
+ */
+function createUrbanBlockFoundation(block) {
+  const g = new THREE.Group();
+  g.position.set(block.x, 0, block.z);
+
+  const w = block.width;
+  const d = block.depth;
+  const slab = new THREE.Mesh(buildTerrainConformingPadGeo(block.x, block.z, w, d, 0.14, 10, 10), urbanSidewalkMat);
+  slab.receiveShadow = true;
+  g.add(slab);
+
+  if (block.blockType === 'residential' || block.blockType === 'market') {
+    const innerPad = new THREE.Mesh(
+      buildTerrainConformingPadGeo(block.x, block.z, w - 6.0, d - 6.0, 0.18, 8, 8),
+      urbanCourtyardMat
+    );
+    innerPad.receiveShadow = true;
+    g.add(innerPad);
+
+    if (block.blockType === 'residential' && w > 64 && d > 62) {
+      const greenW = Math.max(14, w - 46);
+      const greenD = Math.max(12, d - 46);
+      const lawn = new THREE.Mesh(
+        buildTerrainConformingPadGeo(block.x, block.z, greenW, greenD, 0.22, 6, 6),
+        urbanParkLawnMat
+      );
+      lawn.receiveShadow = true;
+      g.add(lawn);
+    }
+  }
+  return g;
+}
+
+/**
+ * Builds an authentic terrain-hugging Indian Neighbourhood Sector Park (boundary wall with 4 gated entries,
+ * paved jogging track loop, lush lawn, central octagonal stone gazebo/fountain & shade trees!)
+ */
+function createNeighbourhoodPark({ x, z, width, depth, collidersOut }) {
+  const g = new THREE.Group();
+  const baseY = getTerrainHeight(x, z);
+  g.position.set(x, 0, z);
+
+  const w = Math.max(40, width);
+  const d = Math.max(40, depth);
+
+  // Terrain-conforming manicured green park turf (zero clipping!)
+  const turf = new THREE.Mesh(buildTerrainConformingPadGeo(x, z, w - 2.4, d - 2.4, 0.20, 8, 8), urbanParkLawnMat);
+  turf.receiveShadow = true;
+  g.add(turf);
+
+  // Terrain-conforming paved cross walkways & jogging paths
+  const crossX = new THREE.Mesh(buildTerrainConformingPadGeo(x, z, w - 4, 3.0, 0.24, 8, 2), urbanParkPathMat);
+  const crossZ = new THREE.Mesh(buildTerrainConformingPadGeo(x, z, 3.0, d - 4, 0.24, 2, 8), urbanParkPathMat);
+  g.add(crossX, crossZ);
+
+  // Central octagonal stone Indian park pavilion/gazebo + fountain basin
+  const plaza = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 0.55, 8), urbanParkPathMat);
+  plaza.position.y = baseY + 0.24;
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 0.85, 10), urbanWallMat);
+  basin.position.y = baseY + 0.72;
+  const water = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.6, 3.6, 0.2, 10),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.18, metalness: 0.25 })
+  );
+  water.position.y = baseY + 1.08;
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 2.6, 8), urbanWallCapMat);
+  spire.position.y = baseY + 1.85;
+  g.add(plaza, basin, water, spire);
+  collidersOut.push({ x, z, radius: 4.8 });
+
+  // Terrain-following low perimeter park wall segments with open walk-in gates on all 4 sides!
+  const wallH = 1.25;
+  const segW = Math.max(8, w * 0.5 - 5.5);
+  const segD = Math.max(8, d * 0.5 - 5.5);
+  [-1, 1].forEach((side) => {
+    [-1, 1].forEach((half) => {
+      const lxNS = half * (w * 0.5 - segW * 0.5);
+      const lzNS = side * (d * 0.5 - 0.6);
+      const wyNS = getTerrainHeight(x + lxNS, z + lzNS);
+      const wNS = new THREE.Mesh(new THREE.BoxGeometry(segW, wallH + 0.6, 0.45), urbanWallMat);
+      wNS.position.set(lxNS, wyNS + wallH * 0.5 - 0.15, lzNS);
+      const cNS = new THREE.Mesh(new THREE.BoxGeometry(segW + 0.2, 0.16, 0.62), urbanWallCapMat);
+      cNS.position.set(lxNS, wyNS + wallH + 0.22, lzNS);
+      g.add(wNS, cNS);
+
+      const lxEW = side * (w * 0.5 - 0.6);
+      const lzEW = half * (d * 0.5 - segD * 0.5);
+      const wyEW = getTerrainHeight(x + lxEW, z + lzEW);
+      const wEW = new THREE.Mesh(new THREE.BoxGeometry(0.45, wallH + 0.6, segD), urbanWallMat);
+      wEW.position.set(lxEW, wyEW + wallH * 0.5 - 0.15, lzEW);
+      const cEW = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, segD + 0.2), urbanWallCapMat);
+      cEW.position.set(lxEW, wyEW + wallH + 0.22, lzEW);
+      g.add(wEW, cEW);
+    });
+  });
+
+  // 4 shaded park corner groves grounded to exact local terrain height
+  const corners = [
+    [-w * 0.27, -d * 0.27], [w * 0.27, -d * 0.27],
+    [-w * 0.27, d * 0.27], [w * 0.27, d * 0.27]
+  ];
+  corners.forEach(([cxOff, czOff]) => {
+    const ty = getTerrainHeight(x + cxOff, z + czOff);
+    const tr = new THREE.Mesh(treeTrunkGeo, trunkMat);
+    tr.position.set(cxOff, ty + 0.1, czOff);
+    const cr = new THREE.Mesh(treeCrownGeo, new THREE.MeshStandardMaterial({ color: 0x2d6a30, roughness: 0.88 }));
+    cr.position.set(cxOff, ty + 0.1, czOff);
+    cr.castShadow = true;
+    g.add(tr, cr);
+  });
+
+  return g;
+}
+
+/**
+ * Builds an authentic Indian Neighbourhood Public School Block
+ * (U-shaped 2-story academic wings, entrance portico & signboard, assembly ground, Tricolour flag & sports court!)
+ */
+function createNeighbourhoodSchool({ x, z, width, depth, collidersOut }) {
+  const g = new THREE.Group();
+  const baseY = getTerrainHeight(x, z);
+  g.position.set(x, baseY, z);
+
+  const w = Math.max(60, width);
+  const d = Math.max(60, depth);
+
+  // Paved school campus ground
+  const campus = new THREE.Mesh(new THREE.BoxGeometry(w - 2, 0.24, d - 2), urbanCourtyardMat);
+  campus.position.y = 0.20;
+  campus.receiveShadow = true;
+  g.add(campus);
+
+  // Main North 2-story Academic Wing + West & East Classroom Wings (U-shape around assembly courtyard!)
+  const mainW = Math.min(48, w - 18);
+  const mainH = 8.4;
+  const mainWing = new THREE.Mesh(new THREE.BoxGeometry(mainW, mainH, 12.5), urbanSchoolCreamMat);
+  mainWing.position.set(0, mainH * 0.5 + 0.2, -d * 0.26);
+  mainWing.castShadow = true;
+  mainWing.receiveShadow = true;
+  g.add(mainWing);
+
+  const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(mainW + 1.2, 0.75, 13.5), urbanSchoolAccentMat);
+  roofTrim.position.set(0, mainH + 0.55, -d * 0.26);
+  g.add(roofTrim);
+
+  // School Name Signboard on front parapet
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(16, 2.2, 0.4),
+    new THREE.MeshStandardMaterial({
+      map: getShopSignTexture({
+        title: 'BHAARAT PUBLIC SCHOOL',
+        hindi: 'भारत पब्लिक स्कूल • रेजिडेंसी सेक्टर',
+        subtitle: 'Primary & Senior Secondary • Playground & Library',
+        bg: '#1e3a8a',
+        accent: '#f59e0b'
+      }),
+      roughness: 0.45
+    })
+  );
+  sign.position.set(0, mainH + 1.85, -d * 0.26 + 6.4);
+  g.add(sign);
+
+  // Side Academic Wings
+  [-1, 1].forEach((side) => {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(10.5, 7.6, 22), urbanSchoolCreamMat);
+    wing.position.set(side * (mainW * 0.5 - 5.25), 4.0, -d * 0.26 + 16);
+    wing.castShadow = true;
+    g.add(wing);
+    const wTrim = new THREE.Mesh(new THREE.BoxGeometry(11.3, 0.65, 22.8), urbanSchoolAccentMat);
+    wTrim.position.set(wing.position.x, 8.1, wing.position.z);
+    g.add(wTrim);
+  });
+
+  // Indian Tricolour Flagpole in Assembly Courtyard
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 9.5, 8), CORP_TRIM_MAT);
+  pole.position.set(0, 4.95, 2.5);
+  const fS = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.48, 0.06), new THREE.MeshStandardMaterial({ color: 0xff9933 }));
+  fS.position.set(1.25, 9.25, 2.5);
+  const fW = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.48, 0.06), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+  fW.position.set(1.25, 8.77, 2.5);
+  const fG = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.48, 0.06), new THREE.MeshStandardMaterial({ color: 0x138808 }));
+  fG.position.set(1.25, 8.29, 2.5);
+  g.add(pole, fS, fW, fG);
+
+  // Marked Sports Basketball/Volleyball Court in South Campus!
+  const court = new THREE.Mesh(new THREE.BoxGeometry(26, 0.28, 15), urbanCourtMat);
+  court.position.set(0, 0.25, d * 0.22);
+  court.receiveShadow = true;
+  g.add(court);
+
+  // School Perimeter Compound Wall (open South gate!)
+  const wallH = 1.9;
+  const backW = new THREE.Mesh(new THREE.BoxGeometry(w - 2, wallH, 0.45), urbanWallMat);
+  backW.position.set(0, wallH * 0.5 + 0.15, -d * 0.5 + 1);
+  const leftW = new THREE.Mesh(new THREE.BoxGeometry(0.45, wallH, d - 2), urbanWallMat);
+  leftW.position.set(-w * 0.5 + 1, wallH * 0.5 + 0.15, 0);
+  const rightW = leftW.clone();
+  rightW.position.x = w * 0.5 - 1;
+  g.add(backW, leftW, rightW);
+
+  collidersOut.push({
+    type: 'box',
+    minX: x - mainW * 0.5, maxX: x + mainW * 0.5,
+    minZ: z - d * 0.26 - 6.5, maxZ: z - d * 0.26 + 6.5
+  });
+
+  return g;
+}
 plazaPadGeo.translate(0, -1.16, 0);
 const plazaPadMat = new THREE.MeshStandardMaterial({ color: 0xb8bec7, bumpMap: PLASTER_BUMP_TEX, bumpScale: 0.04, roughness: 0.90 });
 
@@ -1828,6 +2117,9 @@ export function buildIndianCityWorld(scene) {
     const sackItems = [];
     const fuelTankItems = [];
     const plazaPadItems = [];
+    const roadSignItems = [];
+    const drainGrateItems = [];
+    const parkingBayItems = [];
 
     function canPlaceProp(px, pz, minClear = 2.4) {
       if (getLandMask(px, pz) < 26) return false;
@@ -1876,6 +2168,14 @@ export function buildIndianCityWorld(scene) {
     }
 
     // =========================================================================
+    // 0.5. PLANNED URBAN BLOCK FOUNDATIONS (SIDEWALKS, CURBS & COURTYARD APRONS)
+    // =========================================================================
+    const chunkUrbanBlocks = worldRegistry.getChunkUrbanBlocks ? worldRegistry.getChunkUrbanBlocks(key) : [];
+    for (let u = 0; u < chunkUrbanBlocks.length; u++) {
+      group.add(createUrbanBlockFoundation(chunkUrbanBlocks[u]));
+    }
+
+    // =========================================================================
     // 1:1 HYDRATION FROM UNIFIED WORLD REGISTRY (EXACT MATCH WITH 2D MAP!)
     // Every building's ID, coordinates, rotation, width, depth, height & style
     // come directly from worldRegistry.getChunkBuildings(key)!
@@ -1914,6 +2214,20 @@ export function buildIndianCityWorld(scene) {
             else sackItems.push({ x: px, y: py, z: sideZ, ry: b.rotY });
           }
         }
+      } else if (b.subType === 'urban_park') {
+        meshGroup = createNeighbourhoodPark({
+          x: b.x, z: b.z,
+          width: p.innerW || b.width,
+          depth: p.innerD || b.depth,
+          collidersOut: colliders
+        });
+      } else if (b.subType === 'urban_school') {
+        meshGroup = createNeighbourhoodSchool({
+          x: b.x, z: b.z,
+          width: p.innerW || b.width,
+          depth: p.innerD || b.depth,
+          collidersOut: colliders
+        });
       } else if (b.subType === 'retail_building' || b.subType === 'mandi_building' || b.subType === 'residency_building') {
         if (b.subType !== 'residency_building') {
           plazaPadItems.push({ x: b.x, y: b.y, z: b.z, ry: 0, sx: 1.15, sy: 1, sz: 1.05 });
@@ -2027,8 +2341,26 @@ export function buildIndianCityWorld(scene) {
       district.id === 'corporate_zone' || district.id === 'retail_shops' || district.id === 'sabzi_mandi' ||
       district.id === 'i2_megacity' || district.id === 'i2_business' || district.id === 'i2_industrial' || district.id === 'i2_trade';
 
-    // Neat Avenue / Block-Edge Trees in Urban & Residency Districts so tree lines look structured & planned!
-    if (isUrbanDense || district.id === 'residency') {
+    // Planned Residency Streetscape Props (Sidewalk Avenue Trees, Road Signs, Drainage Grates, Parking Bays & Bus Stops!)
+    const plannedProps = worldRegistry.getChunkStreetProps ? worldRegistry.getChunkStreetProps(key) : [];
+    for (let pi = 0; pi < plannedProps.length; pi++) {
+      const pr = plannedProps[pi];
+      const py = getTerrainHeight(pr.x, pr.z);
+      if (pr.kind === 'avenue_tree' || pr.kind === 'courtyard_tree') {
+        broadleafItems.push({ x: pr.x, y: py - 0.15, z: pr.z, ry: pi * 0.85, s: pr.kind === 'courtyard_tree' ? 1.05 : 0.88, cIdx: pi % 6 });
+      } else if (pr.kind === 'road_sign') {
+        roadSignItems.push({ x: pr.x, y: py + 0.18, z: pr.z, ry: pr.rotY || 0 });
+      } else if (pr.kind === 'drain_grate') {
+        drainGrateItems.push({ x: pr.x, y: py + 0.18, z: pr.z, ry: pr.rotY || 0 });
+      } else if (pr.kind === 'parking_bay') {
+        parkingBayItems.push({ x: pr.x, y: py + 0.14, z: pr.z, ry: pr.rotY || 0 });
+      } else if (pr.kind === 'bus_stop') {
+        busShelterItems.push({ x: pr.x, y: py + 0.18, z: pr.z, ry: pr.rotY || 0 });
+      }
+    }
+
+    // Neat Avenue / Block-Edge Trees in Urban Districts (Residency already uses planned sidewalk avenue trees!)
+    if (isUrbanDense) {
       const avenueCoords = [-108, -56, 0, 56, 108];
       for (let r = 0; r < avenueCoords.length; r++) {
         for (let c = 0; c < avenueCoords.length; c++) {
@@ -2043,7 +2375,7 @@ export function buildIndianCityWorld(scene) {
       }
     }
 
-    const treeAttempts = isHills ? 78 : (isBeach ? 36 : (isUrbanDense ? 14 : 32));
+    const treeAttempts = isHills ? 78 : (isBeach ? 36 : (district.id === 'residency' ? 6 : (isUrbanDense ? 14 : 32)));
     for (let t = 0; t < treeAttempts; t++) {
       const tx = cx + (rand() - 0.5) * 224;
       const tz = cz + (rand() - 0.5) * 224;
@@ -2128,6 +2460,10 @@ export function buildIndianCityWorld(scene) {
       makeInstanced(crateGeo, crateMat, crateItems, null, false),
       makeInstanced(sackGeo, sackMat, sackItems, null, false),
       makeInstanced(fuelTankGeo, fuelTankMat, fuelTankItems, null, true),
+      makeInstanced(roadSignPoleGeo, elecPoleMat, roadSignItems, null, false),
+      makeInstanced(roadSignBoardGeo, roadSignBoardMat, roadSignItems, null, false),
+      makeInstanced(drainGrateGeo, drainGrateMat, drainGrateItems, null, false),
+      makeInstanced(parkingBayGeo, parkingBayMat, parkingBayItems, null, false),
       makeInstanced(treeTrunkGeo, trunkMat, broadleafItems),
       makeInstanced(treeCrownGeo, treeFoliageMat, broadleafItems, BROADLEAF_COLORS),
       makeInstanced(pineTrunkGeo, pineBarkMat, pineItems),

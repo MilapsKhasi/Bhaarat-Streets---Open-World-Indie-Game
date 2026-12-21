@@ -1,8 +1,9 @@
 import { WORLD_HALF, WORLD_BOUNDS, CHUNK_SIZE, SEA_LEVEL, ISLANDS, DISTRICTS, getDistrictAt } from './cityData.js';
 import { getLandMask, getTerrainHeight, getTerrainSlope } from './islandTerrain.js';
-import { isNearRoad } from './roadNetwork.js';
+import { isNearRoad, isNearArterialRoad } from './roadNetwork.js';
 import { PETROL_PUMP_LOCATIONS } from './petrolPump.js';
 import { SAFEHOUSE_POS, COLONY_HOUSE_BLUEPRINTS } from './safehouse.js';
+import { buildResidencyUrbanPlan } from './urbanPlanner.js';
 
 /**
  * BHAARAT STREETS — UNIFIED WORLD REGISTRY (SINGLE SOURCE OF TRUTH)
@@ -377,6 +378,34 @@ export function buildWorldRegistry(roadSystem) {
   });
 
   // ===========================================================================
+  // 3.5. ROAD-FIRST URBAN DEVELOPMENT PLAN — RESIDENCY PILOT DISTRICT
+  //      Replaces scattered toy boxes on green grass with connected city blocks,
+  //      road-aligned plots, neighbourhood parks, public schools & local markets!
+  // ===========================================================================
+  const residencyUrbanPlan = buildResidencyUrbanPlan(isNearArterialRoad);
+  for (let i = 0; i < residencyUrbanPlan.buildings.length; i++) {
+    const rec = residencyUrbanPlan.buildings[i];
+    buildings.push(rec);
+    registerObj(rec, 'buildings');
+    let cb = buildingsByChunk.get(rec.chunkKey);
+    if (!cb) {
+      cb = [];
+      buildingsByChunk.set(rec.chunkKey, cb);
+    }
+    cb.push(rec);
+  }
+  // Register planned block footprints into propsByChunk so stray props/trees never overlap plots/parks/schools!
+  for (let ix = -Math.floor(WORLD_HALF / CHUNK_SIZE); ix <= Math.floor(WORLD_HALF / CHUNK_SIZE) - 1; ix++) {
+    for (let iz = -Math.floor(WORLD_HALF / CHUNK_SIZE); iz <= Math.floor(WORLD_HALF / CHUNK_SIZE) - 1; iz++) {
+      const k = `${ix},${iz}`;
+      const fps = residencyUrbanPlan.getChunkFootprints(k);
+      if (fps.length > 0) {
+        propsByChunk.set(k, fps.slice());
+      }
+    }
+  }
+
+  // ===========================================================================
   // 4. PRE-COMPUTE ALL STREAMABLE DISTRICT BUILDINGS ACROSS 12.4 × 12.4 KM!
   //    Single deterministic pass: EVERY 3D building & 2D footprint comes from here!
   // ===========================================================================
@@ -555,44 +584,8 @@ export function buildWorldRegistry(roadSystem) {
           }
         }
       } else if (district.id === 'residency') {
-        const cols = [-84, -28, 28, 84];
-        const rows = [
-          { oz: -84, rot: 0 },
-          { oz: -28, rot: Math.PI },
-          { oz: 28, rot: 0 },
-          { oz: 84, rot: Math.PI }
-        ];
-        let idx = 0;
-        for (let r = 0; r < rows.length; r++) {
-          for (let c = 0; c < cols.length; c++) {
-            const bx = cx + cols[c];
-            const bz = cz + rows[r].oz;
-            const rot = rows[r].rot;
-            idx++;
-            if (!canPlaceBuilding(bx, bz, 13.5)) continue;
-            const w = 17.5 + (idx % 3) * 2.2;
-            const d = 12.8 + (idx % 2) * 1.8;
-            const floors = 1 + (idx % 4);
-            const withShops = (c === 0 || c === 3) && (r === 0 || r === 3);
-            placedFootprints.push({ x: bx, z: bz, r: Math.max(w, d) * 0.56 });
-            addBuilding({
-              subType: 'residency_building',
-              assetRef: 'createIndianBuilding',
-              x: bx, y: getTerrainHeight(bx, bz), z: bz,
-              rotY: rot, width: w, depth: d, height: floors * 3.6 + 1.5,
-              interactive: withShops,
-              params: {
-                floors,
-                withShops,
-                withCompoundWall: idx % 2 === 1,
-                shopStartIndex: shopBase + idx * 2,
-                paletteIndex: (seed + idx * 3) % BUILDING_PALETTE_COUNT,
-                seed: seed + idx * 31,
-                row: r, col: c
-              }
-            });
-          }
-        }
+        // RESIDENCY is now 100% driven by the Road-First Urban Planner (blocks, aligned plots, parks, schools & markets)!
+        // Skip legacy random 4×4 scatter loop completely.
       } else if (district.id === 'port_area') {
         const cols = [-84, -28, 28, 84];
         const rows = [
@@ -1225,11 +1218,18 @@ export function buildWorldRegistry(roadSystem) {
     propsByChunk,
     expandedChunkCache,
     byDistrict,
+    residencyUrbanPlan,
     getChunkBuildings(chunkKey) {
       return getChunkEntry(chunkKey).buildings;
     },
     getChunkFootprints(chunkKey) {
       return getChunkEntry(chunkKey).footprints;
+    },
+    getChunkUrbanBlocks(chunkKey) {
+      return residencyUrbanPlan.getChunkBlocks(chunkKey);
+    },
+    getChunkStreetProps(chunkKey) {
+      return residencyUrbanPlan.getChunkStreetProps(chunkKey);
     },
     setChunkRenderedState,
     runValidationAudit
