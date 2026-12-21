@@ -741,7 +741,7 @@ const playerState = {
 };
 
 const DOUBLE_TAP_MS = 380;
-const KICK_DURATION = 0.82;
+const KICK_DURATION = 1.02;
 const CHOKE_ANIM_DUR = 1.20;
 const GEAR_SHIFT_DUR = 0.44;
 const DISMOUNT_DURATION = 1.48;
@@ -3398,6 +3398,9 @@ function exitVehicle(immediate = false) {
   v.group.rotation.x = 0;
   v.group.rotation.z = 0;
   if (v.kickLever) v.kickLever.rotation.x = 0;
+  if (v.kickPadPivot) v.kickPadPivot.rotation.y = 0;
+  v.kickUnfold = 0;
+  v.kickShaftAngle = 0;
   if (v.gearPedal) v.gearPedal.rotation.x = 0;
   if (v.rearBrakePedal) v.rearBrakePedal.rotation.x = 0;
   if (v.clutchLever) v.clutchLever.rotation.y = 0;
@@ -3802,9 +3805,12 @@ function gameLoop(now) {
         playerState.kickTimer += dt;
         kickProgress = Math.min(1, playerState.kickTimer / KICK_DURATION);
 
-        if (kickProgress >= 0.56 && !playerState.kickStruck) {
+        if (kickProgress >= 0.53 && !playerState.kickStruck) {
           playerState.kickStruck = true;
           v.kicksDone = (v.kicksDone || 0) + 1;
+
+          // Physical suspension thump as the rider's weight slams the kick lever down!
+          v.suspCompVel = (v.suspCompVel || 0) + 0.48;
 
           if (v.category === 'bike' && v.kicksDone < (v.kicksRequired || 1)) {
             v.rpm = 0.28;
@@ -3824,7 +3830,7 @@ function gameLoop(now) {
         if (kickProgress >= 1) {
           playerState.kickActive = false;
           playerState.kickTimer = 0;
-          playerState.kickCooldown = 0.2;
+          playerState.kickCooldown = 0.18;
           kickProgress = 0;
         }
       } else {
@@ -3835,16 +3841,58 @@ function gameLoop(now) {
       }
     }
 
+    // Exact 1:1 2-Joint Folding Kick-Start Lever Sync (matches rider's right boot IK with zero lag!):
+    // - Default CLOSED (kickUnfold = 0, kickShaftAngle = 0)
+    // - Holding K: Phase 1 (0..0.24) rotates black rubber pad outward to right side (kickUnfold: 0 -> 1)
+    // - Phase 2 (0.24..0.42): held unfolded while rider stands slightly off bike shifting weight onto kick foot
+    // - Phase 3 (0.42..0.74): pushes kick ALL THE WAY BACK & DOWN (kickShaftAngle: 0 -> -2.05 rad)
+    // - Phase 4 (0.74..0.90): return spring brings shaft back up (-2.05 -> 0)
+    // - Phase 5 (0.90..1.00 & after bike starts!): folds black rubber pad smoothly back to DEFAULT CLOSED (1 -> 0)!
     if (v.kickLever) {
-      let leverAngle = 0;
-      if (kickProgress > 0.42 && kickProgress < 0.74) {
-        const p = (kickProgress - 0.42) / 0.32;
-        leverAngle = -Math.sin(p * Math.PI * 0.5) * 1.45;
-      } else if (kickProgress >= 0.74) {
-        const p = (kickProgress - 0.74) / 0.26;
-        leverAngle = -1.45 * (1 - p);
+      let targetUnfold = 0;
+      let targetShaft = 0;
+      if (kickProgress > 0) {
+        if (kickProgress < 0.24) {
+          const t = kickProgress / 0.24;
+          targetUnfold = t * t * (3 - 2 * t);
+          targetShaft = 0;
+        } else if (kickProgress < 0.42) {
+          targetUnfold = 1;
+          targetShaft = -0.06 * ((kickProgress - 0.24) / 0.18); // Slight pre-compression under rider's standing weight!
+        } else if (kickProgress < 0.56) {
+          // FAST, snappy backward kick power stroke (~0.14s full -2.05 rad stomp!)
+          const t = (kickProgress - 0.42) / 0.14;
+          const powerCurve = 1 - Math.pow(1 - t, 2.4);
+          targetUnfold = 1;
+          targetShaft = -0.06 - powerCurve * 1.99;
+        } else if (kickProgress < 0.63) {
+          // Brief weighty bottom-stop follow-through at full backward kick angle
+          targetUnfold = 1;
+          targetShaft = -2.05;
+        } else if (kickProgress < 0.80) {
+          const t = (kickProgress - 0.63) / 0.17;
+          const ease = t * t * (3 - 2 * t);
+          targetUnfold = 1;
+          targetShaft = -2.05 * (1 - ease);
+        } else {
+          // Once bike starts (or at end of stroke), fold kick pad cleanly back to default closed position!
+          const t = (kickProgress - 0.80) / 0.20;
+          const ease = t * t * (3 - 2 * t);
+          targetUnfold = (v.engineOn || !holdingKick) ? (1 - ease) : 1;
+          targetShaft = 0;
+        }
+        v.kickUnfold = targetUnfold;
+        v.kickShaftAngle = targetShaft;
+      } else {
+        // After bike starts (or when not kicking), always fold smoothly back to default CLOSED position!
+        const foldRate = v.engineOn ? 14 : 11;
+        v.kickUnfold = THREE.MathUtils.lerp(v.kickUnfold || 0, 0, Math.min(1, dt * foldRate));
+        v.kickShaftAngle = THREE.MathUtils.lerp(v.kickShaftAngle || 0, 0, Math.min(1, dt * 16));
       }
-      v.kickLever.rotation.x = THREE.MathUtils.lerp(v.kickLever.rotation.x, leverAngle, Math.min(1, dt * 18));
+      v.kickLever.rotation.x = v.kickShaftAngle;
+      if (v.kickPadPivot) {
+        v.kickPadPivot.rotation.y = -v.kickUnfold * (Math.PI * 0.5);
+      }
     }
 
     // Left-Foot Gear Shift Animation & 3D Gear Pedal
@@ -4310,6 +4358,8 @@ function gameLoop(now) {
       rearBrakePull: playerState.rearBrakePull,
       chokeProgress,
       kickProgress,
+      kickUnfold: v.kickUnfold || 0,
+      kickShaftAngle: v.kickShaftAngle || 0,
       gearShiftDir: playerState.gearShiftDir,
       gearShiftProgress,
       steerAngle: v.steerAngle,

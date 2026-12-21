@@ -1553,17 +1553,41 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver, variant = 'enfield'
   rearBrakePedal.add(rbPad);
   bodyGroup.add(rearBrakePedal);
 
-  // Right side (-X): Chrome Kick-Start Lever Pivot (swings back & down during Shift+Hold K!)
+  // Right side (-X): Realistic 2-Joint Folding Chrome Kick-Start Lever!
+  // Default state is CLOSED (black rubber pedal folded flush forward against the bike casing!).
+  // Holding K unfolds kickPadPivot outward to the right side (-X), then kicks kickLever all the way back & down!
   const kickLever = new THREE.Group();
-  kickLever.position.set(-0.22, 0.44, -0.14);
-  const kickArm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.32, 8), chromeMat);
-  kickArm.position.set(-0.04, 0.12, -0.06);
-  kickArm.rotation.x = -0.35;
+  kickLever.position.set(-0.22, 0.40, -0.18);
+  const kickHub = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.045, 10), chromeMat);
+  kickHub.rotation.z = Math.PI / 2;
+  kickLever.add(kickHub);
+  // Swept chrome crank arm rising from engine spline hub up to the folding knuckle at (-0.045, 0.26, -0.04)
+  const kickArm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.019, 0.275, 10), chromeMat);
+  kickArm.position.set(-0.024, 0.132, -0.02);
+  kickArm.rotation.z = 0.16;
+  kickArm.rotation.x = -0.14;
   kickLever.add(kickArm);
-  const kickPad = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 8), rubberMat);
-  kickPad.rotation.z = Math.PI / 2;
-  kickPad.position.set(-0.1, 0.24, -0.12);
-  kickLever.add(kickPad);
+
+  // Folding Pedal Hinge Pivot (rotation.y = 0 -> CLOSED flush along +Z; rotation.y = -PI/2 -> UNFOLDED right along -X!)
+  const kickPadPivot = new THREE.Group();
+  kickPadPivot.position.set(-0.045, 0.26, -0.04);
+  const kickKnuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.042, 8), chromeMat);
+  kickPadPivot.add(kickKnuckle);
+  const kickPadStem = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.04, 8), chromeMat);
+  kickPadStem.rotation.x = Math.PI / 2;
+  kickPadStem.position.set(0, 0, 0.022);
+  kickPadPivot.add(kickPadStem);
+  // Black rubber kick pad sleeve with molded grip ribs (centered at local z = +0.072)
+  const kickPad = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.138, 12), rubberMat);
+  kickPad.rotation.x = Math.PI / 2;
+  kickPad.position.set(0, 0, 0.072);
+  kickPadPivot.add(kickPad);
+  for (let r = 0; r < 4; r++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.0225, 0.0032, 6, 12), rubberMat);
+    rib.position.set(0, 0, 0.032 + r * 0.026);
+    kickPadPivot.add(rib);
+  }
+  kickLever.add(kickPadPivot);
   bodyGroup.add(kickLever);
 
   // Left side (+X): Realistic Retractable Side Stand (Kickstand) with foot pad & heel tab!
@@ -1612,6 +1636,7 @@ function buildIndianBike(colorHex, plateCode, withNpcDriver, variant = 'enfield'
     frontForkLower,
     lights,
     kickLever,
+    kickPadPivot,
     gearPedal,
     rearBrakePedal,
     clutchLever,
@@ -1773,6 +1798,9 @@ export function createIndianVehicle(spec) {
     frontForkLower: built.frontForkLower || null,
     lights: built.lights,
     kickLever: built.kickLever || null,
+    kickPadPivot: built.kickPadPivot || null,
+    kickUnfold: 0,      // 0 = closed/tucked flush against bike; 1 = rotated 90° outward to right side!
+    kickShaftAngle: 0,  // 0 = resting upright; -2.05 rad = kicked all the way down & back!
     gearPedal: built.gearPedal || null,
     rearBrakePedal: built.rearBrakePedal || null,
     clutchLever: built.clutchLever || null,

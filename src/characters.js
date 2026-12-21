@@ -305,15 +305,16 @@ export function createPlayerAvatar() {
   }
 
   // Solves exact (hipX, hipZ, kneeX, shoeX) so shoe's contact point `(0, localY, localZ)` hits `(targetX, targetY, targetZ)` in bike.bodyGroup!
-  function solveBikeFootOnPedal(side, contactX, contactY, contactZ, localY, localZ, shoeWorldPitch, bodyPosY) {
+  function solveBikeFootOnPedal(side, contactX, contactY, contactZ, localY, localZ, shoeWorldPitch, bodyPosY, bodyPosX = 0) {
+    const relContactX = contactX - bodyPosX;
     const hipY = 0.16 + bodyPosY - 0.05;
-    const estHipZ = Math.atan2(contactX - side * 0.102, Math.max(0.1, hipY - contactY));
+    const estHipZ = Math.atan2(relContactX - side * 0.102, Math.max(0.1, hipY - contactY));
     const cosHZ = Math.cos(estHipZ);
     const cP = Math.cos(shoeWorldPitch);
     const sP = Math.sin(shoeWorldPitch);
     const contactYOff = (localY * cP - localZ * sP) * cosHZ;
     const contactZOff = localY * sP + localZ * cP;
-    const sx = contactX;
+    const sx = relContactX;
     const sy = contactY - contactYOff;
     const sz = contactZ - contactZOff;
     const bodyOffY = 0.16 + bodyPosY;
@@ -570,6 +571,8 @@ export function createPlayerAvatar() {
     refuelCloseCapProgress = 0, // 0 = idle, 0..1 = player lifts right hand ABOVE fuel tank & pushes cap closed from upside!
     refuelWaiting = false, // true during petrol filling cutscene so rider watches meter calmly
     kickProgress = 0, // 0 = idle, 0..1 = kick-start animation progress
+    kickUnfold = 0, // 0 = kick pedal folded closed, 1 = rotated 90° outward to right side!
+    kickShaftAngle = 0, // 0 = resting upright, -2.05 rad = kicked all the way down & back!
     gearShiftDir = 0, // +1 = forward click (1st gear), -1 = backward click (2-5 gears), 0 = neutral
     gearShiftProgress = 0, // 0..1 animation pulse
     dismountProgress = 0, // 0 = idle, 0..1 = realistic bike exit animation
@@ -1143,17 +1146,70 @@ export function createPlayerAvatar() {
           }
         }
 
-        const targetBodyY = 0.86 - 0.055 * chokeBlend;
-        body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, smooth);
-        let targetTorsoX = bikeReversing ? 0.34 : 0.44;
-        let targetTorsoZ = 0;
+        // Compute realistic Kick-Start Slight Stand-Up & Right-Side Weight Transfer onto Kick Foot!
+        // Phase 1 (0..0.24): Right foot hooks & rotates kick pedal outward to right side (-X), plants sole on black rubber pad
+        // Phase 2 (0.24..0.42): Rider stands up slightly off the bike seat (+0.13m) & shifts weight right (-X) onto kick foot
+        // Phase 3 (0.42..0.74): Rider drives kick ALL THE WAY BACK & DOWN while body weight drops firmly onto that kick foot!
+        // Phase 4 (0.74..1.00): Spring returns kick upward, rider settles back onto seat & foot returns to ground!
+        let kickStandLift = 0;
+        let kickBodyShiftX = 0;
+        let kickTorsoExtraX = 0;
+        let kickTorsoLeanZ = 0;
+        if (kickProgress > 0) {
+          if (kickProgress < 0.24) {
+            const t = kickProgress / 0.24;
+            const e = t * t * (3 - 2 * t);
+            kickStandLift = 0.025 * e;
+            kickBodyShiftX = -0.018 * e;
+            kickTorsoExtraX = 0.04 * e;
+            kickTorsoLeanZ = 0.05 * e; // +Z leans slightly toward rider's RIGHT (-X) over kick leg!
+          } else if (kickProgress < 0.42) {
+            // Stand up very slightly off the seat so the rest of the body relies on the right kick foot!
+            const t = (kickProgress - 0.24) / 0.18;
+            const e = t * t * (3 - 2 * t);
+            kickStandLift = THREE.MathUtils.lerp(0.025, 0.13, e);
+            kickBodyShiftX = THREE.MathUtils.lerp(-0.018, -0.058, e);
+            kickTorsoExtraX = THREE.MathUtils.lerp(0.04, 0.12, e);
+            kickTorsoLeanZ = THREE.MathUtils.lerp(0.05, 0.14, e);
+          } else if (kickProgress < 0.56) {
+            // FAST explosive body weight plunge downward & right as boot slams kick ALL THE WAY BACK!
+            const t = (kickProgress - 0.42) / 0.14;
+            const drive = 1 - Math.pow(1 - t, 2.4);
+            kickStandLift = THREE.MathUtils.lerp(0.13, -0.03, drive);
+            kickBodyShiftX = THREE.MathUtils.lerp(-0.058, -0.072, drive);
+            kickTorsoExtraX = THREE.MathUtils.lerp(0.12, 0.22, drive);
+            kickTorsoLeanZ = THREE.MathUtils.lerp(0.14, 0.19, drive);
+          } else if (kickProgress < 0.63) {
+            // Brief weighty follow-through at bottom of kick stroke
+            kickStandLift = -0.03;
+            kickBodyShiftX = -0.072;
+            kickTorsoExtraX = 0.22;
+            kickTorsoLeanZ = 0.19;
+          } else {
+            // Settle smoothly back down onto the bike seat!
+            const t = (kickProgress - 0.63) / 0.37;
+            const e = t * t * (3 - 2 * t);
+            kickStandLift = THREE.MathUtils.lerp(-0.03, 0, e);
+            kickBodyShiftX = THREE.MathUtils.lerp(-0.072, 0, e);
+            kickTorsoExtraX = THREE.MathUtils.lerp(0.22, 0, e);
+            kickTorsoLeanZ = THREE.MathUtils.lerp(0.19, 0, e);
+          }
+        }
+
+        const targetBodyY = 0.86 - 0.055 * chokeBlend + kickStandLift;
+        const bodyLerp = kickProgress >= 0.42 && kickProgress <= 0.63 ? Math.min(1, dt * 36) : (kickProgress > 0 ? Math.min(1, dt * 20) : smooth);
+        body.position.y = THREE.MathUtils.lerp(body.position.y, targetBodyY, bodyLerp);
+        body.position.x = THREE.MathUtils.lerp(body.position.x, kickBodyShiftX, bodyLerp);
+        let targetTorsoX = (bikeReversing ? 0.34 : 0.44) + kickTorsoExtraX;
+        let targetTorsoZ = kickTorsoLeanZ;
 
         // Default riding posture: BOTH sneaker soles HARD-TOUCHED to top of left & right footrests via exact 2-bone IK (zero floating!)
-        const restPegL = solveBikeFootOnPedal(1, 0.275, 0.276, 0.05, -0.036, 0.0, 0, body.position.y);
-        const restPegR = solveBikeFootOnPedal(-1, -0.275, 0.276, 0.05, -0.036, 0.0, 0, body.position.y);
+        const restPegL = solveBikeFootOnPedal(1, 0.275, 0.276, 0.05, -0.036, 0.0, 0, body.position.y, body.position.x);
+        const restPegR = solveBikeFootOnPedal(-1, -0.275, 0.276, 0.05, -0.036, 0.0, 0, body.position.y, body.position.x);
         let lHipX = restPegL.hipX, lHipZ = restPegL.hipZ, lKneeX = restPegL.kneeX, lShoeX = restPegL.shoeX;
         let rHipX = restPegR.hipX, rHipZ = restPegR.hipZ, rKneeX = restPegR.kneeX, rShoeX = restPegR.shoeX;
 
+        let useExactRightLeg = false;
         if (bikeReversing && kickProgress <= 0) {
           // --- MANUAL FOOT-WALK REVERSE ON BIKE (up to 3 km/h) ---
           // Both legs straddle the bike on the ground and alternate pushing backward slowly!
@@ -1174,44 +1230,68 @@ export function createPlayerAvatar() {
           // Subtle natural weight sway as rider pushes off alternating left/right feet
           targetTorsoZ = Math.sin(bikeReversePhase) * 0.045;
         } else if (kickProgress > 0) {
-          // --- KICK-START ANIMATION (Shift + Hold K) ---
-          // Left leg planted firmly on the ground for balance!
-          lHipX = -0.22;
-          lHipZ = 0.36;
-          lKneeX = 0.22;
-          lShoeX = 0.06;
+          // --- REALISTIC INDIAN BIKE KICK-START ANIMATION (Shift + Hold K) ---
+          // Left leg stays planted firmly on the ground (+X), straightening naturally as rider stands slightly off the seat!
+          const leftGroundIK = solveBikeFootOnPedal(1, 0.37, 0.036, -0.06, -0.036, 0.0, 0.0, body.position.y, body.position.x);
+          lHipX = leftGroundIK.hipX;
+          lHipZ = leftGroundIK.hipZ;
+          lKneeX = leftGroundIK.kneeX;
+          lShoeX = leftGroundIK.shoeX;
 
-          if (kickProgress < 0.42) {
-            // Phase 1: Lift right (second) leg up onto the kick lever!
-            const p = kickProgress / 0.42;
-            const ease = p * p * (3 - 2 * p);
-            rHipX = THREE.MathUtils.lerp(-0.22, -1.35, ease);
-            rHipZ = THREE.MathUtils.lerp(-0.36, -0.44, ease);
-            rKneeX = THREE.MathUtils.lerp(0.22, 1.55, ease);
-            rShoeX = 0.25 * ease;
-            targetTorsoX = 0.44 + 0.1 * ease;
-            targetTorsoZ = 0.08 * ease; // Slight lean toward left balancing leg
+          // Compute EXACT live 3D top surface of the folding black rubber kick pad in bike.bodyGroup space!
+          // kickLever pivot = (-0.22, 0.40, -0.18); kickPadPivot = (-0.045, 0.26, -0.04); pad center = (0, 0, +0.072) rotated by -kickUnfold*PI/2
+          const foldRad = -kickUnfold * (Math.PI * 0.5);
+          const pxL = -0.045 + 0.072 * Math.sin(foldRad);
+          const pyL = 0.26;
+          const pzL = -0.04 + 0.072 * Math.cos(foldRad);
+          const cK = Math.cos(kickShaftAngle);
+          const sK = Math.sin(kickShaftAngle);
+          const padTopX = -0.22 + pxL;
+          const padTopY = 0.40 + (pyL * cK - pzL * sK) + 0.024;
+          const padTopZ = -0.18 + (pyL * sK + pzL * cK);
+
+          // Ground rest target for right foot before/after kick
+          const groundRX = -0.36;
+          const groundRY = 0.036;
+          const groundRZ = -0.08;
+
+          let targetX = padTopX;
+          let targetY = padTopY;
+          let targetZ = padTopZ;
+          let footPitch = 0.04;
+
+          if (kickProgress < 0.14) {
+            // Reach smoothly from ground up onto the black rubber kick pad so foot rotates it outward!
+            const t = kickProgress / 0.14;
+            const e = t * t * (3 - 2 * t);
+            targetX = THREE.MathUtils.lerp(groundRX, padTopX, e);
+            targetY = THREE.MathUtils.lerp(groundRY, padTopY, e) + Math.sin(e * Math.PI) * 0.07;
+            targetZ = THREE.MathUtils.lerp(groundRZ, padTopZ, e);
+            footPitch = THREE.MathUtils.lerp(0, 0.08, e);
           } else if (kickProgress < 0.72) {
-            // Phase 2: Jerk right leg forcefully BACK & DOWN applying the kick!
-            const p = (kickProgress - 0.42) / 0.30;
-            const snap = Math.sin(p * Math.PI * 0.5);
-            rHipX = THREE.MathUtils.lerp(-1.35, 0.38, snap);
-            rHipZ = THREE.MathUtils.lerp(-0.44, -0.34, snap);
-            rKneeX = THREE.MathUtils.lerp(1.55, 0.28, snap);
-            rShoeX = -0.32 * snap;
-            targetTorsoX = 0.54 - 0.12 * snap;
-            targetTorsoZ = 0.08 - 0.12 * snap;
+            // HARD-TOUCHED directly on top of the black rubber kick pad while rotating it right,
+            // standing slightly up on it, and snapping ALL THE WAY BACK & DOWN!
+            targetX = padTopX;
+            targetY = padTopY;
+            targetZ = padTopZ;
+            const strokeT = THREE.MathUtils.clamp((kickProgress - 0.42) / 0.14, 0, 1);
+            footPitch = THREE.MathUtils.lerp(0.08, -0.30, strokeT);
           } else {
-            // Phase 3: Return right leg smoothly down to the ground!
-            const p = (kickProgress - 0.72) / 0.28;
-            const ease = p * p * (3 - 2 * p);
-            rHipX = THREE.MathUtils.lerp(0.38, -0.22, ease);
-            rHipZ = THREE.MathUtils.lerp(-0.34, -0.36, ease);
-            rKneeX = THREE.MathUtils.lerp(0.28, 0.22, ease);
-            rShoeX = THREE.MathUtils.lerp(-0.32, 0.05, ease);
-            targetTorsoX = THREE.MathUtils.lerp(0.42, 0.44, ease);
-            targetTorsoZ = THREE.MathUtils.lerp(-0.04, 0, ease);
+            // Smoothly step right foot off returning kick pad back down to the ground!
+            const t = (kickProgress - 0.72) / 0.28;
+            const e = t * t * (3 - 2 * t);
+            targetX = THREE.MathUtils.lerp(padTopX, groundRX, e);
+            targetY = THREE.MathUtils.lerp(padTopY, groundRY, e) + Math.sin(e * Math.PI) * 0.05;
+            targetZ = THREE.MathUtils.lerp(padTopZ, groundRZ, e);
+            footPitch = THREE.MathUtils.lerp(-0.14, 0, e);
           }
+
+          const kickFootIK = solveBikeFootOnPedal(-1, targetX, targetY, targetZ, -0.036, 0.015, footPitch, body.position.y, body.position.x);
+          rHipX = kickFootIK.hipX;
+          rHipZ = kickFootIK.hipZ;
+          rKneeX = kickFootIK.kneeX;
+          rShoeX = kickFootIK.shoeX;
+          useExactRightLeg = true;
         } else if (!bikeMoving) {
           // Bike is stationary -> feet rest on the ground unless actively using pedals!
           if (rearBrakePull > 0.02) {
@@ -1244,7 +1324,6 @@ export function createPlayerAvatar() {
 
         // --- EXACT HARD-TOUCH RIGHT FOOT ON REAR BRAKE PEDAL (Spacebar hold duration — ZERO floating!) ---
         // Bike rearBrakePedal pivot = (-0.23, 0.278, 0.04), rubber pad top at local (-0.045, +0.022, +0.185)!
-        let useExactRightLeg = false;
         if (kickProgress <= 0 && rearBrakePull > 0.01) {
           const brakeAng = rearBrakePull * 0.44;
           const cB = Math.cos(brakeAng);
@@ -1340,10 +1419,10 @@ export function createPlayerAvatar() {
         const cosS = Math.cos(steerAngle);
         const sinS = Math.sin(steerAngle);
         const torsoPivotY = 0.16 + body.position.y + 0.10;
-        let gLx = 0.32 * cosS;
+        let gLx = 0.32 * cosS - body.position.x;
         let gLy = 1.08 - torsoPivotY;
         let gLz = 0.62 - 0.32 * sinS;
-        let gRx = -0.32 * cosS;
+        let gRx = -0.32 * cosS - body.position.x;
         let gRy = 1.08 - torsoPivotY;
         let gRz = 0.62 + 0.32 * sinS;
 
@@ -1414,6 +1493,11 @@ export function createPlayerAvatar() {
           targetHeadX = -torsoGroup.rotation.x * 0.52 + 0.06;
           targetHeadY = -0.92; // -Y looks to rider's RIGHT (-X) over his right shoulder!
           targetHeadZ = 0.14;  // Natural slight head tilt while looking behind!
+        } else if (kickProgress > 0.05 && kickProgress < 0.85) {
+          // Glance slightly down & right toward the kick-start lever while setting foot & kicking!
+          const glance = Math.sin(THREE.MathUtils.clamp((kickProgress - 0.05) / 0.80, 0, 1) * Math.PI);
+          targetHeadX = THREE.MathUtils.lerp(targetHeadX, 0.22, glance * 0.80);
+          targetHeadY = THREE.MathUtils.lerp(targetHeadY, -0.36, glance * 0.80);
         } else if (closeCapBlend > 0.001) {
           targetHeadX = THREE.MathUtils.lerp(targetHeadX, 0.16, closeCapBlend);
           targetHeadY = THREE.MathUtils.lerp(targetHeadY, 0.0, closeCapBlend);
@@ -1473,6 +1557,7 @@ export function createPlayerAvatar() {
 
       // Properly seated low inside car/truck cushion (`0.54`) so head has generous headroom below roof!
       body.position.y = THREE.MathUtils.lerp(body.position.y, isAuto ? 0.70 : 0.54, smooth);
+      body.position.x = THREE.MathUtils.lerp(body.position.x, 0, smooth);
       torsoGroup.rotation.x = THREE.MathUtils.lerp(torsoGroup.rotation.x, (isAuto ? 0.08 : 0.04) + brakeLean, smooth);
       torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, isAuto ? steerNorm * 0.10 : steerNorm * 0.04, smooth);
       torsoGroup.rotation.z = 0;
