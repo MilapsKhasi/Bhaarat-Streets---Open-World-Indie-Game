@@ -503,6 +503,67 @@ class SoundEngine {
     clunk.start(now);
     clunk.stop(now + 0.10);
   }
+
+  // Velocity-scaled material impact sound (metal clang, wood thud, stone crunch, foliage rustle!)
+  playImpact(intensity = 0.5, material = 'stone') {
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this._lastImpactTime && now - this._lastImpactTime < 0.085) return;
+    this._lastImpactTime = now;
+
+    const str = Math.max(0.12, Math.min(1.0, intensity));
+
+    // Low body impact thump (scaled cleanly to impact strength)
+    const thump = this.ctx.createOscillator();
+    const thumpG = this.ctx.createGain();
+    thump.type = material === 'metal' ? 'sawtooth' : 'triangle';
+    const baseF = material === 'metal' ? 195 : material === 'wood' ? 145 : material === 'soft' ? 95 : 118;
+    thump.frequency.setValueAtTime(baseF * (0.88 + str * 0.25), now);
+    thump.frequency.exponentialRampToValueAtTime(36, now + 0.13 + str * 0.08);
+    thumpG.gain.setValueAtTime((material === 'soft' ? 0.09 : 0.22) * str, now);
+    thumpG.gain.exponentialRampToValueAtTime(0.001, now + 0.15 + str * 0.09);
+    thump.connect(thumpG);
+    thumpG.connect(this.ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.25);
+
+    // Metallic ring / concrete scrape noise layer for authentic material texture
+    if (material === 'metal' && str > 0.22) {
+      const ring = this.ctx.createOscillator();
+      const ringG = this.ctx.createGain();
+      ring.type = 'square';
+      ring.frequency.setValueAtTime(520 + str * 280, now);
+      ring.frequency.exponentialRampToValueAtTime(210, now + 0.16);
+      ringG.gain.setValueAtTime(0.055 * str, now);
+      ringG.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      ring.connect(ringG);
+      ringG.connect(this.ctx.destination);
+      ring.start(now);
+      ring.stop(now + 0.19);
+    } else if (str > 0.18) {
+      const dur = 0.09 + str * 0.10;
+      const bufLen = Math.floor(this.ctx.sampleRate * dur);
+      const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufLen, 1.8);
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = material === 'soft' ? 1400 : material === 'wood' ? 620 : 880;
+      filt.Q.value = 1.2;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.14 * str, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(filt);
+      filt.connect(ng);
+      ng.connect(this.ctx.destination);
+      noise.start(now);
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();

@@ -39,6 +39,11 @@ import {
 import { createSmartRender } from './smartRender.js';
 import { batchGroupByMaterial } from './renderOptimizer.js';
 import {
+  clearPhysicsWorld,
+  registerDynamicProp,
+  unregisterDynamicProps
+} from './physicsEngine.js';
+import {
   buildWorldRegistry,
   inProtectedZone,
   chunkHash,
@@ -454,6 +459,11 @@ function createNeighbourhoodPark({ x, z, width, depth, collidersOut, surfaceIdsO
       const cNS = new THREE.Mesh(new THREE.BoxGeometry(segW + 0.2, 0.16, 0.62), urbanWallCapMat);
       cNS.position.set(lxNS, wyNS + wallH + 0.22, lzNS);
       g.add(wNS, cNS);
+      collidersOut.push({
+        type: 'box', material: 'stone',
+        minX: x + lxNS - segW * 0.5, maxX: x + lxNS + segW * 0.5,
+        minZ: z + lzNS - 0.35, maxZ: z + lzNS + 0.35
+      });
 
       const lxEW = side * (w * 0.5 - 0.6);
       const lzEW = half * (d * 0.5 - segD * 0.5);
@@ -463,6 +473,11 @@ function createNeighbourhoodPark({ x, z, width, depth, collidersOut, surfaceIdsO
       const cEW = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, segD + 0.2), urbanWallCapMat);
       cEW.position.set(lxEW, wyEW + wallH + 0.22, lzEW);
       g.add(wEW, cEW);
+      collidersOut.push({
+        type: 'box', material: 'stone',
+        minX: x + lxEW - 0.35, maxX: x + lxEW + 0.35,
+        minZ: z + lzEW - segD * 0.5, maxZ: z + lzEW + segD * 0.5
+      });
     });
   });
 
@@ -586,11 +601,16 @@ function createNeighbourhoodSchool({ x, z, width, depth, collidersOut, surfaceId
   rightW.position.x = w * 0.5 - 1;
   g.add(backW, leftW, rightW);
 
-  collidersOut.push({
-    type: 'box',
-    minX: x - mainW * 0.5, maxX: x + mainW * 0.5,
-    minZ: z - d * 0.26 - 6.5, maxZ: z - d * 0.26 + 6.5
-  });
+  collidersOut.push(
+    {
+      type: 'box', material: 'stone',
+      minX: x - mainW * 0.5, maxX: x + mainW * 0.5,
+      minZ: z - d * 0.26 - 6.5, maxZ: z - d * 0.26 + 6.5
+    },
+    { type: 'box', material: 'stone', minX: x - w * 0.5 + 1, maxX: x + w * 0.5 - 1, minZ: z - d * 0.5 + 0.65, maxZ: z - d * 0.5 + 1.35 },
+    { type: 'box', material: 'stone', minX: x - w * 0.5 + 0.65, maxX: x - w * 0.5 + 1.35, minZ: z - d * 0.5 + 1, maxZ: z + d * 0.5 - 1 },
+    { type: 'box', material: 'stone', minX: x + w * 0.5 - 1.35, maxX: x + w * 0.5 - 0.65, minZ: z - d * 0.5 + 1, maxZ: z + d * 0.5 - 1 }
+  );
 
   return g;
 }
@@ -1081,7 +1101,7 @@ function createIndianBuilding({
     group.add(dishPole, dish);
   }
 
-  // Authentic Indian residential colony low compound wall + gate pillars
+  // Authentic Indian residential colony low compound wall + gate pillars (with real solid hitboxes!)
   if (withCompoundWall) {
     const cw = width + 5.0;
     const cd = depth + 4.4;
@@ -1092,6 +1112,21 @@ function createIndianBuilding({
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(cw, 1.65, 0.38), COMPOUND_WALL_MAT);
     backWall.position.set(0, 0.8, -cd * 0.5);
     group.add(leftWall, rightWall, backWall);
+
+    // Axis-aligned wall segment hitboxes matching building orientation (rotY is 0, PI/2, PI, or -PI/2!)
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const pushLocalWallBox = (lx, lz, wLoc, dLoc) => {
+      const wx = x + lx * cosR + lz * sinR;
+      const wz = z - lx * sinR + lz * cosR;
+      const sw = Math.abs(sinR) > 0.7;
+      const hw = (sw ? dLoc : wLoc) * 0.5;
+      const hd = (sw ? wLoc : dLoc) * 0.5;
+      collidersOut.push({ type: 'box', material: 'stone', minX: wx - hw, maxX: wx + hw, minZ: wz - hd, maxZ: wz + hd });
+    };
+    pushLocalWallBox(-cw * 0.5, 0, 0.48, cd);
+    pushLocalWallBox(cw * 0.5, 0, 0.48, cd);
+    pushLocalWallBox(0, -cd * 0.5, cw, 0.48);
   }
 
   const swap = Math.abs(Math.sin(rotY)) > 0.7;
@@ -1869,6 +1904,7 @@ function buildCoastalFortLandmark(collidersOut) {
  * MASTER 12.4 KM × 12.4 KM BHAARAT STREETS ISLAND WORLD BUILDER + RENDER-MASTER ENGINE!
  */
 export function buildIndianCityWorld(scene) {
+  clearPhysicsWorld();
   const worldRoot = new THREE.Group();
   scene.add(worldRoot);
 
@@ -2578,45 +2614,92 @@ export function buildIndianCityWorld(scene) {
     }
 
     // Split macro instanced assets (coreGroup: visible NEAR+MEDIUM+FAR) vs fine street furniture/bushes (detailGroup: NEAR only!)
+    const plazaMesh = makeInstanced(plazaPadGeo, plazaPadMat, plazaPadItems, null, false);
+    const containerMesh = makeInstanced(containerGeo, containerMat, containerItems, CONTAINER_COLORS, true);
+    const fuelTankMesh = makeInstanced(fuelTankGeo, fuelTankMat, fuelTankItems, null, true);
+    const broadleafTrunkMesh = makeInstanced(treeTrunkGeo, trunkMat, broadleafItems, null, true);
+    const broadleafCrownMesh = makeInstanced(treeCrownGeo, treeFoliageMat, broadleafItems, BROADLEAF_COLORS, true);
+    const pineTrunkMesh = makeInstanced(pineTrunkGeo, pineBarkMat, pineItems, null, true);
+    const pineLowMesh = makeInstanced(pineConeLowGeo, pineFoliageMat, pineItems, PINE_COLORS, true);
+    const pineTopMesh = makeInstanced(pineConeTopGeo, pineFoliageMat, pineItems, PINE_COLORS, false);
+    const palmTrunkMesh = makeInstanced(palmTrunkGeo, palmBarkMat, palmItems, null, false);
+    const palmCrownMesh = makeInstanced(palmCrownGeo, palmLeafMat, palmItems, null, false);
+
     const coreInstList = [
-      makeInstanced(plazaPadGeo, plazaPadMat, plazaPadItems, null, false),
-      makeInstanced(containerGeo, containerMat, containerItems, CONTAINER_COLORS, true),
-      makeInstanced(fuelTankGeo, fuelTankMat, fuelTankItems, null, true),
-      makeInstanced(treeTrunkGeo, trunkMat, broadleafItems, null, true),
-      makeInstanced(treeCrownGeo, treeFoliageMat, broadleafItems, BROADLEAF_COLORS, true),
-      makeInstanced(pineTrunkGeo, pineBarkMat, pineItems, null, true),
-      makeInstanced(pineConeLowGeo, pineFoliageMat, pineItems, PINE_COLORS, true),
-      makeInstanced(pineConeTopGeo, pineFoliageMat, pineItems, PINE_COLORS, false),
-      makeInstanced(palmTrunkGeo, palmBarkMat, palmItems, null, false),
-      makeInstanced(palmCrownGeo, palmLeafMat, palmItems, null, false)
+      plazaMesh, containerMesh, fuelTankMesh,
+      broadleafTrunkMesh, broadleafCrownMesh,
+      pineTrunkMesh, pineLowMesh, pineTopMesh,
+      palmTrunkMesh, palmCrownMesh
     ];
     for (let i = 0; i < coreInstList.length; i++) {
       if (coreInstList[i]) coreGroup.add(coreInstList[i]);
     }
 
+    const benchSeatMesh = makeInstanced(benchSeatGeo, benchWoodMat, benchItems, null, false);
+    const benchBackMesh = makeInstanced(benchBackGeo, benchWoodMat, benchItems, null, false);
+    const dustbinMesh = makeInstanced(dustbinGeo, dustbinMat, dustbinItems, DUSTBIN_COLORS, false);
+    const planterBoxMesh = makeInstanced(planterBoxGeo, planterConcreteMat, planterItems, null, false);
+    const planterShrubMesh = makeInstanced(planterShrubGeo, planterLeafMat, planterItems, null, false);
+    const bollardMesh = makeInstanced(bollardGeo, bollardMat, bollardItems, null, false);
+    const busShelterRoofMesh = makeInstanced(busShelterRoofGeo, busShelterMat, busShelterItems, null, false);
+    const busShelterFrameMesh = makeInstanced(busShelterFrameGeo, busShelterBackMat, busShelterItems, null, false);
+    const elecPoleMesh = makeInstanced(elecPoleGeo, elecPoleMat, elecPoleItems, null, false);
+    const elecCrossMesh = makeInstanced(elecCrossGeo, elecPoleMat, elecPoleItems, null, false);
+    const crateMesh = makeInstanced(crateGeo, crateMat, crateItems, null, false);
+    const sackMesh = makeInstanced(sackGeo, sackMat, sackItems, null, false);
+    const roadSignPoleMesh = makeInstanced(roadSignPoleGeo, elecPoleMat, roadSignItems, null, false);
+    const roadSignBoardMesh = makeInstanced(roadSignBoardGeo, roadSignBoardMat, roadSignItems, null, false);
+    const drainGrateMesh = makeInstanced(drainGrateGeo, drainGrateMat, drainGrateItems, null, false);
+    const parkingBayMesh = makeInstanced(parkingBayGeo, parkingBayMat, parkingBayItems, null, false);
+    const bushMesh = makeInstanced(bushGeo, bushMat, bushItems, BUSH_COLORS, false);
+    const rockMesh = makeInstanced(rockGeo, rockMat, rockItems, ROCK_COLORS, false);
+
     const detailInstList = [
-      makeInstanced(benchSeatGeo, benchWoodMat, benchItems, null, false),
-      makeInstanced(benchBackGeo, benchWoodMat, benchItems, null, false),
-      makeInstanced(dustbinGeo, dustbinMat, dustbinItems, DUSTBIN_COLORS, false),
-      makeInstanced(planterBoxGeo, planterConcreteMat, planterItems, null, false),
-      makeInstanced(planterShrubGeo, planterLeafMat, planterItems, null, false),
-      makeInstanced(bollardGeo, bollardMat, bollardItems, null, false),
-      makeInstanced(busShelterRoofGeo, busShelterMat, busShelterItems, null, false),
-      makeInstanced(busShelterFrameGeo, busShelterBackMat, busShelterItems, null, false),
-      makeInstanced(elecPoleGeo, elecPoleMat, elecPoleItems, null, false),
-      makeInstanced(elecCrossGeo, elecPoleMat, elecPoleItems, null, false),
-      makeInstanced(crateGeo, crateMat, crateItems, null, false),
-      makeInstanced(sackGeo, sackMat, sackItems, null, false),
-      makeInstanced(roadSignPoleGeo, elecPoleMat, roadSignItems, null, false),
-      makeInstanced(roadSignBoardGeo, roadSignBoardMat, roadSignItems, null, false),
-      makeInstanced(drainGrateGeo, drainGrateMat, drainGrateItems, null, false),
-      makeInstanced(parkingBayGeo, parkingBayMat, parkingBayItems, null, false),
-      makeInstanced(bushGeo, bushMat, bushItems, BUSH_COLORS, false),
-      makeInstanced(rockGeo, rockMat, rockItems, ROCK_COLORS, false)
+      benchSeatMesh, benchBackMesh, dustbinMesh,
+      planterBoxMesh, planterShrubMesh, bollardMesh,
+      busShelterRoofMesh, busShelterFrameMesh,
+      elecPoleMesh, elecCrossMesh, crateMesh, sackMesh,
+      roadSignPoleMesh, roadSignBoardMesh, drainGrateMesh,
+      parkingBayMesh, bushMesh, rockMesh
     ];
     for (let i = 0; i < detailInstList.length; i++) {
       if (detailInstList[i]) detailGroup.add(detailInstList[i]);
     }
+
+    // REGISTER EVERY LITTLE-TO-BIG INSTANCED COMPONENT INTO THE UNIFIED HITBOX & PHYSICS ENGINE!
+    const propIds = [];
+    const regBatch = (kind, items, meshes, radiusFn = null) => {
+      if (!items.length || !meshes[0]) return;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const sx = it.sx || it.s || 1;
+        const sy = it.sy || it.s || 1;
+        const sz = it.sz || it.s || 1;
+        propIds.push(registerDynamicProp({
+          kind,
+          x: it.x, y: it.y, z: it.z,
+          rx: it.rx || 0, ry: it.ry || 0, rz: it.rz || 0,
+          sx, sy, sz,
+          radius: radiusFn ? radiusFn(it, sx, sz) : null,
+          meshes,
+          instanceIndex: i
+        }));
+      }
+    };
+    regBatch('dustbin', dustbinItems, [dustbinMesh]);
+    regBatch('crate', crateItems, [crateMesh]);
+    regBatch('sack', sackItems, [sackMesh]);
+    regBatch('bench', benchItems, [benchSeatMesh, benchBackMesh]);
+    regBatch('bollard', bollardItems, [bollardMesh]);
+    regBatch('road_sign', roadSignItems, [roadSignPoleMesh, roadSignBoardMesh]);
+    regBatch('planter', planterItems, [planterBoxMesh, planterShrubMesh]);
+    regBatch('bus_shelter', busShelterItems, [busShelterRoofMesh, busShelterFrameMesh]);
+    regBatch('elec_pole', elecPoleItems, [elecPoleMesh, elecCrossMesh]);
+    regBatch('bush', bushItems, [bushMesh]);
+    regBatch('tree', broadleafItems, [broadleafTrunkMesh, broadleafCrownMesh], (_it, sx) => 0.56 * Math.min(1.35, sx));
+    regBatch('tree', pineItems, [pineTrunkMesh, pineLowMesh, pineTopMesh], (_it, sx) => 0.54 * Math.min(1.35, sx));
+    regBatch('palm', palmItems, [palmTrunkMesh, palmCrownMesh], (_it, sx) => 0.46 * Math.min(1.3, sx));
+    regBatch('rock', rockItems, [rockMesh], (_it, sx, sz) => Math.max(1.1, ((sx + sz) * 0.5) * 1.45));
 
     // MERGE ALL STATIC BUILDING / BLOCK / PARK / SCHOOL MESHES BY SHARED MATERIAL (~95% fewer draw calls!)
     const batchStats = batchGroupByMaterial(coreGroup);
@@ -2633,7 +2716,7 @@ export function buildIndianCityWorld(scene) {
     worldRoot.add(group);
     const chY = Math.max(8, getTerrainHeight(cx, cz) + 12);
     const chunk = {
-      key, ix, iz, cx, cz, group, coreGroup, detailGroup, shadowMeshes, surfaceIds,
+      key, ix, iz, cx, cz, group, coreGroup, detailGroup, shadowMeshes, surfaceIds, propIds,
       shadowsActive: true, lodTier: 'near', batchStats,
       sphere: new THREE.Sphere(new THREE.Vector3(cx, chY, cz), 185),
       vendors, interactables, colliders
@@ -2644,6 +2727,10 @@ export function buildIndianCityWorld(scene) {
 
   function disposeChunk(chunk) {
     worldRoot.remove(chunk.group);
+    if (chunk.propIds && chunk.propIds.length) {
+      unregisterDynamicProps(chunk.propIds);
+      chunk.propIds.length = 0;
+    }
     // Unregister dynamic ground surfaces for this chunk so spatial grid stays O(loaded chunks)!
     if (chunk.surfaceIds && chunk.surfaceIds.length) {
       for (let i = 0; i < chunk.surfaceIds.length; i++) {

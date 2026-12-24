@@ -30,72 +30,114 @@
     </div>
   </div>
 
-  <!-- TOP-LEFT: Bhaarat Streets Compass Hub Button + Minimal Health Pill -->
+  <!-- TOP-LEFT: Modern Smoked-Glass Menu Trigger + Minimal Tactical Health Pill -->
   <button id="menu-btn" class="hud-hidden bnav-trigger" aria-label="Bhaarat Streets Navigation">
-    <i class="bnav-emblem">✦</i>
-    <b class="bnav-btn-txt">MENU</b>
+    <svg class="ui-svg bnav-emblem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+      <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+      <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+      <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+    </svg>
+    <span class="bnav-btn-txt">MENU</span>
   </button>
+
   <div id="health-hud" class="hidden" aria-label="Player Health">
-    <span class="hp-ico">♥</span>
+    <svg class="ui-svg hp-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+    </svg>
     <div class="hp-track"><div id="hp-fill"></div></div>
     <span id="hp-text">100</span>
   </div>
   <div id="damage-flash" aria-hidden="true"></div>
 
-  <!-- Subtle Vendor Speech Bubble (only appears briefly when talking to a shop/thela vendor) -->
+  <!-- Clean Cinematic Vendor Speech Toast -->
   <div id="vendor-speech" class="hidden">
     <div class="vendor-name" id="vendor-name"></div>
     <div class="vendor-quote" id="vendor-quote"></div>
   </div>
 
-  <!-- Context Action Tap Button (Enter Vehicle / Talk to Vendor) -->
+  <!-- Context Action Pill (Enter Vehicle / Open Door / Petrol Pump / Talk) -->
   <button id="ctx-action-btn" class="hidden"></button>
 
-  <!-- ==================== ON-FOOT MOBILE CONTROLS ==================== -->
+  <!-- ==================== ON-FOOT CONTROLS ==================== -->
   <div id="onfoot-controls" class="hud-hidden">
-    <!-- Bottom-Left: Virtual Analog Joystick -->
+    <!-- Bottom-Left: Precision Circular Analog Joystick -->
     <div id="joystick-zone">
-      <div id="joystick-base">
-        <div id="joystick-knob"></div>
+      <div id="joystick-base" class="analog-joy-base">
+        <span class="joy-ring-inner" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-l" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-r" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-t" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-b" aria-hidden="true"></span>
+        <div id="joystick-knob" class="analog-joy-knob">
+          <span class="joy-knob-cap"></span>
+        </div>
       </div>
     </div>
 
-    <!-- Bottom-Right: Jump, Shoot, Run Action Buttons -->
+    <!-- Bottom-Right: Modern Circular Tactical Action Buttons -->
     <div id="onfoot-right">
-      <button class="act-btn act-run" id="btn-run">
-        <span class="btn-ico">🏃</span>
+      <button class="act-btn act-run" id="btn-run" aria-label="Sprint">
+        <svg class="ui-svg btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="14" cy="4.5" r="2"/>
+          <path d="M9 20l2-5.5 3 2 1.5 3.5"/>
+          <path d="M7 11l3-2.5 3.5 1.5 2.5 2"/>
+          <path d="M12.5 10l-1.5 4.5-4 1"/>
+        </svg>
         <span class="btn-lbl">RUN</span>
       </button>
-      <button class="act-btn act-jump" id="btn-jump">
-        <span class="btn-ico">⬆</span>
+      <button class="act-btn act-jump" id="btn-jump" aria-label="Jump">
+        <svg class="ui-svg btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 19V5"/>
+          <path d="M6 11l6-6 6 6"/>
+        </svg>
         <span class="btn-lbl">JUMP</span>
       </button>
-      <button class="act-btn act-shoot" id="btn-shoot">
-        <span class="btn-ico">🎯</span>
-        <span class="btn-lbl">SHOOT</span>
+      <button class="act-btn act-shoot" id="btn-shoot" aria-label="Shoot">
+        <svg class="ui-svg btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="7"/>
+          <circle cx="12" cy="12" r="2"/>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+        </svg>
+        <span class="btn-lbl">FIRE</span>
       </button>
     </div>
   </div>
 
-  <!-- ==================== VEHICLE MOBILE CONTROLS ==================== -->
+  <!-- ==================== VEHICLE CONTROLS ==================== -->
   <div id="vehicle-controls" class="hidden">
-    <!-- Top-Right Action Icons + Big Readable Speedometer & Gear Indicator -->
+    <!-- Top-Right Automotive Switch Bank + Digital Cockpit Speedometer & Gear Cluster -->
     <div id="veh-top-strip">
       <div class="veh-mini-row">
-        <button class="mini-icon-btn" id="btn-ind-left" title="Left Indicator">◀</button>
-        <button class="mini-icon-btn" id="btn-ind-hazard" title="Hazard Lights">⚠</button>
-        <button class="mini-icon-btn" id="btn-ind-right" title="Right Indicator">▶</button>
-        <button class="mini-icon-btn on" id="btn-lights" title="Headlights">💡</button>
-        <button class="mini-icon-btn" id="btn-horn" title="Horn">📯</button>
+        <button class="mini-icon-btn" id="btn-ind-left" title="Left Indicator (Z)" aria-label="Left Indicator">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>
+        </button>
+        <button class="mini-icon-btn" id="btn-ind-hazard" title="Hazard Lights (X)" aria-label="Hazard Lights">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L2.5 19.5h19L12 3z"/><path d="M12 9.5L7.5 17h9L12 9.5z"/></svg>
+        </button>
+        <button class="mini-icon-btn" id="btn-ind-right" title="Right Indicator (C)" aria-label="Right Indicator">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+        </button>
+        <button class="mini-icon-btn on" id="btn-lights" title="Headlights (L)" aria-label="Headlights">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h2a6 6 0 010 12H9a2 2 0 01-2-2V8a2 2 0 012-2z"/><path d="M2 9h3M2 12h3M2 15h3"/></svg>
+        </button>
+        <button class="mini-icon-btn" id="btn-horn" title="Horn (H)" aria-label="Horn">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-2a1 1 0 011-1h3l6-4v12l-6-4H5a1 1 0 01-1-1z"/><path d="M18 9.5a4 4 0 010 5"/><path d="M20.5 7.5a7 7 0 010 9"/></svg>
+        </button>
         <button class="mini-icon-btn choke-btn hidden" id="btn-choke" title="Shift + C: Choke Start">CHOKE</button>
         <button class="mini-icon-btn kick-btn hidden" id="btn-kick" title="Hold with Clutch to Kick-Start">KICK</button>
-        <button class="mini-icon-btn exit-btn" id="btn-exit-veh" title="Exit Vehicle">EXIT</button>
+        <button class="mini-icon-btn exit-btn" id="btn-exit-veh" title="Exit Vehicle (E)">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>EXIT</span>
+        </button>
       </div>
+
       <div class="veh-mini-readout">
         <div class="speed-col">
           <span id="veh-speed-mini">0</span>
           <small>KM/H</small>
         </div>
+        <div class="dash-divider" aria-hidden="true"></div>
         <div class="gear-badge-box">
           <span class="gear-badge-lbl">GEAR</span>
           <span id="veh-gear-mini">N</span>
@@ -104,28 +146,28 @@
       </div>
     </div>
 
-    <!-- Bottom-Left: Analog Horizontal Steering Joystick (min 110px base) + Solid Yellow Clutch -->
+    <!-- Bottom-Left: IDENTICAL Circular Analog Steering Joystick + Tactile Clutch Paddle -->
     <div id="veh-left-cluster">
-      <div id="steer-joy-base" class="steer-joystick" role="slider" aria-label="Steering Joystick" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
-        <div class="steer-joy-track">
-          <span class="steer-tick steer-tick-l">◀</span>
-          <span class="steer-center-mark"></span>
-          <span class="steer-tick steer-tick-r">▶</span>
+      <div id="steer-joy-base" class="analog-joy-base steer-joystick" role="slider" aria-label="Steering Joystick" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
+        <span class="joy-ring-inner" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-l" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-r" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-t" aria-hidden="true"></span>
+        <span class="joy-tick joy-tick-b" aria-hidden="true"></span>
+        <div id="steer-joy-knob" class="analog-joy-knob steer-joy-knob">
+          <span class="joy-knob-cap"></span>
         </div>
-        <div id="steer-joy-knob" class="steer-joy-knob">
-          <span class="steer-knob-ico">⇄</span>
-        </div>
-        <span class="steer-joy-lbl">STEER</span>
       </div>
+
       <button class="clutch-lever" id="btn-clutch" aria-label="Clutch">
         <span class="clutch-rail"><i class="clutch-handle"></i></span>
         <span class="clutch-txt">CLUTCH</span>
       </button>
     </div>
 
-    <!-- Bottom-Right: Gear Selector + Red Brake + Green Gas -->
+    <!-- Bottom-Right: Gear Selector + Machined Brake & Throttle Pedals -->
     <div id="veh-right-cluster">
-      <!-- CAR / TRUCK / AUTO: H-Format Gearbox -->
+      <!-- CAR / TRUCK / AUTO: Brushed H-Gate Shifter -->
       <div id="car-h-shifter" class="h-shifter hidden">
         <div class="h-tracks" aria-hidden="true">
           <div class="h-bar-h"></div>
@@ -145,7 +187,7 @@
         <div id="h-knob" class="h-knob">N</div>
       </div>
 
-      <!-- BIKE: Chunky Neutral-Dark Gear Selector with [-] Down & [+] Up -->
+      <!-- BIKE: Precision Sequential Gear Shifter -->
       <div id="bike-gear-lever" class="bike-shifter hidden">
         <button class="bike-gear-btn bike-gear-down" id="btn-bike-down" aria-label="Gear Down">
           <span class="btn-ico">−</span>
@@ -161,21 +203,21 @@
         </button>
       </div>
 
-      <!-- High-Contrast Solid Red Brake & Solid Green Gas Pedals -->
+      <!-- Realistic Textured Brake & Accelerator Pedals -->
       <div class="pedal-pair">
         <button class="pedal-btn pedal-brake" id="btn-brake" aria-label="Brake">
-          <span class="btn-ico">■</span>
+          <span class="pedal-treads" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="btn-lbl">BRAKE</span>
         </button>
         <button class="pedal-btn pedal-accel" id="btn-accel" aria-label="Gas">
-          <span class="btn-ico">▲</span>
+          <span class="pedal-treads pedal-treads-tall" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <span class="btn-lbl">GAS</span>
         </button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== ORIGINAL ROTATING HORIZONTAL BOTTOM NAVIGATION ==================== -->
+  <!-- ==================== MODERN ROTATING HORIZONTAL BOTTOM NAVIGATION ==================== -->
   <div id="menu-overlay" class="hidden bnav-overlay">
     <div class="bnav-backdrop"></div>
     <div class="bnav-shell">
@@ -187,14 +229,16 @@
           <span class="bnav-brand-loc" id="menu-district">RESIDENCY</span>
         </div>
         <div class="bnav-telemetry">
-          <span id="menu-time">☀️ Afternoon</span>
-          <span id="menu-rm">👁️ 420m</span>
-          <span id="menu-fps">60 FPS</span>
-          <button id="menu-close-btn" class="bnav-close" aria-label="Close Navigation">✕</button>
+          <span class="bnav-tele-pill" id="menu-time">Afternoon</span>
+          <span class="bnav-tele-pill" id="menu-rm">420m</span>
+          <span class="bnav-tele-pill bnav-fps-pill" id="menu-fps">60 FPS</span>
+          <button id="menu-close-btn" class="bnav-close" aria-label="Close Navigation">
+            <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </div>
       </div>
 
-      <!-- Active Category Detail Panel (renders above the rotating bottom wheel) -->
+      <!-- Active Category Detail Panel -->
       <div class="bnav-panel" id="bnav-panel">
         <!-- 1. MAP -->
         <div class="bnav-tab-body" data-bnav-tab="map">
@@ -203,32 +247,35 @@
               <h3>WORLD ATLAS &amp; FAST TRAVEL</h3>
               <p>51.0 km × 24.0 km Connected Archipelago • 3 Islands • 945 km²</p>
             </div>
-            <button class="bnav-primary-btn" id="m-open-map">🗺️ OPEN FULL-SCREEN MAP (M)</button>
+            <button class="bnav-primary-btn" id="m-open-map">
+              <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+              <span>OPEN WORLD ATLAS (M)</span>
+            </button>
           </div>
           <div class="bnav-sub-label">ISLAND 1 — BHAARAT WEST (144 KM²)</div>
           <div class="bnav-chip-row">
-            <button class="bnav-chip" id="m-tp-corp">🏢 Corporate</button>
-            <button class="bnav-chip" id="m-tp-shops">🏪 Retail Shops</button>
-            <button class="bnav-chip" id="m-tp-bazar">🥬 Sabzi Mandi</button>
-            <button class="bnav-chip" id="m-tp-hills">⛰️ Hills</button>
-            <button class="bnav-chip" id="m-tp-port">⚓ Port Area</button>
-            <button class="bnav-chip" id="m-tp-res">🏘️ Residency</button>
-            <button class="bnav-chip" id="m-tp-air">✈️ Airport</button>
-            <button class="bnav-chip" id="m-tp-beach">🏖️ Beach</button>
-            <button class="bnav-chip" id="m-tp-pump">⛽ Petrol Pump</button>
+            <button class="bnav-chip" id="m-tp-corp">Corporate Zone</button>
+            <button class="bnav-chip" id="m-tp-shops">Retail Shops</button>
+            <button class="bnav-chip" id="m-tp-bazar">Sabzi Mandi</button>
+            <button class="bnav-chip" id="m-tp-hills">Hills &amp; Nature</button>
+            <button class="bnav-chip" id="m-tp-port">Port Area</button>
+            <button class="bnav-chip" id="m-tp-res">Residency</button>
+            <button class="bnav-chip" id="m-tp-air">Airport</button>
+            <button class="bnav-chip" id="m-tp-beach">Beach &amp; Lighthouse</button>
+            <button class="bnav-chip" id="m-tp-pump">Petrol Pump</button>
           </div>
           <div class="bnav-sub-label">ISLAND 2 (576 KM²) &amp; ISLAND 3 (225 KM²)</div>
           <div class="bnav-chip-row">
-            <button class="bnav-chip" id="m-tp-i2-mega">🏙️ Mega City</button>
-            <button class="bnav-chip" id="m-tp-i2-biz">💼 Business</button>
-            <button class="bnav-chip" id="m-tp-i2-ind">🏭 Industrial</button>
-            <button class="bnav-chip" id="m-tp-i2-res">🏘️ I2 Resid.</button>
-            <button class="bnav-chip" id="m-tp-i2-uni">🎓 University</button>
-            <button class="bnav-chip" id="m-tp-i2-park">🌳 Central Park</button>
-            <button class="bnav-chip" id="m-tp-i2-trade">🚢 Trade Zone</button>
-            <button class="bnav-chip" id="m-tp-i3-valley">🏔️ Nature Valley</button>
-            <button class="bnav-chip" id="m-tp-i3-fish">🎣 Fisherman</button>
-            <button class="bnav-chip" id="m-tp-i3-tour">🌴 Tourist Zone</button>
+            <button class="bnav-chip" id="m-tp-i2-mega">Mega City Center</button>
+            <button class="bnav-chip" id="m-tp-i2-biz">Business District</button>
+            <button class="bnav-chip" id="m-tp-i2-ind">Industrial Zone</button>
+            <button class="bnav-chip" id="m-tp-i2-res">I2 Residential</button>
+            <button class="bnav-chip" id="m-tp-i2-uni">University</button>
+            <button class="bnav-chip" id="m-tp-i2-park">Central Park</button>
+            <button class="bnav-chip" id="m-tp-i2-trade">Trade Zone</button>
+            <button class="bnav-chip" id="m-tp-i3-valley">Nature Valley</button>
+            <button class="bnav-chip" id="m-tp-i3-fish">Fisherman Village</button>
+            <button class="bnav-chip" id="m-tp-i3-tour">Tourist Zone</button>
           </div>
         </div>
 
@@ -237,9 +284,9 @@
           <div class="bnav-panel-head">
             <div>
               <h3>PROTAGONIST PROFILE</h3>
-              <p>White Hoodie • Black Aviator Shades • Blue Denim • Indian Street Rider</p>
+              <p>White Hoodie • Aviator Shades • Blue Denim • Indian Street Rider</p>
             </div>
-            <button class="bnav-primary-btn" id="m-respawn-home">🏠 RESPAWN AT HOME</button>
+            <button class="bnav-primary-btn" id="m-respawn-home">RESPAWN AT SAFEHOUSE</button>
           </div>
           <div class="bnav-stat-grid" id="bnav-char-stats">
             <div class="bnav-stat-card"><span>HEALTH</span><strong id="bnav-hp-val">100 / 100</strong></div>
@@ -254,14 +301,14 @@
           <div class="bnav-panel-head">
             <div>
               <h3>GEAR &amp; POCKET INVENTORY</h3>
-              <p>Personal items, bike keys &amp; street essentials</p>
+              <p>Personal items, vehicle keys &amp; street essentials</p>
             </div>
           </div>
           <div class="bnav-stat-grid">
             <div class="bnav-stat-card"><span>WALLET</span><strong>₹12,500</strong></div>
             <div class="bnav-stat-card"><span>VEHICLE KEYS</span><strong>Splendor+ &amp; Car</strong></div>
             <div class="bnav-stat-card"><span>TANK FUEL</span><strong id="bnav-fuel-val">4.5 / 12.0 L</strong></div>
-            <div class="bnav-stat-card"><span>PHONE &amp; GPS</span><strong>51 km Offline Atlas</strong></div>
+            <div class="bnav-stat-card"><span>GPS DEVICE</span><strong>51 km Offline Atlas</strong></div>
           </div>
         </div>
 
@@ -270,16 +317,16 @@
           <div class="bnav-panel-head">
             <div>
               <h3>LOCAL BAZAARS &amp; BUSINESS HUBS</h3>
-              <p>Visit vibrant Indian markets, wholesale mandis, petrol stations &amp; mega trade docks</p>
+              <p>Markets, wholesale mandis, petrol stations &amp; mega trade docks</p>
             </div>
           </div>
           <div class="bnav-chip-row">
-            <button class="bnav-chip" data-tp-x="-2150" data-tp-z="232">🥬 Azadpur Sabzi Mandi</button>
-            <button class="bnav-chip" data-tp-x="1220" data-tp-z="760">🏪 Retail High Street</button>
-            <button class="bnav-chip" data-tp-x="552" data-tp-z="725">⛽ Bhaarat Petroleum</button>
-            <button class="bnav-chip" data-tp-x="220" data-tp-z="-850">🏢 Corporate Plaza</button>
-            <button class="bnav-chip" data-tp-x="18400" data-tp-z="-600">🏙️ Mega City Center</button>
-            <button class="bnav-chip" data-tp-x="24200" data-tp-z="5400">🚢 Island 2 Trade Zone</button>
+            <button class="bnav-chip" data-tp-x="-2150" data-tp-z="232">Azadpur Sabzi Mandi</button>
+            <button class="bnav-chip" data-tp-x="1220" data-tp-z="760">Retail High Street</button>
+            <button class="bnav-chip" data-tp-x="552" data-tp-z="725">Bhaarat Petroleum</button>
+            <button class="bnav-chip" data-tp-x="220" data-tp-z="-850">Corporate Plaza</button>
+            <button class="bnav-chip" data-tp-x="18400" data-tp-z="-600">Mega City Center</button>
+            <button class="bnav-chip" data-tp-x="24200" data-tp-z="5400">Island 2 Trade Zone</button>
           </div>
         </div>
 
@@ -287,14 +334,14 @@
         <div class="bnav-tab-body hidden" data-bnav-tab="vehicles">
           <div class="bnav-panel-head">
             <div>
-              <h3>INDIAN GARAGE &amp; RIDES</h3>
-              <p>Hero Splendor Plus (All-Up) • Honda CB Shine 125 • Royal Enfield • Pulsar • Indian Cars &amp; Bus</p>
+              <h3>GARAGE &amp; VEHICLES</h3>
+              <p>Hero Splendor Plus (All-Up) • Honda CB Shine 125 • Royal Enfield • Pulsar • Cars &amp; Bus</p>
             </div>
           </div>
           <div class="bnav-stat-grid">
             <div class="bnav-stat-card"><span>CURRENT RIDE</span><strong id="bnav-veh-name">On Foot</strong></div>
-            <div class="bnav-stat-card"><span>GEAR PATTERN</span><strong id="bnav-veh-gear">Neutral</strong></div>
-            <div class="bnav-stat-card"><span>ENGINE</span><strong id="bnav-veh-eng">Standby</strong></div>
+            <div class="bnav-stat-card"><span>TRANSMISSION</span><strong id="bnav-veh-gear">Neutral</strong></div>
+            <div class="bnav-stat-card"><span>IGNITION</span><strong id="bnav-veh-eng">Standby</strong></div>
             <div class="bnav-stat-card"><span>HOME GARAGE</span><strong>Residency (2 Slots)</strong></div>
           </div>
         </div>
@@ -304,9 +351,9 @@
           <div class="bnav-panel-head">
             <div>
               <h3>OWNED PROPERTIES</h3>
-              <p>2-Floor 2BHK Residency Safehouse • Hall • Kitchen • Bedroom • Balcony • Attached Garage</p>
+              <p>2-Floor 2BHK Residency Safehouse • Hall • Kitchen • Bedroom • Balcony • Garage</p>
             </div>
-            <button class="bnav-primary-btn" id="bnav-go-home">🏠 FAST TRAVEL HOME</button>
+            <button class="bnav-primary-btn" id="bnav-go-home">FAST TRAVEL HOME</button>
           </div>
           <div class="bnav-stat-grid">
             <div class="bnav-stat-card"><span>RESIDENCE</span><strong>2BHK Indian Home</strong></div>
@@ -321,82 +368,88 @@
           <div class="bnav-panel-head">
             <div>
               <h3>ATMOSPHERE, GRAPHICS &amp; DISPLAY</h3>
-              <p>Select realistic Indian time-of-day lighting, camera, SmartRender range &amp; quality</p>
+              <p>Realistic atmospheric lighting, camera modes, SmartRender range &amp; visual quality</p>
             </div>
           </div>
-          <div class="bnav-sub-label">TIME OF DAY LIGHTING (6 ATMOSPHERE PRESETS)</div>
+          <div class="bnav-sub-label">TIME OF DAY LIGHTING</div>
           <div class="bnav-chip-row" id="bnav-time-row">
-            <button class="bnav-chip bnav-time-chip" data-time-idx="0">🌅 Early Morning</button>
-            <button class="bnav-chip bnav-time-chip" data-time-idx="1">🌤️ Morning</button>
-            <button class="bnav-chip bnav-time-chip" data-time-idx="2">☀️ Afternoon</button>
-            <button class="bnav-chip bnav-time-chip" data-time-idx="3">🌇 Golden Hour</button>
-            <button class="bnav-chip bnav-time-chip" data-time-idx="4">🌆 Evening</button>
-            <button class="bnav-chip bnav-time-chip" data-time-idx="5">🌙 Night</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="0">Sunrise</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="1">Morning</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="2">Afternoon</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="3">Sunset</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="4">Evening</button>
+            <button class="bnav-chip bnav-time-chip" data-time-idx="5">Night</button>
           </div>
           <div class="bnav-sub-label">ENGINE &amp; CONTROLS</div>
           <div class="bnav-chip-row">
-            <button class="bnav-chip" id="m-cam">📷 Switch Camera</button>
-            <button class="bnav-chip" id="m-time">🌅 Next Time (T)</button>
-            <button class="bnav-chip" id="m-range">👁️ View Range</button>
-            <button class="bnav-chip" id="m-quality">⚙️ Quality: High</button>
-            <button class="bnav-chip" id="m-debug-bbox">📦 Debug Boxes: OFF</button>
-            <button class="bnav-chip" id="m-fullscreen">⛶ Fullscreen</button>
+            <button class="bnav-chip" id="m-cam">Switch Camera</button>
+            <button class="bnav-chip" id="m-time">Cycle Time (T)</button>
+            <button class="bnav-chip" id="m-range">View Range</button>
+            <button class="bnav-chip" id="m-quality">Quality: High</button>
+            <button class="bnav-chip" id="m-debug-bbox">Debug Boxes: OFF</button>
+            <button class="bnav-chip" id="m-fullscreen">Fullscreen</button>
           </div>
         </div>
       </div>
 
-      <!-- Rotating Horizontal Perspective Navigation Wheel -->
+      <!-- Rotating Horizontal 3D Perspective Navigation Dock -->
       <div class="bnav-wheel-wrap">
-        <button class="bnav-arrow" id="bnav-prev" aria-label="Previous Category">‹</button>
+        <button class="bnav-arrow" id="bnav-prev" aria-label="Previous Category">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
         <div class="bnav-viewport" id="bnav-viewport">
           <div class="bnav-track" id="bnav-track">
             <button class="bnav-card" data-bnav-idx="0" data-bnav-key="map">
-              <span class="bnav-ico">🗺️</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
               <span class="bnav-lbl">MAP</span>
             </button>
             <button class="bnav-card" data-bnav-idx="1" data-bnav-key="character">
-              <span class="bnav-ico">🧑</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               <span class="bnav-lbl">CHARACTER</span>
             </button>
             <button class="bnav-card" data-bnav-idx="2" data-bnav-key="inventory">
-              <span class="bnav-ico">🎒</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
               <span class="bnav-lbl">INVENTORY</span>
             </button>
             <button class="bnav-card" data-bnav-idx="3" data-bnav-key="businesses">
-              <span class="bnav-ico">🏪</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0"/><path d="M5 12v9h14v-9"/></svg>
               <span class="bnav-lbl">BUSINESSES</span>
             </button>
             <button class="bnav-card" data-bnav-idx="4" data-bnav-key="vehicles">
-              <span class="bnav-ico">🏍️</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h3l2 5h-5l-3 6.5H8.5"/><path d="M6 12h6l2-4"/></svg>
               <span class="bnav-lbl">VEHICLES</span>
             </button>
             <button class="bnav-card" data-bnav-idx="5" data-bnav-key="properties">
-              <span class="bnav-ico">🏠</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>
               <span class="bnav-lbl">PROPERTIES</span>
             </button>
             <button class="bnav-card" data-bnav-idx="6" data-bnav-key="settings">
-              <span class="bnav-ico">⚙️</span>
+              <svg class="ui-svg bnav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
               <span class="bnav-lbl">SETTINGS</span>
             </button>
           </div>
         </div>
-        <button class="bnav-arrow" id="bnav-next" aria-label="Next Category">›</button>
+        <button class="bnav-arrow" id="bnav-next" aria-label="Next Category">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== PETROL PUMP LITRE SELECTOR MODAL (1 - 12 LTR) ==================== -->
+  <!-- ==================== PETROL PUMP DIGITAL DISPENSER MODAL ==================== -->
   <div id="petrol-modal" class="hidden">
     <div class="petrol-card">
       <div class="petrol-head">
         <div>
-          <h2>⛽ BHAARAT PETROLEUM</h2>
+          <h2>BHAARAT PETROLEUM</h2>
           <div class="petrol-sub" id="petrol-station-sub">Select Petrol Quantity • ₹104 / Ltr</div>
         </div>
-        <button id="close-petrol-btn" aria-label="Cancel">✕</button>
+        <button id="close-petrol-btn" aria-label="Cancel">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="petrol-tank-row">
-        <span>Bike Tank</span>
+        <span>TANK LEVEL</span>
         <div class="petrol-tank-bar"><div id="petrol-tank-fill"></div></div>
         <span id="petrol-tank-text">4.5 / 12 L</span>
       </div>
@@ -404,14 +457,14 @@
     </div>
   </div>
 
-  <!-- Live Minimal Cutscene Meter Pill (Visible ONLY during Petrol Filling Cutscene) -->
+  <!-- Live Minimal Cutscene Meter Pill -->
   <div id="petrol-cutscene-hud" class="hidden">
     <span class="pc-badge" id="pc-stage">ZERO RESET</span>
     <span class="pc-litres" id="pc-litres">0.00 / 5.00 L</span>
     <span class="pc-rupees" id="pc-rupees">₹0</span>
   </div>
 
-  <!-- ==================== FULL-SCREEN INTERACTIVE WORLD MAP (100vw × 100vh) ==================== -->
+  <!-- ==================== FULL-SCREEN INTERACTIVE WORLD ATLAS ==================== -->
   <div id="fullmap-modal" class="hidden fullmap-fullscreen">
     <canvas id="fullmap-canvas"></canvas>
     <div class="fullmap-floating-top">
@@ -423,8 +476,13 @@
         <button class="map-tool-btn" id="map-zoom-out" title="Zoom Out">−</button>
         <button class="map-tool-btn map-zoom-pct" id="map-zoom-reset" title="Zoom Out to Full Archipelago">100%</button>
         <button class="map-tool-btn" id="map-zoom-in" title="Zoom In">+</button>
-        <button class="map-tool-btn map-home-btn" id="map-center-player" title="Return to Player Neighbourhood">🎯 MY LOCATION</button>
-        <button id="close-map-btn" title="Close Map (M / Esc)">✕</button>
+        <button class="map-tool-btn map-home-btn" id="map-center-player" title="Return to Player Neighbourhood">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+          <span>MY LOCATION</span>
+        </button>
+        <button id="close-map-btn" title="Close Map (M / Esc)" aria-label="Close Map">
+          <svg class="ui-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </div>
   </div>

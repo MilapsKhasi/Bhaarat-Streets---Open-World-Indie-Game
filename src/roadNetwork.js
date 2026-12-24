@@ -28,6 +28,7 @@ import {
   buildResidencyUrbanStreets,
   buildResidencyIntersections
 } from './urbanPlanner.js';
+import { registerDynamicProp } from './physicsEngine.js';
 import { batchGroupByMaterial } from './renderOptimizer.js';
 
 /**
@@ -1796,6 +1797,13 @@ export function buildCurvedRoadNetwork(scene) {
         poleInst.setMatrixAt(i, dummy.matrix);
         armInst.setMatrixAt(i, dummy.matrix);
         bulbInst.setMatrixAt(i, dummy.matrix);
+        registerDynamicProp({
+          kind: 'lamp',
+          x: lt.x, y: lt.y, z: lt.z,
+          ry: lt.rotY,
+          meshes: [poleInst, armInst, bulbInst],
+          instanceIndex: i
+        });
       }
       poleInst.instanceMatrix.needsUpdate = true;
       armInst.instanceMatrix.needsUpdate = true;
@@ -1822,6 +1830,13 @@ export function buildCurvedRoadNetwork(scene) {
         arInst.setMatrixAt(i, dummy.matrix);
         blInst.setMatrixAt(i, dummy.matrix);
         brInst.setMatrixAt(i, dummy.matrix);
+        registerDynamicProp({
+          kind: 'twin_lamp',
+          x: lt.x, y: lt.y, z: lt.z,
+          ry: lt.rotY,
+          meshes: [tpInst, alInst, arInst, blInst, brInst],
+          instanceIndex: i
+        });
       }
       tpInst.instanceMatrix.needsUpdate = true;
       alInst.instanceMatrix.needsUpdate = true;

@@ -16,6 +16,22 @@ import { PETROL_PRICE_PER_LTR } from './petrolPump.js';
 import { soundEngine } from './audio.js';
 import { assetManager } from './assets/assetManager.js';
 import { createSmartPerfProfiler } from './renderOptimizer.js';
+import {
+  stepPhysicsWorld,
+  resolveActorHitboxAndPhysics,
+  resolveActorVsVehicles,
+  testBulletPropHit,
+  VEHICLE_MASS
+} from './physicsEngine.js';
+import {
+  installDistanceReactiveShadowShader,
+  ULTRA_TIME_PRESETS,
+  createAtmosphericSkyDome,
+  createTimeEnvironmentManager
+} from './atmosphericLighting.js';
+
+// Upgrade Three.js PCFSoftShadowMap to Distance-Reactive Contact-Hardening PCSS Shadows BEFORE materials compile!
+installDistanceReactiveShadowShader();
 
 if (typeof window !== 'undefined') {
   window.__BHAARAT_ASSET_MANAGER__ = assetManager;
@@ -127,166 +143,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
 
-// Procedural Sky/Sun/Ground PMREM Environment Map (gives metallic chrome, glass facades & glossy bike/car paint true photorealistic PBR reflections!)
-(function buildProceduralEnvironment() {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = new THREE.Scene();
-  const envDome = new THREE.Mesh(
-    new THREE.SphereGeometry(50, 32, 20),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      uniforms: {
-        uTop: { value: new THREE.Color(0x4a8fd6) },
-        uHoriz: { value: new THREE.Color(0xedf5fc) },
-        uGround: { value: new THREE.Color(0x5e5a53) },
-        uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() }
-      },
-      vertexShader: `
-        varying vec3 vPos;
-        void main() {
-          vPos = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uTop;
-        uniform vec3 uHoriz;
-        uniform vec3 uGround;
-        uniform vec3 uSunDir;
-        varying vec3 vPos;
-        void main() {
-          vec3 d = normalize(vPos);
-          float h = d.y;
-          vec3 col = h >= 0.0
-            ? mix(uHoriz, uTop, pow(clamp(h, 0.0, 1.0), 0.52))
-            : mix(uHoriz, uGround, pow(clamp(-h, 0.0, 1.0), 0.38));
-          // Soft studio-like solar specular highlight in IBL so chrome & clearcoat pop naturally!
-          float sun = max(dot(d, normalize(uSunDir)), 0.0);
-          col += vec3(1.0, 0.96, 0.86) * (pow(sun, 18.0) * 0.45 + pow(sun, 180.0) * 2.2);
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `
-    })
-  );
-  envScene.add(envDome);
-  const envRT = pmrem.fromScene(envScene, 0.035);
-  scene.environment = envRT.texture;
-  pmrem.dispose();
-  envDome.geometry.dispose();
-  envDome.material.dispose();
-})();
-
-// --- PHOTOREALISTIC ATMOSPHERIC SKY DOME SHADER WITH DRIFTING CUMULUS CLOUDS & MIE HAZE ---
-const skyUniforms = {
-  uTopColor: { value: new THREE.Color(0x4a8fd6) },
-  uHorizonColor: { value: new THREE.Color(0xdcebf8) },
-  uGroundColor: { value: new THREE.Color(0xa6b2bc) },
-  uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.35).normalize() },
-  uSunColor: { value: new THREE.Color(0xfff6e0) },
-  uSunStrength: { value: 1.0 },
-  uCloudColor: { value: new THREE.Color(0xfcfdff) },
-  uCloudShadow: { value: new THREE.Color(0xb8c9dc) },
-  uCloudDensity: { value: 0.52 },
-  uNightAmount: { value: 0.0 },
-  uTime: { value: 0.0 }
-};
-const skyDome = new THREE.Mesh(
-  new THREE.SphereGeometry(4200, 36, 24),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: skyUniforms,
-    vertexShader: `
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uTopColor;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uGroundColor;
-      uniform vec3 uSunDir;
-      uniform vec3 uSunColor;
-      uniform float uSunStrength;
-      uniform vec3 uCloudColor;
-      uniform vec3 uCloudShadow;
-      uniform float uCloudDensity;
-      uniform float uNightAmount;
-      uniform float uTime;
-      varying vec3 vDir;
-
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-      float noise2(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i);
-        float b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0));
-        float d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-      }
-      float fbmCloud(vec2 p) {
-        float v = 0.0;
-        float amp = 0.52;
-        for (int i = 0; i < 4; i++) {
-          v += amp * noise2(p);
-          p = p * 2.06 + vec2(11.3, 7.1);
-          amp *= 0.5;
-        }
-        return v;
-      }
-
-      void main() {
-        vec3 d = normalize(vDir);
-        float h = d.y;
-        vec3 sky = h >= 0.0
-          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.54))
-          : mix(uHorizonColor, uGroundColor, pow(clamp(-h, 0.0, 1.0), 0.42));
-
-        vec3 sunDirN = normalize(uSunDir);
-        float sunAmt = max(dot(d, sunDirN), 0.0);
-        // Realistic Mie forward-scattering warm glow + solar disc
-        sky += uSunColor * (pow(sunAmt, 8.0) * 0.16 + pow(sunAmt, 36.0) * 0.22 + pow(sunAmt, 280.0) * 1.25) * uSunStrength;
-
-        // Soft drifting multi-layer Indian cumulus clouds above horizon!
-        if (h > 0.02 && uCloudDensity > 0.01) {
-          vec2 uv = d.xz / (h + 0.22) * 1.35 + vec2(uTime * 0.0085, uTime * 0.0032);
-          float c1 = fbmCloud(uv);
-          float c2 = fbmCloud(uv * 1.85 - vec2(uTime * 0.004, 3.1));
-          float cloudMask = smoothstep(0.46, 0.78, c1 * 0.72 + c2 * 0.34);
-          // Fade clouds smoothly near the hazy horizon
-          float horizFade = smoothstep(0.02, 0.18, h);
-          float alpha = cloudMask * horizFade * uCloudDensity;
-          // Sunlit bright tops + softly shaded cloud bottoms
-          float shade = clamp(c2 * 0.65 + sunAmt * 0.45, 0.0, 1.0);
-          vec3 cCol = mix(uCloudShadow, uCloudColor, shade);
-          cCol += uSunColor * pow(sunAmt, 10.0) * 0.22 * uSunStrength;
-          sky = mix(sky, cCol, alpha);
-        }
-
-        // Crisp procedural night starfield when in Bazaar Night mode
-        if (uNightAmount > 0.1 && h > 0.08) {
-          vec2 stUv = floor(d.xz / (h + 0.15) * 180.0);
-          float st = hash21(stUv);
-          if (st > 0.9965) {
-            sky += vec3(0.85, 0.92, 1.0) * smoothstep(0.08, 0.35, h) * uNightAmount * 0.85;
-          }
-        }
-
-        gl_FragColor = vec4(sky, 1.0);
-      }
-    `
-  })
-);
-skyDome.frustumCulled = false;
+// Dynamic Per-Time-of-Day PMREM Environment Manager + Ultra-Realistic Sunrise/Sunset Atmospheric Sky Dome
+const timeEnvManager = createTimeEnvironmentManager(renderer);
+const { skyDome, skyUniforms } = createAtmosphericSkyDome();
 scene.add(skyDome);
 
 // Ambient Gliding Sky Birds circling above city rooftops for an alive open-world atmosphere!
@@ -314,26 +173,39 @@ for (let b = 0; b < 14; b++) {
 }
 scene.add(birdFlockGroup);
 
-// --- LIGHTING & TIME-OF-DAY PRESETS ---
-const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0x8b7355, 0.92);
+// --- 3-LIGHT SHADY ATMOSPHERIC LIGHTING RIG (WARM SUN KEY + DEEP COOL HEMI FILL + OPPOSITE SKY BOUNCE) ---
+const hemiLight = new THREE.HemisphereLight(0x92bce8, 0x594a38, 0.50);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff4d6, 2.05);
-sunLight.position.set(70, 115, 65);
+const sunLight = new THREE.DirectionalLight(0xfff5df, 3.30);
+sunLight.position.set(86, 162, 68);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 290;
+sunLight.shadow.camera.near = 6;
+sunLight.shadow.camera.far = 480; // Extended far plane captures long low-angle Sunrise & Sunset building shadows cleanly!
 let shadowBounds = 80;
 sunLight.shadow.camera.left = -shadowBounds;
 sunLight.shadow.camera.right = shadowBounds;
 sunLight.shadow.camera.top = shadowBounds;
 sunLight.shadow.camera.bottom = -shadowBounds;
-sunLight.shadow.bias = -0.0004;
-sunLight.shadow.normalBias = 0.032;
+sunLight.shadow.bias = -0.00035;
+sunLight.shadow.normalBias = 0.028;
+sunLight.shadow.radius = 1.65; // Drives distance-reactive PCSS penumbra widening on far-cast shadows!
+sunLight.shadow.intensity = 1.0;
 scene.add(sunLight);
 scene.add(sunLight.target);
+
+// Subtle cool opposite-sky bounce light (sculpts deep shady sides of buildings, vehicles & clothes without washing out shadows!)
+const bounceLight = new THREE.DirectionalLight(0x72a2d6, 0.20);
+bounceLight.castShadow = false;
+scene.add(bounceLight);
+scene.add(bounceLight.target);
+
+const _fogSunColor = new THREE.Color();
+const _fogShadeColor = new THREE.Color();
+const _camForwardTmp = new THREE.Vector3();
+const _sunDirNormTmp = new THREE.Vector3();
 
 const sunDisc = new THREE.Mesh(
   new THREE.SphereGeometry(14, 16, 16),
@@ -438,63 +310,9 @@ const tracerMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
 const muzzleGeo = new THREE.SphereGeometry(0.16, 8, 8);
 const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.9 });
 
-const TIME_PRESETS = [
-  {
-    name: 'Early Morning', icon: '🌅',
-    sky: 0x9ab0d8, skyTop: 0x2e4575, skyHorizon: 0xf4c2a1, skyGround: 0x7c6a5c,
-    cloudCol: 0xffe4cc, cloudShad: 0x877b96, cloudDens: 0.56, nightAmt: 0.14,
-    fog: 0xead0bf, fogDensity: 0.00205,
-    sunColor: 0xffc899, sunInt: 1.38, sunStrength: 1.12,
-    hemiSky: 0xcfdbf5, hemiGnd: 0x6f6255, hemiInt: 0.86,
-    sunDir: [165, 28, -75], lampGlow: 0.95, windowGlow: 0.22, indoorNight: 0.35, lowLight: false, envScale: 0.35, exposure: 1.04
-  },
-  {
-    name: 'Morning', icon: '🌤️',
-    sky: 0x9cd8ff, skyTop: 0x3f8de0, skyHorizon: 0xe6f4fc, skyGround: 0xb4bcb2,
-    cloudCol: 0xffffff, cloudShad: 0xc2d5e6, cloudDens: 0.54, nightAmt: 0.0,
-    fog: 0xe0eff9, fogDensity: 0.00155,
-    sunColor: 0xfff5de, sunInt: 2.05, sunStrength: 0.98,
-    hemiSky: 0xedf7ff, hemiGnd: 0x8e8670, hemiInt: 0.96,
-    sunDir: [135, 76, -42], lampGlow: 0.08, windowGlow: 0.0, indoorNight: 0.05, lowLight: false, envScale: 0.14, exposure: 1.08
-  },
-  {
-    name: 'Afternoon', icon: '☀️',
-    sky: 0x8cc5f0, skyTop: 0x2f7ac9, skyHorizon: 0xdcebf7, skyGround: 0xa6b2bc,
-    cloudCol: 0xfdfeff, cloudShad: 0xb7c9dc, cloudDens: 0.58, nightAmt: 0.0,
-    fog: 0xd4e5f3, fogDensity: 0.00138,
-    sunColor: 0xfff8ea, sunInt: 2.35, sunStrength: 1.05,
-    hemiSky: 0xe6f3ff, hemiGnd: 0x948064, hemiInt: 1.00,
-    sunDir: [72, 145, 58], lampGlow: 0.05, windowGlow: 0.0, indoorNight: 0.0, lowLight: false, envScale: 0.12, exposure: 1.10
-  },
-  {
-    name: 'Golden Hour', icon: '🌇',
-    sky: 0xe8834a, skyTop: 0x2e467d, skyHorizon: 0xf9a054, skyGround: 0x6e4b3a,
-    cloudCol: 0xffd0a0, cloudShad: 0x7a4e58, cloudDens: 0.66, nightAmt: 0.12,
-    fog: 0xe9a068, fogDensity: 0.00185,
-    sunColor: 0xff9a44, sunInt: 2.05, sunStrength: 1.28,
-    hemiSky: 0xffb884, hemiGnd: 0x614132, hemiInt: 0.80,
-    sunDir: [-155, 34, -68], lampGlow: 1.35, windowGlow: 0.30, indoorNight: 0.45, lowLight: true, envScale: 0.55, exposure: 1.07
-  },
-  {
-    name: 'Evening', icon: '🌆',
-    sky: 0x3b355c, skyTop: 0x16224a, skyHorizon: 0xb55d64, skyGround: 0x282132,
-    cloudCol: 0xd48486, cloudShad: 0x342c4a, cloudDens: 0.48, nightAmt: 0.52,
-    fog: 0x453554, fogDensity: 0.00205,
-    sunColor: 0xe87a5e, sunInt: 0.78, sunStrength: 0.72,
-    hemiSky: 0x6c7db0, hemiGnd: 0x3b2d36, hemiInt: 0.68,
-    sunDir: [-170, 14, -82], lampGlow: 2.05, windowGlow: 0.52, indoorNight: 0.78, lowLight: true, envScale: 0.82, exposure: 1.02
-  },
-  {
-    name: 'Night', icon: '🌙',
-    sky: 0x081024, skyTop: 0x040814, skyHorizon: 0x121f3b, skyGround: 0x090f1c,
-    cloudCol: 0x22304c, cloudShad: 0x0c1322, cloudDens: 0.24, nightAmt: 1.0,
-    fog: 0x0c152b, fogDensity: 0.00215,
-    sunColor: 0x8aa8dc, sunInt: 0.50, sunStrength: 0.34,
-    hemiSky: 0x2c4270, hemiGnd: 0x182032, hemiInt: 0.52,
-    sunDir: [-75, 110, -85], lampGlow: 2.65, windowGlow: 0.72, indoorNight: 1.0, lowLight: true, envScale: 1.0, exposure: 0.98
-  }
-];
-let timeIndex = 2; // Start in sunlit Indian Afternoon!
+const TIME_PRESETS = ULTRA_TIME_PRESETS;
+let timeIndex = 2; // Start in sunlit shady Indian Afternoon (switch to Sunrise/Sunset/Evening/Night anytime!)
+const getLightTier = (t = TIME_PRESETS[timeIndex]) => (t.nightAmt >= 0.7 ? 2 : t.lowLight ? 1 : 0);
 
 const VIEW_RANGE_PRESETS = [
   { range: 280, loadChunks: 2, fogScale: 1.15, label: '280m' },
@@ -593,22 +411,33 @@ function applyTimePreset(idx) {
   scene.fog.density = t.fogDensity * VIEW_RANGE_PRESETS[viewRangeIdx].fogScale;
   sunLight.color.setHex(t.sunColor);
   sunLight.intensity = t.sunInt;
+  sunLight.shadow.radius = t.shadowRadius ?? 1.65;
+  sunLight.shadow.intensity = t.shadowIntensity ?? 1.0;
   hemiLight.color.setHex(t.hemiSky);
   hemiLight.groundColor.setHex(t.hemiGnd);
   hemiLight.intensity = t.hemiInt;
+  bounceLight.color.setHex(t.bounceColor ?? t.hemiSky);
+  bounceLight.intensity = t.bounceInt ?? 0.20;
+  timeEnvManager.applyToScene(scene, timeIndex, t);
   renderer.toneMappingExposure = t.exposure;
   skyUniforms.uTopColor.value.setHex(t.skyTop);
+  skyUniforms.uMidColor.value.setHex(t.skyMid ?? t.skyTop);
   skyUniforms.uHorizonColor.value.setHex(t.skyHorizon);
+  skyUniforms.uAntiHorizonColor.value.setHex(t.skyAntiHorizon ?? t.skyHorizon);
   skyUniforms.uGroundColor.value.setHex(t.skyGround);
   skyUniforms.uSunColor.value.setHex(t.sunColor);
   skyUniforms.uSunDir.value.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]).normalize();
   skyUniforms.uSunStrength.value = t.sunStrength;
+  skyUniforms.uHorizonGlow.value = t.sunHorizonGlow ?? 0.25;
   skyUniforms.uCloudColor.value.setHex(t.cloudCol);
+  skyUniforms.uCloudRim.value.setHex(t.cloudRim ?? t.cloudCol);
   skyUniforms.uCloudShadow.value.setHex(t.cloudShad);
   skyUniforms.uCloudDensity.value = t.cloudDens;
   skyUniforms.uNightAmount.value = t.nightAmt;
   birdFlockGroup.visible = t.nightAmt < 0.75;
-  bloomPass.strength = t.nightAmt >= 0.5 ? 0.34 : (t.nightAmt > 0.08 ? 0.24 : 0.18);
+  bloomPass.strength = t.bloomStr ?? (t.nightAmt >= 0.5 ? 0.34 : 0.20);
+  bloomPass.threshold = t.sunHorizonGlow > 0.6 ? 0.84 : 0.90;
+  vignettePass.uniforms.uDarkness.value = t.vignetteDark ?? 0.30;
   sunDisc.material.color.setHex(t.nightAmt >= 0.75 ? 0xdbeafe : (t.nightAmt > 0.1 ? 0xffb36b : 0xfff0b3));
   if (world) {
     world.streetLights.forEach((m) => { m.emissiveIntensity = t.lampGlow; });
@@ -636,7 +465,7 @@ function applyTimePreset(idx) {
   }
   sunLight.position.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]);
   renderer.shadowMap.needsUpdate = true;
-  menuTimeEl.textContent = `${t.icon} ${t.name}`;
+  menuTimeEl.textContent = t.name;
   document.querySelectorAll('.bnav-time-chip').forEach((btn) => {
     btn.classList.toggle('active-preset', Number(btn.dataset.timeIdx) === timeIndex);
   });
@@ -658,7 +487,7 @@ function applyViewRangePreset(idx) {
   if (worldAtlas3D && !mapOpen && !mapDive.active) {
     worldAtlas3D.setMacroVisible(playerState.camMode === 4);
   }
-  menuRmEl.textContent = `👁️ ${p.label}`;
+  menuRmEl.textContent = `RANGE ${p.label}`;
 }
 
 function applyGraphicsQuality(idx) {
@@ -687,7 +516,7 @@ function applyGraphicsQuality(idx) {
   applyViewRangePreset(q.rangeIdx);
   syncRendererViewport();
   if (menuQualityBtn) {
-    menuQualityBtn.textContent = `⚙️ Graphics Quality: ${q.label}`;
+    menuQualityBtn.textContent = `Quality: ${q.label}`;
   }
 }
 
@@ -705,7 +534,8 @@ const touchState = {
   joyPointerId: null,
   runToggle: false,
   jumpQueued: false,
-  steerJoyX: 0, // Analog horizontal steering joystick (-1 full left .. +1 full right)
+  steerJoyX: 0, // Unified circular analog steering joystick (-1 full left .. +1 full right)
+  steerJoyY: 0, // Subtle vertical circular thumb travel matching the on-foot joystick feel!
   steerPointerId: null,
   clutch: false,
   brake: false,
@@ -891,29 +721,39 @@ renderer.domElement.addEventListener('wheel', (e) => {
   playerState.camDist = THREE.MathUtils.clamp(playerState.camDist + e.deltaY * 0.005, 2.4, 16);
 }, { passive: true });
 
-// --- MOBILE VIRTUAL JOYSTICK (Multi-touch Pointer Events) ---
-const JOY_MAX_R = 46;
+// --- UNIFIED CIRCULAR ANALOG JOYSTICK (Exact same geometry, feel & physics for On-Foot AND Vehicles!) ---
+function getCircularJoyMaxR(baseEl, knobEl) {
+  if (!baseEl) return 40;
+  const baseR = baseEl.clientWidth * 0.5;
+  const knobR = knobEl ? knobEl.offsetWidth * 0.5 : 24;
+  return Math.max(18, baseR - knobR - 6);
+}
+
+const joystickBase = document.getElementById('joystick-base');
 
 function updateJoystickFromClient(clientX, clientY) {
-  const rect = joystickZone.getBoundingClientRect();
+  const rect = (joystickBase || joystickZone).getBoundingClientRect();
   const cx = rect.left + rect.width * 0.5;
   const cy = rect.top + rect.height * 0.5;
+  const maxR = getCircularJoyMaxR(joystickBase || joystickZone, joystickKnob);
   let dx = clientX - cx;
   let dy = clientY - cy;
   const dist = Math.hypot(dx, dy);
-  if (dist > JOY_MAX_R) {
-    dx = (dx / dist) * JOY_MAX_R;
-    dy = (dy / dist) * JOY_MAX_R;
+  if (dist > maxR) {
+    dx = (dx / dist) * maxR;
+    dy = (dy / dist) * maxR;
   }
-  joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-  touchState.joyX = dx / JOY_MAX_R;
-  touchState.joyY = -dy / JOY_MAX_R; // Up on screen = forward (+1)
+  joystickKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+  touchState.joyX = dx / maxR;
+  touchState.joyY = -dy / maxR; // Up on screen = forward (+1)
 }
 
 joystickZone.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   soundEngine.init();
+  triggerHaptic(8);
   touchState.joyPointerId = e.pointerId;
+  if (joystickBase) joystickBase.classList.add('active');
   joystickZone.setPointerCapture(e.pointerId);
   updateJoystickFromClient(e.clientX, e.clientY);
 });
@@ -929,7 +769,8 @@ const releaseJoystick = (e) => {
   touchState.joyPointerId = null;
   touchState.joyX = 0;
   touchState.joyY = 0;
-  joystickKnob.style.transform = 'translate(0px, 0px)';
+  if (joystickBase) joystickBase.classList.remove('active');
+  joystickKnob.style.transform = 'translate3d(0px, 0px, 0)';
 };
 joystickZone.addEventListener('pointerup', releaseJoystick);
 joystickZone.addEventListener('pointercancel', releaseJoystick);
@@ -1001,31 +842,46 @@ ctxActionBtn.addEventListener('pointerdown', (e) => {
   }
 });
 
-// Vehicle Analog Horizontal Steering Joystick (Touch + Mouse, -1..+1 proportional, smooth center spring-back!)
+// Vehicle Left Circular Analog Joystick (IDENTICAL look, feel & circular thumb travel as On-Foot Joystick!)
 function getSteerJoyMaxTravel() {
-  if (!steerJoyBase) return 44;
-  const knobHalf = steerJoyKnob ? steerJoyKnob.offsetWidth * 0.5 : 24;
-  return Math.max(18, steerJoyBase.clientWidth * 0.5 - knobHalf - 6);
+  return getCircularJoyMaxR(steerJoyBase, steerJoyKnob);
 }
 
 function updateSteerJoyFromEvent(e) {
   if (!steerJoyBase) return;
   const r = steerJoyBase.getBoundingClientRect();
   const cx = r.left + r.width * 0.5;
+  const cy = r.top + r.height * 0.5;
   const maxTravel = getSteerJoyMaxTravel();
-  const dx = THREE.MathUtils.clamp(e.clientX - cx, -maxTravel, maxTravel);
-  let norm = dx / maxTravel;
+  let dx = e.clientX - cx;
+  let dy = e.clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxTravel) {
+    dx = (dx / dist) * maxTravel;
+    dy = (dy / dist) * maxTravel;
+  }
+  let normX = dx / maxTravel;
+  const normY = dy / maxTravel;
   // Tiny deadzone (0.04) near center for effortless straight-line driving
-  if (Math.abs(norm) < 0.04) norm = 0;
-  touchState.steerJoyX = THREE.MathUtils.clamp(norm, -1, 1);
+  if (Math.abs(normX) < 0.04) normX = 0;
+  touchState.steerJoyX = THREE.MathUtils.clamp(normX, -1, 1);
+  touchState.steerJoyY = THREE.MathUtils.clamp(normY, -1, 1);
 }
 
-function renderSteerJoyKnob(normX) {
+function renderSteerJoyKnob(normX, normY = 0) {
   if (!steerJoyBase || !steerJoyKnob) return;
   const maxTravel = getSteerJoyMaxTravel();
-  const px = THREE.MathUtils.clamp(normX, -1, 1) * maxTravel;
-  steerJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, 0, 0)`;
-  steerJoyBase.setAttribute('aria-valuenow', String(Math.round(normX * 100)));
+  let nx = THREE.MathUtils.clamp(normX, -1, 1);
+  let ny = THREE.MathUtils.clamp(normY, -1, 1);
+  const mag = Math.hypot(nx, ny);
+  if (mag > 1) {
+    nx /= mag;
+    ny /= mag;
+  }
+  const px = nx * maxTravel;
+  const py = ny * maxTravel;
+  steerJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+  steerJoyBase.setAttribute('aria-valuenow', String(Math.round(nx * 100)));
 }
 
 if (steerJoyBase) {
@@ -1033,23 +889,24 @@ if (steerJoyBase) {
     e.preventDefault();
     e.stopPropagation();
     soundEngine.init();
-    triggerHaptic(10);
+    triggerHaptic(8);
     touchState.steerPointerId = e.pointerId;
     steerJoyBase.classList.add('active');
     steerJoyBase.setPointerCapture(e.pointerId);
     updateSteerJoyFromEvent(e);
-    renderSteerJoyKnob(touchState.steerJoyX);
+    renderSteerJoyKnob(touchState.steerJoyX, touchState.steerJoyY);
   });
   steerJoyBase.addEventListener('pointermove', (e) => {
     if (e.pointerId !== touchState.steerPointerId) return;
     e.preventDefault();
     updateSteerJoyFromEvent(e);
-    renderSteerJoyKnob(touchState.steerJoyX);
+    renderSteerJoyKnob(touchState.steerJoyX, touchState.steerJoyY);
   });
   const endSteerJoy = (e) => {
     if (e.pointerId !== touchState.steerPointerId) return;
     touchState.steerPointerId = null;
     touchState.steerJoyX = 0;
+    touchState.steerJoyY = 0;
     steerJoyBase.classList.remove('active');
   };
   steerJoyBase.addEventListener('pointerup', endSteerJoy);
@@ -2305,7 +2162,7 @@ function updateBikeCrash(dt) {
       player.group.position.z = THREE.MathUtils.lerp(bikeCrash.detachOrigin.z, bikeCrash.fallLandPos.z, ease);
       const pyGround = Math.max(0.25, getGroundHeight(player.group.position.x, player.group.position.z));
       player.group.position.y = THREE.MathUtils.lerp(bikeCrash.detachOrigin.y, pyGround, ease);
-      resolveCollisions(player.group.position, 0.44);
+      resolveCollisions(player.group.position, 0.44, 0, 0, 78, bikeCrash.vehicle);
     }
 
     // Hard ground slam impact moment (p >= 0.62)!
@@ -2362,56 +2219,37 @@ function getPlayerWorldPos() {
   return player.group.position;
 }
 
-// --- COLLISION RESOLUTION ---
-function resolveCollisions(pos, radius) {
-  pos.x = THREE.MathUtils.clamp(pos.x, WORLD_BOUNDS.minX + 15, WORLD_BOUNDS.maxX - 15);
-  pos.z = THREE.MathUtils.clamp(pos.z, WORLD_BOUNDS.minZ + 15, WORLD_BOUNDS.maxZ - 15);
+// --- UNIFIED COLLISION & PROPORTIONAL HITBACK RESOLUTION ---
+function resolveCollisions(pos, radius, velX = 0, velZ = 0, mass = 78, selfVehicle = null) {
+  const staticCols = world ? world.getCollidersNear(pos.x, pos.z) : [];
+  const envHit = resolveActorHitboxAndPhysics({
+    pos,
+    velX,
+    velZ,
+    radius,
+    mass,
+    staticColliders: staticCols,
+    safehouse: world ? world.safehouse : null,
+    ignoreDoorId: doorAnim.active && doorAnim.door ? doorAnim.door.id : null
+  });
+  const vehHit = vehicles
+    ? resolveActorVsVehicles({ pos, velX, velZ, radius, mass, selfVehicle, vehicles })
+    : { hit: false, normalImpactSpeed: 0, hitbackRatio: 0, nx: 0, nz: 0, material: 'metal', soundIntensity: 0 };
 
-  const cols = world.getCollidersNear(pos.x, pos.z);
-  for (let i = 0; i < cols.length; i++) {
-    const c = cols[i];
-    if (c.type === 'box') {
-      const closestX = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
-      const closestZ = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
-      const dx = pos.x - closestX;
-      const dz = pos.z - closestZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 0.0001) {
-          const push = radius - dist;
-          pos.x += (dx / dist) * push;
-          pos.z += (dz / dist) * push;
-        } else {
-          const dLeft = Math.abs(pos.x - c.minX);
-          const dRight = Math.abs(c.maxX - pos.x);
-          const dTop = Math.abs(pos.z - c.minZ);
-          const dBot = Math.abs(c.maxZ - pos.z);
-          const m = Math.min(dLeft, dRight, dTop, dBot);
-          if (m === dLeft) pos.x = c.minX - radius;
-          else if (m === dRight) pos.x = c.maxX + radius;
-          else if (m === dTop) pos.z = c.minZ - radius;
-          else pos.z = c.maxZ + radius;
-        }
-      }
-    } else {
-      const dx = pos.x - c.x;
-      const dz = pos.z - c.z;
-      const minD = radius + c.radius;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < minD * minD && dSq > 0.0001) {
-        const d = Math.sqrt(dSq);
-        const push = minD - d;
-        pos.x += (dx / d) * push;
-        pos.z += (dz / d) * push;
-      }
-    }
+  if (!envHit.hit && !vehHit.hit) return envHit;
+  const envForce = envHit.normalImpactSpeed * envHit.hitbackRatio;
+  const vehForce = vehHit.normalImpactSpeed * vehHit.hitbackRatio;
+  if (vehHit.hit && vehForce >= envForce) {
+    return {
+      ...vehHit,
+      hitHardStatic: true,
+      soundIntensity: Math.max(envHit.soundIntensity, vehHit.soundIntensity)
+    };
   }
-
-  // Enforce 2-Floor Safehouse walls, furniture, stairwell railings & closed hinged doors!
-  if (world && world.safehouse) {
-    world.safehouse.resolveInteriorCollisions(pos, radius, doorAnim.active && doorAnim.door ? doorAnim.door.id : null);
-  }
+  return {
+    ...envHit,
+    soundIntensity: Math.max(envHit.soundIntensity, vehHit.soundIntensity)
+  };
 }
 
 // --- VEHICLE GEARBOX, STALL, ENTER, EXIT, MALE NPC FRIEND & PETROL PUMP CUTSCENE ---
@@ -3322,7 +3160,8 @@ function enterVehicle(v) {
   v.syncHeadlightVisuals();
   v.startBlinkTimer = 0;
   v.setTailLightMode('off');
-  const initSpot = timeIndex === 2 ? prof.spotNightInt : timeIndex === 1 ? prof.spotSunsetInt : prof.spotDayInt;
+  const lightTier = getLightTier();
+  const initSpot = lightTier === 2 ? prof.spotNightInt : lightTier === 1 ? prof.spotSunsetInt : prof.spotDayInt;
   playerHeadSpot.intensity = v.category === 'bike' ? initSpot * v.bikeLightDim : initSpot;
 
   // Toggle On-Foot vs Vehicle Mobile Controls cleanly!
@@ -3553,12 +3392,21 @@ function gameLoop(now) {
   const blinkEdge = blinkPhaseOn !== prevBlinkPhase;
   prevBlinkPhase = blinkPhaseOn;
 
-  // Update active bullet tracers
+  // Step active rigid-body world props (only awake moving/swaying/toppling props — 0 CPU when asleep!)
+  stepPhysicsWorld(dt);
+
+  // Update active bullet tracers & test physical bullet hits against dustbins, crates, signs, lamps, trees!
   for (let i = activeTracers.length - 1; i >= 0; i--) {
     const t = activeTracers[i];
     t.life -= dt;
     t.mesh.position.x += t.vx * dt;
     t.mesh.position.z += t.vz * dt;
+    const sp = Math.hypot(t.vx, t.vz) || 1;
+    const propHit = testBulletPropHit(t.mesh.position.x, t.mesh.position.y, t.mesh.position.z, t.vx / sp, t.vz / sp);
+    if (propHit) {
+      soundEngine.playImpact(propHit.soundIntensity, propHit.material);
+      t.life = 0;
+    }
     if (t.life <= 0) {
       scene.remove(t.mesh);
       activeTracers.splice(i, 1);
@@ -3610,7 +3458,7 @@ function gameLoop(now) {
   const vehSide = playerState.smoothSteerInput;
   if (playerState.currentVehicle && touchState.steerPointerId === null) {
     // Visually mirror smooth return-to-center & keyboard steering right on the on-screen joystick knob!
-    renderSteerJoyKnob(vehSide);
+    renderSteerJoyKnob(vehSide, touchState.steerPointerId !== null ? touchState.steerJoyY : 0);
   }
 
   // Pre-check Bike Disbalance Trigger: Holding Clutch + Front Brake (S) + Back Brake (Space) with NO stand!
@@ -4124,10 +3972,11 @@ function gameLoop(now) {
 
     // --- HEADLIGHTS, SPEED-DIMMED BIKE LIGHTS, KICK DOUBLE-BLINK, BRAKE LIGHTS & INDICATORS ---
     const brakeLightOn = pressingBrake;
-    const isLowLight = timeIndex === 1 || timeIndex === 2;
+    const lightTier = getLightTier();
+    const isLowLight = lightTier >= 1;
     const prof = v.lights.profile;
     const overlapFactor = 0.72 + 0.28 * (v.overlapDamp ?? 1.0);
-    const baseHeadSpot = (timeIndex === 2 ? prof.spotNightInt : timeIndex === 1 ? prof.spotSunsetInt : prof.spotDayInt) * overlapFactor;
+    const baseHeadSpot = (lightTier === 2 ? prof.spotNightInt : lightTier === 1 ? prof.spotSunsetInt : prof.spotDayInt) * overlapFactor;
     let tailPointIntensity = 0;
     let headSpotIntensity = v.headlightsOn ? baseHeadSpot : 0;
 
@@ -4248,11 +4097,21 @@ function gameLoop(now) {
       }
     }
 
+    // Integrate any decaying vehicle hitback recoil velocity smoothly
+    v.hitVelX = v.hitVelX || 0;
+    v.hitVelZ = v.hitVelZ || 0;
     const totalForwardVel = v.speed + jerkSpeed + smoothJerkVel;
+    const vehVelX = fx * totalForwardVel + v.hitVelX;
+    const vehVelZ = fz * totalForwardVel + v.hitVelZ;
     const prevX = v.group.position.x;
     const prevZ = v.group.position.z;
-    const nextX = prevX + fx * totalForwardVel * dt;
-    const nextZ = prevZ + fz * totalForwardVel * dt;
+    const nextX = prevX + vehVelX * dt;
+    const nextZ = prevZ + vehVelZ * dt;
+    const hitDecay = Math.exp(-7.5 * dt);
+    v.hitVelX *= hitDecay;
+    v.hitVelZ *= hitDecay;
+    if (Math.abs(v.hitVelX) < 0.02) v.hitVelX = 0;
+    if (Math.abs(v.hitVelZ) < 0.02) v.hitVelZ = 0;
 
     // Keep vehicles safely on dry land & 3D bridges (prevent driving straight into deep ocean!)
     const nextGroundY = getGroundHeight(nextX, nextZ);
@@ -4261,7 +4120,54 @@ function gameLoop(now) {
     } else {
       v.group.position.x = nextX;
       v.group.position.z = nextZ;
-      resolveCollisions(v.group.position, Math.max(v.halfWidth, v.halfLength * 0.65));
+      const vehMass = VEHICLE_MASS[v.category] || 1200;
+      const hitRes = resolveCollisions(
+        v.group.position,
+        Math.max(v.halfWidth, v.halfLength * 0.65),
+        vehVelX,
+        vehVelZ,
+        vehMass,
+        v
+      );
+      if (hitRes.hit && hitRes.normalImpactSpeed > 0.65) {
+        const effImpact = hitRes.normalImpactSpeed * hitRes.hitbackRatio;
+        if (hitRes.soundIntensity > 0.10) {
+          soundEngine.playImpact(hitRes.soundIntensity, hitRes.material);
+        }
+        // Proportional Hitback Physics ("Not extreme, reacted as hard as hitted!")
+        if (effImpact > 0.75) {
+          const headOnDot = -(fx * hitRes.nx + fz * hitRes.nz); // +1 straight nose hit, -1 rear hit, 0 side scrape
+          if (Math.abs(headOnDot) > 0.28) {
+            // Smooth proportional bounce-back along vehicle axis (gentle bump = subtle stop; fast crash = solid recoil!)
+            const bounceMag = THREE.MathUtils.clamp(effImpact * 0.26, 0.35, 5.4);
+            v.speed = -Math.sign(headOnDot) * bounceMag;
+          } else {
+            // Glancing scrape slows proportionally without harsh dead-stop
+            v.speed *= Math.max(0.45, 1 - THREE.MathUtils.clamp(effImpact * 0.055, 0.04, 0.45));
+          }
+          // Lateral + normal hitback kick (decays smoothly over ~0.25s)
+          const recoilMag = THREE.MathUtils.clamp(effImpact * 0.34, 0.35, 5.8);
+          v.hitVelX += hitRes.nx * recoilMag;
+          v.hitVelZ += hitRes.nz * recoilMag;
+
+          // Real-time suspension impact dive/compression & subtle camera jolt!
+          const impactNorm = THREE.MathUtils.clamp((effImpact - 0.75) / 14.0, 0.05, 1.0);
+          v.suspPitchVel += (headOnDot >= 0 ? 1 : -1) * (1.2 + impactNorm * 3.6);
+          v.suspCompVel += 0.6 + impactNorm * 2.1;
+          playerState.camShake = Math.max(playerState.camShake || 0, impactNorm * 0.72);
+          triggerHaptic(Math.round(10 + impactNorm * 28));
+
+          // Realistic damage ONLY on genuinely hard crashes (> 38 km/h into solid big objects!)
+          if (hitRes.hitHardStatic && effImpact > 10.5) {
+            const dmg = Math.round(THREE.MathUtils.clamp((effImpact - 9.5) * 1.65, 4, 24));
+            applyPlayerDamage(dmg);
+            // Very hard head-on motorcycle crash into a solid wall/tree/car (> 52 km/h) -> realistic bike fall-off!
+            if (v.category === 'bike' && effImpact > 14.5 && headOnDot > 0.55 && !bikeCrash.active) {
+              startBikeDisbalanceCrash(v);
+            }
+          }
+        }
+      }
     }
 
     // 2) PARENT VEHICLE GROUP TRANSFORM (Exact 2-axle wheel contact height + YXZ slope pitch + bike lean!)
@@ -4420,6 +4326,8 @@ function gameLoop(now) {
     const inFwd = Math.abs(touchState.joyY) > 0.08 ? touchState.joyY : kbFwd;
     const inSide = Math.abs(touchState.joyX) > 0.08 ? touchState.joyX : kbSide;
     const mag = Math.min(1, Math.hypot(inFwd, inSide));
+    let moveX = 0;
+    let moveZ = 0;
 
     if (mag > 0.06) {
       const camFwdX = -Math.sin(playerState.camYaw);
@@ -4427,8 +4335,8 @@ function gameLoop(now) {
       const camRightX = Math.cos(playerState.camYaw);
       const camRightZ = -Math.sin(playerState.camYaw);
 
-      let moveX = camFwdX * inFwd + camRightX * inSide;
-      let moveZ = camFwdZ * inFwd + camRightZ * inSide;
+      moveX = camFwdX * inFwd + camRightX * inSide;
+      moveZ = camFwdZ * inFwd + camRightZ * inSide;
       const len = Math.hypot(moveX, moveZ);
       if (len > 0.001) {
         moveX /= len;
@@ -4465,7 +4373,41 @@ function gameLoop(now) {
       playerState.speed = 0;
     }
 
-    resolveCollisions(player.group.position, 0.44);
+    // Apply decaying on-foot shoulder-bump hitback velocity + unified prop/wall/vehicle hitboxes!
+    playerState.hitVelX = playerState.hitVelX || 0;
+    playerState.hitVelZ = playerState.hitVelZ || 0;
+    if (Math.abs(playerState.hitVelX) > 0.02 || Math.abs(playerState.hitVelZ) > 0.02) {
+      const hnx = player.group.position.x + playerState.hitVelX * dt;
+      const hnz = player.group.position.z + playerState.hitVelZ * dt;
+      const hFloor = world.safehouse ? world.safehouse.getFloorInfo(hnx, hnz, player.group.position.y) : null;
+      if (hFloor || getGroundHeight(hnx, hnz) >= 0.25) {
+        player.group.position.x = hnx;
+        player.group.position.z = hnz;
+      }
+      const pDecay = Math.exp(-10.5 * dt);
+      playerState.hitVelX *= pDecay;
+      playerState.hitVelZ *= pDecay;
+    } else {
+      playerState.hitVelX = 0;
+      playerState.hitVelZ = 0;
+    }
+
+    const footVelX = (mag > 0.08 ? moveX * playerState.speed : 0) + playerState.hitVelX;
+    const footVelZ = (mag > 0.08 ? moveZ * playerState.speed : 0) + playerState.hitVelZ;
+    const footHit = resolveCollisions(player.group.position, 0.44, footVelX, footVelZ, 78, null);
+    if (footHit.hit && footHit.normalImpactSpeed > 1.8) {
+      const eff = footHit.normalImpactSpeed * footHit.hitbackRatio;
+      if (footHit.soundIntensity > 0.14) {
+        soundEngine.playImpact(Math.min(0.55, footHit.soundIntensity * 0.65), footHit.material);
+      }
+      if (footHit.hitHardStatic && eff > 2.8) {
+        // Tactile shoulder-bump hitback when sprinting into a solid wall, pole, tree, or car (never extreme!)
+        const kick = THREE.MathUtils.clamp(eff * 0.36, 0.7, 3.2);
+        playerState.hitVelX += footHit.nx * kick;
+        playerState.hitVelZ += footHit.nz * kick;
+        playerState.camShake = Math.max(playerState.camShake || 0, THREE.MathUtils.clamp(eff * 0.028, 0.05, 0.22));
+      }
+    }
     const houseFloor = world.safehouse ? world.safehouse.getFloorInfo(player.group.position.x, player.group.position.z, player.group.position.y) : null;
     const groundY = Math.max(0.25, getGroundHeight(player.group.position.x, player.group.position.z));
     const playerFloorY = houseFloor ? houseFloor.y : groundY;
@@ -4555,7 +4497,7 @@ function gameLoop(now) {
   const pPos = getPlayerWorldPos();
 
   // 2. UPDATE ROAMING INDIAN TRAFFIC (CURVED 3D SPLINES), LIGHT OVERLAP, COLD BIKE PARK TIMER & PEDESTRIANS/VENDORS
-  updateTrafficAI(vehicles, pPos, dt, blinkPhaseOn, world.trafficRoutes, timeIndex);
+  updateTrafficAI(vehicles, pPos, dt, blinkPhaseOn, world.trafficRoutes, getLightTier());
   for (let i = 0; i < vehicles.length; i++) {
     const v = vehicles[i];
     if (v.category === 'bike' && !v.isTraffic) {
@@ -4565,6 +4507,24 @@ function gameLoop(now) {
     if (!v.isTraffic && !v.drivenByPlayer && v.group.visible) {
       if (v.indicatorMode !== 'none') {
         v.updateIndicators(blinkPhaseOn);
+      }
+      // Integrate any realistic knockback momentum & suspension rock when a parked vehicle gets bumped or rammed!
+      if (v.hitVelX || v.hitVelZ) {
+        const hx = v.group.position.x + (v.hitVelX || 0) * dt;
+        const hz = v.group.position.z + (v.hitVelZ || 0) * dt;
+        if (getGroundHeight(hx, hz) >= 0.25) {
+          v.group.position.x = hx;
+          v.group.position.z = hz;
+        }
+        const decay = Math.exp(-6.5 * dt);
+        v.hitVelX = (v.hitVelX || 0) * decay;
+        v.hitVelZ = (v.hitVelZ || 0) * decay;
+        if (Math.hypot(v.hitVelX, v.hitVelZ) < 0.03) { v.hitVelX = 0; v.hitVelZ = 0; }
+      }
+      if (v.suspPitchVel !== undefined && (Math.abs(v.suspPitch) > 0.001 || Math.abs(v.suspPitchVel) > 0.005 || Math.abs(v.suspComp) > 0.001)) {
+        v.updateSuspensionPhysics(dt, { brakeForce: 0, throttleForce: 0 });
+        v.bodyGroup.rotation.x = v.suspPitch;
+        v.bodyGroup.position.y = -v.suspComp;
       }
       // Continuously keep nearby parked player/colony vehicles flush to ground surfaces (even as SmartRender chunks stream in!)
       if (!v.isFallen && !(petrolCutscene.active && petrolCutscene.bike === v)) {
@@ -4653,19 +4613,19 @@ function gameLoop(now) {
     const dMode = getDoorApproachMode(nearestClosedDoor, pPos);
     ctxMode = 'door_open';
     ctxActionBtn.textContent = dMode === 'push'
-      ? `🚪 Push Open ${nearestClosedDoor.label} (E)`
-      : `🚪 Pull Open ${nearestClosedDoor.label} (E)`;
+      ? `PUSH ${nearestClosedDoor.label.toUpperCase()}  •  E`
+      : `PULL ${nearestClosedDoor.label.toUpperCase()}  •  E`;
     ctxActionBtn.classList.remove('hidden');
   } else if (nearestPetrolStation && (!playerState.currentVehicle || (playerState.currentVehicle.category === 'bike' && Math.abs(playerState.currentVehicle.speed) < 2.5))) {
     ctxMode = 'petrol_pump';
-    ctxActionBtn.textContent = '⛽ Fill petrol (I)';
+    ctxActionBtn.textContent = 'FILL PETROL  •  I';
     ctxActionBtn.classList.remove('hidden');
   } else if (playerState.currentVehicle) {
     const curV = playerState.currentVehicle;
     if (curV.category === 'bike' && Math.abs(curV.speed) < 3.0) {
       if (curV.pillionPassenger) {
         ctxMode = 'bike_drop';
-        ctxActionBtn.textContent = `👋 DROP ${curV.pillionPassenger.name.toUpperCase()} (F)`;
+        ctxActionBtn.textContent = `DROP ${curV.pillionPassenger.name.toUpperCase()}  •  F`;
         ctxActionBtn.classList.remove('hidden');
       } else {
         // Find active Friend (within 24m) OR any roaming Male NPC (within 9.5m) to invite onto bike back seat!
@@ -4686,8 +4646,8 @@ function gameLoop(now) {
           nearestMaleNpc = bestNpc;
           ctxMode = 'bike_invite';
           ctxActionBtn.textContent = bestNpc.isFriend
-            ? `🏍️ SIT ON BIKE: ${bestNpc.name.toUpperCase()} (F)`
-            : `🤝 MAKE FRIEND & RIDE (F)`;
+            ? `SIT ON BIKE: ${bestNpc.name.toUpperCase()}  •  F`
+            : `INVITE FRIEND  •  F`;
           ctxActionBtn.classList.remove('hidden');
         } else {
           ctxActionBtn.classList.add('hidden');
@@ -4728,15 +4688,15 @@ function gameLoop(now) {
     if (nearestMaleNpc && (!nearestVehicle || bestMaleDist < bestVehDist + 0.6)) {
       if (!nearestMaleNpc.isFriend) {
         ctxMode = 'make_friend';
-        ctxActionBtn.textContent = `🤝 MAKE FRIEND (${nearestMaleNpc.name.toUpperCase()})`;
+        ctxActionBtn.textContent = `MAKE FRIEND (${nearestMaleNpc.name.toUpperCase()})`;
         ctxActionBtn.classList.remove('hidden');
       } else if (nearestBikeForFriend) {
         ctxMode = 'ask_bike';
-        ctxActionBtn.textContent = `🏍️ ASK ${nearestMaleNpc.name.toUpperCase()} TO SIT ON BIKE`;
+        ctxActionBtn.textContent = `ASK ${nearestMaleNpc.name.toUpperCase()} TO RIDE`;
         ctxActionBtn.classList.remove('hidden');
       } else if (nearestVehicle) {
         ctxMode = 'vehicle';
-        ctxActionBtn.textContent = nearestVehicle.category === 'bike' ? '🏍️ RIDE' : '🚗 DRIVE';
+        ctxActionBtn.textContent = nearestVehicle.category === 'bike' ? 'RIDE BIKE  •  E' : 'DRIVE VEHICLE  •  E';
         ctxActionBtn.classList.remove('hidden');
       } else {
         ctxActionBtn.classList.add('hidden');
@@ -4744,8 +4704,8 @@ function gameLoop(now) {
     } else if (nearestVehicle) {
       ctxMode = 'vehicle';
       ctxActionBtn.textContent = nearestVehicle.category === 'bike'
-        ? (nearestVehicle.isFallen ? '🏍️ PICK UP & RIDE' : '🏍️ RIDE')
-        : '🚗 DRIVE';
+        ? (nearestVehicle.isFallen ? 'LIFT & RIDE  •  E' : 'RIDE BIKE  •  E')
+        : 'DRIVE VEHICLE  •  E';
       ctxActionBtn.classList.remove('hidden');
     } else {
       let bestVendDist = 4.6;
@@ -4760,7 +4720,7 @@ function gameLoop(now) {
       }
       if (nearestVendor) {
         ctxMode = 'vendor';
-        ctxActionBtn.textContent = '💬 TALK';
+        ctxActionBtn.textContent = 'TALK  •  E';
         ctxActionBtn.classList.remove('hidden');
       } else {
         ctxActionBtn.classList.add('hidden');
@@ -4768,14 +4728,35 @@ function gameLoop(now) {
     }
   }
 
-  // 4. FOLLOW SHADOW LIGHT WITH PLAYER (texel-snapped + SmartRender throttled shadow-map cadence!)
-  const sunDir = TIME_PRESETS[timeIndex].sunDir;
+  // 4. FOLLOW DISTANCE-REACTIVE SHADOW LIGHT & COOL BOUNCE WITH PLAYER (forward-biased texel-snapped frustum!)
+  const curTime = TIME_PRESETS[timeIndex];
+  const sunDir = curTime.sunDir;
+  camera.getWorldDirection(_camForwardTmp);
+  const fwdLen = Math.hypot(_camForwardTmp.x, _camForwardTmp.z) || 1;
+  const fwdLead = mapOpen ? 0 : shadowBounds * 0.22;
+  const leadX = pPos.x + (_camForwardTmp.x / fwdLen) * fwdLead;
+  const leadZ = pPos.z + (_camForwardTmp.z / fwdLen) * fwdLead;
   const snapStep = sunLight.castShadow ? (shadowBounds * 2) / Math.max(512, sunLight.shadow.mapSize.width) : 1;
-  const snapX = Math.round(pPos.x / snapStep) * snapStep;
-  const snapZ = Math.round(pPos.z / snapStep) * snapStep;
+  const snapX = Math.round(leadX / snapStep) * snapStep;
+  const snapZ = Math.round(leadZ / snapStep) * snapStep;
   sunLight.position.set(snapX + sunDir[0], pPos.y + sunDir[1], snapZ + sunDir[2]);
   sunLight.target.position.set(snapX, pPos.y, snapZ);
   sunLight.target.updateMatrixWorld();
+
+  // Keep opposite-sky cool bounce fill anchored to player for sculpted shady contrast
+  bounceLight.position.set(pPos.x - sunDir[0] * 0.65, pPos.y + Math.max(55, sunDir[1] * 0.85), pPos.z - sunDir[2] * 0.65);
+  bounceLight.target.position.set(pPos.x, pPos.y, pPos.z);
+  bounceLight.target.updateMatrixWorld();
+
+  // View-direction atmospheric aerial haze: warm golden in-scattering toward Sunrise/Sunset sun, cool twilight shade away!
+  if (!mapOpen && curTime.sunHorizonGlow > 0.25) {
+    _sunDirNormTmp.set(sunDir[0], sunDir[1], sunDir[2]).normalize();
+    const sunAlign = THREE.MathUtils.clamp(_camForwardTmp.dot(_sunDirNormTmp) * 0.5 + 0.5, 0, 1);
+    _fogSunColor.setHex(curTime.fog);
+    _fogShadeColor.setHex(curTime.skyAntiHorizon ?? curTime.fog);
+    scene.fog.color.copy(_fogShadeColor).lerp(_fogSunColor, 0.35 + 0.65 * Math.pow(sunAlign, 1.35));
+  }
+
   if (renderer.shadowMap.enabled && sunLight.castShadow && !mapOpen) {
     shadowFrameCounter++;
     const cadence = perfProfiler.getTierConfig().shadowCadence || 1;
@@ -5016,7 +4997,7 @@ function gameLoop(now) {
     const district = getDistrictAt(pPos.x, pPos.z);
     menuDistrictEl.textContent = district.name;
     const rm = world.renderMasterState;
-    menuRmEl.textContent = `👁️ T:${rm.visibleTerrainTiles} R:${rm.visibleRoadChunks} B:${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
+    menuRmEl.textContent = `T:${rm.visibleTerrainTiles} R:${rm.visibleRoadChunks} B:${rm.visibleChunks}/${rm.loadedChunks} • ${rm.viewRange}m`;
   }
 
   if (postFxEnabled && !mapOpen) {
